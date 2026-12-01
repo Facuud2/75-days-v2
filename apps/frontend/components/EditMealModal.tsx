@@ -4,8 +4,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Apple,
   Beef,
+  Calendar,
   Check,
   ChevronDown,
+  Clock,
   Coffee,
   Droplet,
   Flame,
@@ -22,6 +24,8 @@ import {
 } from 'lucide-react';
 import { LogMealPayload, Meal } from '@/lib/api/health';
 import { useHealthStore } from '@/store/useHealthStore';
+import { getLocalDateString } from '@/lib/utils/date';
+import { buildMealTimestamp, extractTimeHHmm } from '@/lib/utils/mealTime';
 import MealThumbnail from '@/components/MealThumbnail';
 import toast from 'react-hot-toast';
 
@@ -59,8 +63,10 @@ function roundOneDecimal(val: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-function buildInitialFormData(meal: Meal) {
+function buildInitialFormData(meal: Meal, date: string) {
   return {
+    mealDate: date,
+    mealTime: extractTimeHHmm(meal.createdAt, meal.mealType),
     mealType: (meal.mealType ?? 'lunch') as MealSlot,
     name: meal.name ?? '',
     calories: String(Math.round(meal.calories)),
@@ -102,8 +108,9 @@ function EditMealModalContent({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { updateMealOptimistic, deleteMealOptimistic } = useHealthStore();
-  const [formData, setFormData] = useState(() => buildInitialFormData(meal));
+  const { updateMealOptimistic, deleteMealOptimistic, fetchProfileBundle } = useHealthStore();
+  const todayStr = getLocalDateString();
+  const [formData, setFormData] = useState(() => buildInitialFormData(meal, date));
   const [activePortion, setActivePortion] = useState<number | null>(1);
   const [showExtraNutrients, setShowExtraNutrients] = useState(
     () => (meal.fiberG ?? 0) > 0 || (meal.sugarG ?? 0) > 0
@@ -175,8 +182,9 @@ function EditMealModalContent({
     e.preventDefault();
     if (!formData.name.trim() || !formData.calories) return;
 
+    const targetDate = formData.mealDate || date;
     const payload: LogMealPayload = {
-      date,
+      date: targetDate,
       mealType: formData.mealType,
       name: formData.name.trim(),
       calories: Math.max(1, Math.round(Number(formData.calories) || 0)),
@@ -185,15 +193,23 @@ function EditMealModalContent({
       fatG: Math.max(0, Number(formData.fatG) || 0),
       fiberG: Math.max(0, Number(formData.fiberG) || 0),
       sugarG: Math.max(0, Number(formData.sugarG) || 0),
+      createdAt: buildMealTimestamp(targetDate, formData.mealTime),
       ...(meal.photoUrl ? { photoUrl: meal.photoUrl } : {}),
     };
 
     onSaved();
     onClose();
     toast.success(`"${payload.name}" actualizada`);
-    void updateMealOptimistic(meal.id, payload).catch(() => {
-      toast.error('No se pudieron guardar los cambios.');
-    });
+    void updateMealOptimistic(meal.id, payload)
+      .then(() => {
+        if (targetDate !== date) {
+          void fetchProfileBundle(date, { skipCoreProfile: true });
+          void fetchProfileBundle(targetDate, { skipCoreProfile: true });
+        }
+      })
+      .catch(() => {
+        toast.error('No se pudieron guardar los cambios.');
+      });
   };
 
   const handleDelete = () => {
@@ -343,6 +359,37 @@ function EditMealModalContent({
                 </button>
               );
             })}
+          </div>
+
+          {/* Date & Time Controls */}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 focus-within:border-[var(--focus-ring)]">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
+                <Calendar className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
+                Fecha
+              </span>
+              <input
+                id="edit-meal-date"
+                type="date"
+                max={todayStr}
+                value={formData.mealDate}
+                onChange={(e) => setFormData((d) => ({ ...d, mealDate: e.target.value }))}
+                className="w-full bg-transparent text-[13px] font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
+              />
+            </label>
+            <label className="flex flex-col gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 focus-within:border-[var(--focus-ring)]">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
+                <Clock className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
+                Horario
+              </span>
+              <input
+                id="edit-meal-time"
+                type="time"
+                value={formData.mealTime}
+                onChange={(e) => setFormData((d) => ({ ...d, mealTime: e.target.value }))}
+                className="w-full bg-transparent text-[13px] font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
+              />
+            </label>
           </div>
 
           {/* Calorie Hero + Portion Scaler Card (BitePal style) */}

@@ -124,14 +124,12 @@ function LogWeightModalContent({
           await checkDailyReset().catch(() => {});
         }
 
-        if (useChallengeStore.getState().logs[selectedDate]) {
-          await logDailyMetrics(selectedDate, { weight: roundedWeight });
-          savedInChallengeLog = true;
-        }
+        await logDailyMetrics(selectedDate, { weight: roundedWeight });
+        savedInChallengeLog = true;
       }
 
-      if (!savedInChallengeLog) {
-        await userService.updateProfile({ weight: roundedWeight });
+      if (!savedInChallengeLog || selectedDate === todayStr) {
+        await userService.updateProfile({ weight: roundedWeight }).catch(() => {});
         updateProfile({ weight: roundedWeight });
         applyOptimisticProfilePatch({ weight: roundedWeight });
       }

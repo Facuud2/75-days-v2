@@ -235,7 +235,7 @@ export default function MealPhotoAnalyzer({
   const handleToggleFlash = useCallback(async () => {
     const videoTrack = streamRef.current?.getVideoTracks()[0];
     if (!videoTrack || !flashSupported) {
-      toast('El flash no está disponible en este dispositivo', { icon: '⚡' });
+      toast('El flash no está disponible en este dispositivo');
       return;
     }
     const next = !flashOn;
@@ -1102,12 +1102,12 @@ export default function MealPhotoAnalyzer({
             <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <span
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-500 dark:bg-violet-400/15 dark:text-violet-300"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft,rgba(244,63,94,0.12))] text-[var(--accent-text,var(--color-rose-500))]"
                   aria-hidden="true"
                 >
                   <Sparkles
-                    className={`h-5 w-5 ${reduceMotion ? '' : 'animate-pulse'}`}
-                    strokeWidth={2.2}
+                    className="h-5 w-5"
+                    strokeWidth={2}
                   />
                 </span>
                 <div className="min-w-0 flex-1 overflow-hidden">

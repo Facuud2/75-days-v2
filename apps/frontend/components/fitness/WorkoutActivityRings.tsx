@@ -245,8 +245,15 @@ export function LiveWorkoutActivityRings({
                 <span className="text-[12px] font-semibold text-zinc-400">/{currentExerciseTotalSets}</span>
               </p>
             </div>
-            <span className="max-w-[120px] truncate text-[11px] font-semibold text-zinc-400">
-              {currentExClosed ? 'Listo ✓' : currentExerciseName}
+            <span className="inline-flex max-w-[120px] items-center gap-1 truncate text-[11px] font-semibold text-zinc-400">
+              {currentExClosed ? (
+                <>
+                  <span>Listo</span>
+                  <Check className="h-3 w-3 shrink-0 text-emerald-400" strokeWidth={2.5} aria-hidden="true" />
+                </>
+              ) : (
+                <span className="truncate">{currentExerciseName}</span>
+              )}
             </span>
           </div>
         </div>

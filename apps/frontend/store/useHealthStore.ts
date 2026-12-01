@@ -337,9 +337,14 @@ export const useHealthStore = create<HealthStoreState>()(
           fiberG: Number(payload.fiberG) || 0,
           sugarG: Number(payload.sugarG) || 0,
           ...(payload.photoUrl !== undefined && { photoUrl: payload.photoUrl }),
+          ...(payload.routineItemId !== undefined && { routineItemId: payload.routineItemId }),
+          createdAt: payload.createdAt ?? new Date().toISOString(),
         };
 
-        const updatedStats = recomputeStatsMeals(baseStats, [...(baseStats.meals || []), optimisticMeal]);
+        const sortedMeals = [...(baseStats.meals || []), optimisticMeal].sort((a, b) =>
+          (a.createdAt ?? '').localeCompare(b.createdAt ?? '')
+        );
+        const updatedStats = recomputeStatsMeals(baseStats, sortedMeals);
         set((state) => ({
           dailyStatsByDate: { ...state.dailyStatsByDate, [date]: updatedStats },
           hasLoadedStats: true,
@@ -351,14 +356,23 @@ export const useHealthStore = create<HealthStoreState>()(
             set((state) => {
               const current = state.dailyStatsByDate[date];
               if (!current) return state;
+              const nextMeals = (current.meals || [])
+                .map((m) =>
+                  m.id === tempId
+                    ? {
+                        ...m,
+                        id: created.id,
+                        createdAt: created.createdAt ?? m.createdAt,
+                      }
+                    : m
+                )
+                .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
               return {
                 dailyStatsByDate: {
                   ...state.dailyStatsByDate,
                   [date]: {
                     ...current,
-                    meals: (current.meals || []).map((m) =>
-                      m.id === tempId ? { ...m, id: created.id } : m
-                    ),
+                    meals: nextMeals,
                   },
                 },
               };
@@ -382,22 +396,25 @@ export const useHealthStore = create<HealthStoreState>()(
         const { date } = payload;
         const prevStats = get().dailyStatsByDate[date];
         if (prevStats) {
-          const nextMeals = (prevStats.meals || []).map((m) =>
-            m.id === id
-              ? {
-                  ...m,
-                  mealType: payload.mealType as Meal['mealType'],
-                  name: payload.name,
-                  calories: Number(payload.calories) || 0,
-                  proteinG: Number(payload.proteinG) || 0,
-                  carbG: Number(payload.carbG) || 0,
-                  fatG: Number(payload.fatG) || 0,
-                  fiberG: Number(payload.fiberG) || 0,
-                  sugarG: Number(payload.sugarG) || 0,
-                  ...(payload.photoUrl !== undefined && { photoUrl: payload.photoUrl }),
-                }
-              : m
-          );
+          const nextMeals = (prevStats.meals || [])
+            .map((m) =>
+              m.id === id
+                ? {
+                    ...m,
+                    mealType: payload.mealType as Meal['mealType'],
+                    name: payload.name,
+                    calories: Number(payload.calories) || 0,
+                    proteinG: Number(payload.proteinG) || 0,
+                    carbG: Number(payload.carbG) || 0,
+                    fatG: Number(payload.fatG) || 0,
+                    fiberG: Number(payload.fiberG) || 0,
+                    sugarG: Number(payload.sugarG) || 0,
+                    ...(payload.photoUrl !== undefined && { photoUrl: payload.photoUrl }),
+                    ...(payload.createdAt !== undefined && { createdAt: payload.createdAt }),
+                  }
+                : m
+            )
+            .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
           set((state) => ({
             dailyStatsByDate: {
               ...state.dailyStatsByDate,

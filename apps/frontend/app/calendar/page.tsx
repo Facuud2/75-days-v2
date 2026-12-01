@@ -340,11 +340,11 @@ function PeriodComplianceSummary({
   return (
     <section
       aria-label="Cumplimiento por semana y mes"
-      className="rounded-3xl border border-white/10 bg-white/[0.02] p-4 sm:p-5 space-y-4"
+      className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 space-y-4"
     >
       {weeklyByPeriod.length > 0 && (
         <div className="space-y-2.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+          <h3 className="text-[13px] font-semibold tracking-[0.02em] text-[var(--text-muted)] flex items-center gap-1.5">
             <CalendarRange size={14} aria-hidden="true" /> Cumplimiento por semana
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2">
@@ -354,14 +354,14 @@ function PeriodComplianceSummary({
               const allDone = goals.length > 0 && done === goals.length;
               const isCurrent = weekNum === currentWeek;
               const badgeStyle = allDone
-                ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                 : hasFail
-                  ? 'border-rose-500/35 bg-rose-500/15 text-rose-300'
-                  : 'border-sky-500/30 bg-sky-500/10 text-sky-200';
+                  ? 'border-rose-500/35 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                  : 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-200';
               return (
                 <div
                   key={`week-${weekNum}`}
-                  className={`rounded-xl border px-3 py-2 flex items-center justify-between text-xs font-semibold tabular-nums ${badgeStyle} ${isCurrent ? 'ring-1 ring-white/30' : ''}`}
+                  className={`rounded-xl border px-3 py-2 flex items-center justify-between text-xs font-semibold tabular-nums ${badgeStyle} ${isCurrent ? 'ring-1 ring-[var(--border-subtle)]' : ''}`}
                 >
                   <span>Sem {weekNum}</span>
                   <span>
@@ -376,7 +376,7 @@ function PeriodComplianceSummary({
 
       {monthlyByPeriod.length > 0 && (
         <div className="space-y-2.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-violet-300 flex items-center gap-1.5">
+          <h3 className="text-[13px] font-semibold tracking-[0.02em] text-[var(--text-muted)] flex items-center gap-1.5">
             <CalendarClock size={14} aria-hidden="true" /> Cumplimiento por mes
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -395,18 +395,18 @@ function PeriodComplianceSummary({
                 ? 'border-emerald-500/35 bg-emerald-500/10'
                 : hasFail
                   ? 'border-rose-500/35 bg-rose-500/10'
-                  : 'border-violet-500/30 bg-violet-500/10';
+                  : 'border-teal-500/30 bg-teal-500/10';
               return (
                 <div
                   key={`month-${monthNum}`}
-                  className={`rounded-2xl border p-3 space-y-2 ${cardStyle} ${isCurrent ? 'ring-1 ring-white/30' : ''}`}
+                  className={`rounded-2xl border p-3 space-y-2 ${cardStyle} ${isCurrent ? 'ring-1 ring-[var(--border-subtle)]' : ''}`}
                 >
                   <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-white">
+                    <span className="text-[var(--text-primary)]">
                       Mes {monthNum}{' '}
-                      <span className="font-normal text-white/50">({dayRange})</span>
+                      <span className="font-normal text-[var(--text-muted)]">({dayRange})</span>
                     </span>
-                    <span className="text-violet-200 tabular-nums">
+                    <span className="text-teal-700 dark:text-teal-200 tabular-nums">
                       {done}/{goals.length}
                     </span>
                   </div>
@@ -414,7 +414,7 @@ function PeriodComplianceSummary({
                     {goals.map((g) => (
                       <li
                         key={g.id}
-                        className="flex items-center justify-between gap-2 text-[11px] text-white/75 tabular-nums"
+                        className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)] tabular-nums"
                       >
                         <span className="truncate">{g.title}</span>
                         <span className="shrink-0 font-semibold">

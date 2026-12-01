@@ -1,11 +1,30 @@
-import { useState } from 'react';
-import { Check, Clock, RotateCcw, Trophy, X } from 'lucide-react';
-import { SideQuest, SideQuestTask, useQuestStore } from '@/store/useQuestStore';
+import { useMemo, useState } from 'react';
+import { addDays, format } from 'date-fns';
+import { es } from 'date-fns/locale';
+import { Check, ChevronLeft, ChevronRight, Clock, RotateCcw, Trophy, X } from 'lucide-react';
+import {
+  getQuestTasksForDate,
+  SideQuest,
+  SideQuestTask,
+  useQuestStore,
+} from '@/store/useQuestStore';
+import { getLocalDateString, parseLocalDate } from '@/lib/utils/date';
 import InlineMetricEditor from './InlineMetricEditor';
 
 interface Props {
   quest: SideQuest;
   onClose: () => void;
+  initialDate?: string;
+}
+
+function shiftDate(yyyyMmDd: string, deltaDays: number): string {
+  return format(addDays(parseLocalDate(yyyyMmDd), deltaDays), 'yyyy-MM-dd');
+}
+
+function formatDateChip(dateStr: string, todayStr: string): string {
+  if (dateStr === todayStr) return 'Hoy';
+  if (dateStr === shiftDate(todayStr, -1)) return 'Ayer';
+  return format(parseLocalDate(dateStr), "EEE d MMM", { locale: es });
 }
 
 const FREQUENCY_LABELS: Record<string, string> = {
@@ -40,13 +59,27 @@ function isDynamicTask(task: SideQuestTask): boolean {
   return getPeriodTarget(task) > 1;
 }
 
-export default function SideQuestDetailModal({ quest, onClose }: Props) {
+export default function SideQuestDetailModal({ quest, onClose, initialDate }: Props) {
   const { toggleTask, restartQuest } = useQuestStore();
   const liveQuest = useQuestStore(state => state.quests.find(item => item.id === quest.id) ?? quest);
   const inFlightTasksRef = useState(() => new Set<string>())[0];
-  const tasks = liveQuest.currentRun?.tasks ?? [];
+  const todayStr = useMemo(() => getLocalDateString(), []);
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    initialDate && initialDate <= todayStr ? initialDate : todayStr
+  );
+
+  const dateEval = useMemo(
+    () => getQuestTasksForDate(liveQuest, selectedDate),
+    [liveQuest, selectedDate]
+  );
+  const runStartDateStr = dateEval.runStartDateStr ?? todayStr;
+  const canGoPrev = selectedDate > runStartDateStr;
+  const canGoNext = selectedDate < todayStr;
+  const tasks = dateEval.applicable ? dateEval.tasks : (liveQuest.currentRun?.tasks ?? []);
   const done = tasks.filter(task => task.completed).length;
-  const currentDay = liveQuest.currentRun?.currentDay ?? Math.max(1, liveQuest.progress || 1);
+  const currentDay = dateEval.applicable
+    ? dateEval.dayNumber
+    : (liveQuest.currentRun?.currentDay ?? Math.max(1, liveQuest.progress || 1));
 
   const handleTask = (
     taskId: string,
@@ -55,7 +88,10 @@ export default function SideQuestDetailModal({ quest, onClose }: Props) {
   ) => {
     if (inFlightTasksRef.has(taskId)) return;
     inFlightTasksRef.add(taskId);
-    void toggleTask(liveQuest.id, taskId, action, options).finally(() => {
+    void toggleTask(liveQuest.id, taskId, action, {
+      ...options,
+      date: selectedDate,
+    }).finally(() => {
       inFlightTasksRef.delete(taskId);
     });
   };
@@ -77,8 +113,8 @@ export default function SideQuestDetailModal({ quest, onClose }: Props) {
         aria-label="Cerrar detalle"
         onClick={onClose}
       />
-      <div className="side-quest-detail-modal mobile-sheet-panel relative w-full max-w-xl max-h-[88vh] overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl">
-        <header className="flex items-start justify-between gap-4 border-b border-[var(--divider)] bg-[var(--surface-inset)] p-6">
+      <div className="side-quest-detail-modal mobile-sheet-panel relative w-full max-w-xl max-h-[88dvh] overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl">
+        <header className="flex items-start justify-between gap-4 border-b border-[var(--divider)] bg-[var(--surface-inset)] p-4 sm:p-6">
           <div className="flex items-start gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-[var(--status-success)]">
               <Trophy size={21} />
@@ -105,7 +141,45 @@ export default function SideQuestDetailModal({ quest, onClose }: Props) {
           </button>
         </header>
 
-        <div className="max-h-[calc(88vh-170px)] overflow-y-auto p-6">
+        <div className="max-h-[calc(88dvh-170px)] overflow-y-auto p-4 sm:p-6">
+          {/* Date navigation bar to inspect & edit previous days */}
+          {runStartDateStr < todayStr && (
+            <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1.5">
+              <button
+                type="button"
+                disabled={!canGoPrev}
+                onClick={() => setSelectedDate((d) => shiftDate(d, -1))}
+                aria-label="Día anterior"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold capitalize text-[var(--text-primary)]">
+                  {formatDateChip(selectedDate, todayStr)} · Día {currentDay}
+                </span>
+                {selectedDate !== todayStr && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(todayStr)}
+                    className="cursor-pointer rounded-full bg-[var(--accent-fill)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-text)]"
+                  >
+                    Hoy
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={!canGoNext}
+                onClick={() => setSelectedDate((d) => shiftDate(d, 1))}
+                aria-label="Día siguiente"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          )}
+
           {tasks.length === 0 ? (
             <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-5 text-sm text-[var(--status-warning)]">
               Esta misión todavía no tiene tareas configuradas.
@@ -134,8 +208,7 @@ export default function SideQuestDetailModal({ quest, onClose }: Props) {
                     <button
                       type="button"
                       onClick={() => handleTask(task.id, 'toggle')}
-                      disabled={liveQuest.completed}
-                      className="flex w-full min-w-0 items-start gap-3 text-left disabled:cursor-not-allowed disabled:opacity-70"
+                      className="flex w-full min-w-0 cursor-pointer items-start gap-3 text-left"
                     >
                       <span
                         className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
@@ -179,7 +252,6 @@ export default function SideQuestDetailModal({ quest, onClose }: Props) {
                         targetValue={periodTarget}
                         targetUnit={task.targetUnit || (task.measurementType === 'count' ? 'veces' : '')}
                         measurementType={task.measurementType || 'numeric'}
-                        disabled={liveQuest.completed}
                         isCompleted={task.completed}
                         compact
                         onDelta={(delta) =>

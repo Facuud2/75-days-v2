@@ -19,7 +19,7 @@ export type DynamicSyncSource = 'workout' | 'nutrition' | 'weight';
 
 export interface DynamicSyncResult {
   synced: boolean;
-  reason?: 'past_day' | 'no_data';
+  reason?: 'past_day' | 'future_day' | 'no_data';
   updatedDailyGoals: number;
   updatedPeriodGoals: number;
   updatedSideQuestTasks: number;
@@ -160,10 +160,10 @@ export async function syncHealthMetricsToGoals(params: {
   const { userId, date, timezoneOffset } = params;
   const today = getTodayStringForUser(timezoneOffset);
 
-  if (date < today) {
+  if (date > today) {
     return {
       synced: false,
-      reason: 'past_day',
+      reason: 'future_day',
       updatedDailyGoals: 0,
       updatedPeriodGoals: 0,
       updatedSideQuestTasks: 0,
@@ -234,7 +234,7 @@ export async function syncHealthMetricsToGoals(params: {
     else if (metricSource.startsWith('weight_')) needsWeight = true;
   };
 
-  if (challenge && challenge.dailyLogs[0] && challenge.dailyLogs[0].status !== 'fail') {
+  if (challenge && challenge.dailyLogs[0]) {
     for (const g of challenge.dailyLogs[0].goals) {
       if (g.measurementType !== 'boolean') {
         inspectCandidate(g.title, g.description, g.targetUnit);
@@ -243,7 +243,7 @@ export async function syncHealthMetricsToGoals(params: {
   }
   if (challenge) {
     for (const pg of challenge.periodGoals) {
-      if (pg.status !== 'fail' && pg.measurementType !== 'boolean') {
+      if (pg.measurementType !== 'boolean') {
         inspectCandidate(pg.title, pg.description, pg.targetUnit);
       }
     }
@@ -337,7 +337,7 @@ export async function syncHealthMetricsToGoals(params: {
   let updatedSideQuestTasks = 0;
 
   // 1. Sync Challenge DailyGoals
-  if (challenge && challenge.dailyLogs[0] && challenge.dailyLogs[0].status !== 'fail') {
+  if (challenge && challenge.dailyLogs[0]) {
     const dailyLog = challenge.dailyLogs[0];
     const dailyUpdates: Array<{ id: string; currentValue: number; completed: boolean }> = [];
 
@@ -432,7 +432,7 @@ export async function syncHealthMetricsToGoals(params: {
     }> = [];
 
     for (const pg of challenge.periodGoals) {
-      if (pg.status === 'fail' || pg.measurementType === 'boolean') continue;
+      if (pg.measurementType === 'boolean') continue;
       const { metricSource, sportFilter } = detectMetricSource(
         pg.title,
         pg.description,

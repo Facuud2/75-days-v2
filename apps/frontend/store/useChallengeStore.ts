@@ -433,7 +433,26 @@ export const useChallengeStore = create<ChallengeState>()(
       logDailyGoalProgress: async (date, goalId, payload) => {
         ++challengeSyncSeq;
         const syncKey = `${date}:${goalId}`;
-        const existingLog = get().logs[date];
+        const stateSnapshot = get();
+        const existingLog =
+          stateSnapshot.logs[date] ??
+          (stateSnapshot.customGoalsTemplate?.length > 0
+            ? {
+                date,
+                status: (date < format(new Date(), 'yyyy-MM-dd')
+                  ? 'fail'
+                  : 'pending') as DailyLog['status'],
+                goals: stateSnapshot.customGoalsTemplate
+                  .filter((g) => (g.cadence || 'daily') === 'daily')
+                  .map((g, idx) => ({
+                    ...g,
+                    id: g.id ? `template-${g.id}` : `template-${idx}`,
+                    templateId: g.id ?? null,
+                    completed: false,
+                    currentValue: 0,
+                  })),
+              }
+            : undefined);
         const existingGoal = existingLog?.goals?.find(
           (g: any) => g.id === goalId
         );
@@ -468,7 +487,7 @@ export const useChallengeStore = create<ChallengeState>()(
               };
 
         set((state) => {
-          const log = state.logs[date];
+          const log = state.logs[date] ?? existingLog;
           if (!log || !Array.isArray(log.goals)) return state;
           const { updatedGoals, nextStatus, nextStreak, nextPoints } =
             applyGoalProgressToLog(
@@ -548,6 +567,9 @@ export const useChallengeStore = create<ChallengeState>()(
                     [date]: {
                       ...log,
                       status: (response as any).status ?? log.status,
+                      goals: Array.isArray((response as any).goals) && (response as any).goals.length > 0
+                        ? (response as any).goals
+                        : log.goals,
                     },
                   },
                   streak: (response as any).challengeStreak ?? state.streak,
@@ -600,7 +622,7 @@ export const useChallengeStore = create<ChallengeState>()(
         const previousPeriodGoals = get().periodGoals;
         const previousPoints = get().points;
         const target = previousPeriodGoals.find((pg) => pg.id === periodGoalId);
-        if (!target || target.status === 'fail') return;
+        if (!target) return;
 
         const nextOptimistic = computeOptimisticProgress(
           target.measurementType,
@@ -689,11 +711,15 @@ export const useChallengeStore = create<ChallengeState>()(
               ...state.logs,
               [date]: {
                 ...existing,
-                ...(metrics.weight !== undefined && { weight: metrics.weight }),
-                ...(metrics.photoUrl !== undefined && {
-                  photoUrl: metrics.photoUrl,
+                ...(metrics.weight !== undefined && {
+                  weight: metrics.weight ?? undefined,
                 }),
-                ...(metrics.notes !== undefined && { notes: metrics.notes }),
+                ...(metrics.photoUrl !== undefined && {
+                  photoUrl: metrics.photoUrl ?? undefined,
+                }),
+                ...(metrics.notes !== undefined && {
+                  notes: metrics.notes ?? undefined,
+                }),
               },
             },
             bestWeight: nextBestWeight,

@@ -1,7 +1,8 @@
 'use client';
 
-import { CalendarClock, Check, ChevronRight, Plus, Sparkles } from 'lucide-react';
+import { CalendarClock, Check, ChevronRight, Clock, Plus, Sparkles } from 'lucide-react';
 import { MealRoutine, MealRoutineItem } from '@/lib/api/health';
+import { formatMealTime } from '@/lib/utils/mealTime';
 import MealThumbnail from './MealThumbnail';
 
 interface MealPlanItem {
@@ -10,6 +11,8 @@ interface MealPlanItem {
   calories: number;
   prepTimeMin?: number;
   mealType?: string;
+  photoUrl?: string | null;
+  createdAt?: string;
 }
 
 const SLOT_LABELS: Record<string, string> = {
@@ -151,29 +154,39 @@ export default function MealsPlanCard({
             </p>
           </div>
         ) : meals.length === 0 ? null : (
-          meals.map((meal) => (
-            <button
-              key={meal.id}
-              type="button"
-              onClick={() => onMealPress(meal)}
-              className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--surface-inset)]/60 active:bg-[var(--surface-inset)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]"
-            >
-              <MealThumbnail mealType={meal.mealType} size={48} />
-              <div className="min-w-0 flex-1">
-                <p
-                  id={`meal-plan-name-${meal.id}`}
-                  className="line-clamp-2 text-[15px] font-medium leading-[1.35] text-[var(--text-primary)] [overflow-wrap:anywhere]"
-                >
-                  {meal.name}
-                </p>
-                <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[var(--text-muted)] tabular-nums">
-                  <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
-                  {meal.calories.toLocaleString('es-AR')} kcal · {meal.prepTimeMin ?? 5} min
-                </p>
-              </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-            </button>
-          ))
+          meals.map((meal) => {
+            const timeLabel = formatMealTime(meal.createdAt);
+            const slotLabel = meal.mealType ? SLOT_LABELS[meal.mealType] ?? meal.mealType : null;
+            return (
+              <button
+                key={meal.id}
+                type="button"
+                onClick={() => onMealPress(meal)}
+                className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--surface-inset)]/60 active:bg-[var(--surface-inset)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]"
+              >
+                <MealThumbnail mealType={meal.mealType} photoUrl={meal.photoUrl} size={48} />
+                <div className="min-w-0 flex-1">
+                  <p
+                    id={`meal-plan-name-${meal.id}`}
+                    className="line-clamp-2 text-[15px] font-medium leading-[1.35] text-[var(--text-primary)] [overflow-wrap:anywhere]"
+                  >
+                    {meal.name}
+                  </p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--text-muted)] tabular-nums">
+                    <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                    <span>{meal.calories.toLocaleString('es-AR')} kcal</span>
+                    {slotLabel ? <span>· {slotLabel}</span> : null}
+                    {timeLabel ? (
+                      <span className="inline-flex items-center gap-0.5 font-medium text-[var(--text-secondary)]">
+                        · <Clock className="h-3 w-3" aria-hidden="true" /> {timeLabel}
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+              </button>
+            );
+          })
         )}
       </div>
     </section>

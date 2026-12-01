@@ -762,7 +762,7 @@ export default function FitnessPage() {
             {loading ? (
               <div className="h-24 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]" />
             ) : historyWorkouts.length === 0 ? (
-              <div className="rounded-[20px] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-card)] p-8 text-center">
+              <div className="rounded-[20px] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-8 text-center">
                 <p className="text-sm font-semibold text-[var(--text-primary)]">
                   Aún no tenés entrenamientos registrados
                 </p>

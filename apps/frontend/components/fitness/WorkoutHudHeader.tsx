@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, Flame, Smartphone } from 'lucide-react';
+import { Check, ChevronDown, Flame, Smartphone } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { formatDurationClock } from '@/lib/constants/fitness';
 
@@ -67,11 +67,18 @@ export default function WorkoutHudHeader({
           <div className="flex min-w-0 flex-1 flex-col items-center">
             <div className="flex items-center gap-2">
               <span className="flex items-center gap-1.5 text-[18px] font-bold tracking-[-0.02em] text-white tabular-nums [font-optical-sizing:auto]">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
+                <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
                 {formatDurationClock(elapsedSec)}
               </span>
-              <span className="text-[12px] font-medium text-zinc-400 tabular-nums">
-                {goalReached ? '45m ✓' : `${elapsedMin}/45m`}
+              <span className="inline-flex items-center gap-1 text-[12px] font-medium text-zinc-400 tabular-nums">
+                {goalReached ? (
+                  <>
+                    <span>45m</span>
+                    <Check className="h-3 w-3 text-emerald-400" strokeWidth={2.5} aria-hidden="true" />
+                  </>
+                ) : (
+                  `${elapsedMin}/45m`
+                )}
               </span>
             </div>
 

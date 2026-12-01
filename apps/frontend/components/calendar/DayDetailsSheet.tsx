@@ -1,17 +1,37 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- local compressed data URI preview is not a remote LCP image. */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useDragControls, useReducedMotion } from 'motion/react';
-import { CalendarDays, Camera, Check, ChevronLeft, ChevronRight, FileText, Scale, Share2, Upload, Utensils, X } from 'lucide-react';
+import {
+  CalendarDays,
+  Camera,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  FileText,
+  Pencil,
+  Plus,
+  Scale,
+  Share2,
+  Trophy,
+  Upload,
+  Utensils,
+  X,
+} from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import type { ChallengeDay } from '@/lib/calendar/challengeDays';
+import type { Meal } from '@/lib/api/health';
 import { useChallengeStore } from '@/store/useChallengeStore';
 import { useHealthStore } from '@/store/useHealthStore';
+import { getQuestTasksForDate, useQuestStore } from '@/store/useQuestStore';
 import { mealTypeLabel } from '@/lib/utils/display';
+import { formatMealTime } from '@/lib/utils/mealTime';
+import InlineMetricEditor from '@/components/InlineMetricEditor';
 import toast from 'react-hot-toast';
 import {
   REDUCED_MOTION_TRANSITION,
@@ -21,13 +41,18 @@ import {
 } from '@/lib/motion/sheetPhysics';
 
 const ShareProgressModal = dynamic(() => import('@/components/ShareProgressModal'), { ssr: false });
+const LogMealModal = dynamic(() => import('@/components/LogMealModal'), { ssr: false });
+const EditMealModal = dynamic(() => import('@/components/EditMealModal'), { ssr: false });
 
 const statusText = { success: 'Completado', fail: 'No cumplido', rest: 'Descanso', pending: 'Pendiente', future: 'Futuro', inactive: 'Fuera del reto' } as const;
 
 export default function DayDetailsSheet({ day, onClose, onPrevious, onNext }: { day: ChallengeDay; onClose: () => void; onPrevious?: () => void; onNext?: () => void }) {
-  const { logDailyGoal, logDailyMetrics } = useChallengeStore();
+  const { logDailyGoal, logDailyGoalProgress, logDailyMetrics, customGoalsTemplate } = useChallengeStore();
   const dayNutrition = useHealthStore((s) => s.dailyStatsByDate[day.date]);
   const fetchProfileBundle = useHealthStore((s) => s.fetchProfileBundle);
+  const quests = useQuestStore((s) => s.quests);
+  const fetchQuests = useQuestStore((s) => s.fetchQuests);
+  const toggleQuestTask = useQuestStore((s) => s.toggleTask);
   const log = day.log;
   const [weight, setWeight] = useState(log?.weight?.toString() ?? '');
   const [photoUrl, setPhotoUrl] = useState(log?.photoUrl ?? '');
@@ -44,7 +69,9 @@ export default function DayDetailsSheet({ day, onClose, onPrevious, onNext }: { 
   const [isDragOverPhoto, setIsDragOverPhoto] = useState(false);
   const [justDroppedPhoto, setJustDroppedPhoto] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const shareOpenRef = useRef(shareOpen);
+  const [isAddMealOpen, setIsAddMealOpen] = useState(false);
+  const [editingMeal, setEditingMeal] = useState<Meal | null>(null);
+  const hasNestedModalOpenRef = useRef(false);
   const dragControls = useDragControls();
   const reduceMotion = useReducedMotion();
   const reduceMotionRef = useRef(reduceMotion);
@@ -53,15 +80,48 @@ export default function DayDetailsSheet({ day, onClose, onPrevious, onNext }: { 
     onCloseRef.current = onClose;
     onPreviousRef.current = onPrevious;
     onNextRef.current = onNext;
-    shareOpenRef.current = shareOpen;
+    hasNestedModalOpenRef.current = shareOpen || isAddMealOpen || Boolean(editingMeal);
     reduceMotionRef.current = reduceMotion;
   });
 
   useEffect(() => {
+    setWeight(day.log?.weight?.toString() ?? '');
+    setPhotoUrl(day.log?.photoUrl ?? '');
+    setNotes(day.log?.notes ?? '');
+  }, [day.date, day.log?.weight, day.log?.photoUrl, day.log?.notes]);
+
+  useEffect(() => {
     if (day.status !== 'future') {
       void fetchProfileBundle(day.date, { skipCoreProfile: true });
+      if (!quests.length) {
+        void fetchQuests();
+      }
     }
-  }, [day.date, day.status, fetchProfileBundle]);
+  }, [day.date, day.status, fetchProfileBundle, fetchQuests, quests.length]);
+
+  const editableGoals = useMemo(() => {
+    if (log?.goals?.length) return log.goals;
+    if (day.status === 'future' || !customGoalsTemplate?.length) return [];
+    return customGoalsTemplate
+      .filter((g) => (g.cadence || 'daily') === 'daily')
+      .map((g, idx) => ({
+        ...g,
+        id: g.id ? `template-${g.id}` : `template-${idx}`,
+        templateId: g.id ?? null,
+        completed: false,
+        currentValue: 0,
+      }));
+  }, [log?.goals, day.status, customGoalsTemplate]);
+
+  const applicableQuests = useMemo(() => {
+    if (day.status === 'future') return [];
+    return quests
+      .map((quest) => ({
+        quest,
+        evalState: getQuestTasksForDate(quest, day.date),
+      }))
+      .filter((entry) => entry.evalState.applicable && entry.evalState.tasks.length > 0);
+  }, [quests, day.date, day.status]);
 
   const dismiss = useCallback(() => {
     // Keep this guard and callbacks in refs so parent re-renders (e.g. store
@@ -91,7 +151,8 @@ export default function DayDetailsSheet({ day, onClose, onPrevious, onNext }: { 
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !shareOpenRef.current) dismiss();
+      if (hasNestedModalOpenRef.current) return;
+      if (event.key === 'Escape') dismiss();
       if (event.key === 'ArrowLeft') onPreviousRef.current?.();
       if (event.key === 'ArrowRight') onNextRef.current?.();
       if (event.key === 'Tab') {
@@ -151,16 +212,25 @@ export default function DayDetailsSheet({ day, onClose, onPrevious, onNext }: { 
   };
 
   const save = () => {
-    const metrics: { weight?: number; photoUrl?: string; notes?: string } = {};
-    if (weight) metrics.weight = Number(weight);
-    if (photoUrl) metrics.photoUrl = photoUrl;
-    if (notes) metrics.notes = notes;
+    const metrics: { weight?: number | null; photoUrl?: string | null; notes?: string | null } = {};
+    const parsedWeight = Number(weight);
+    if (weight.trim() && Number.isFinite(parsedWeight) && parsedWeight > 0) {
+      metrics.weight = Math.round(parsedWeight * 10) / 10;
+    } else if (!weight.trim() && log?.weight != null) {
+      metrics.weight = null;
+    }
+    if (photoUrl !== (log?.photoUrl ?? '')) {
+      metrics.photoUrl = photoUrl || null;
+    }
+    if (notes !== (log?.notes ?? '')) {
+      metrics.notes = notes;
+    }
     if (Object.keys(metrics).length) {
       void logDailyMetrics(day.date, metrics).catch(() => {
         toast.error('No se pudo sincronizar el registro.');
       });
     }
-    toast.success(day.status === 'success' ? 'Registro guardado. Hoy cumpliste con vos.' : 'Registro guardado');
+    toast.success(day.status === 'success' ? 'Registro guardado. Cumpliste con vos.' : 'Registro guardado');
     dismiss();
   };
 
@@ -231,19 +301,165 @@ export default function DayDetailsSheet({ day, onClose, onPrevious, onNext }: { 
         <div className="calendar-sheet__body">
           <div className={`calendar-status calendar-status--${day.status}`}><span className="calendar-status__mark" aria-hidden="true" />{statusText[day.status]}{day.totalGoals ? ` · ${day.completedGoals}/${day.totalGoals} metas` : ''}</div>
 
-          {log?.goals?.length ? (
+          {editableGoals.length > 0 ? (
             <section className="calendar-sheet__section" aria-labelledby="goals-title">
-              <div className="calendar-section-heading"><h3 id="goals-title">Metas del día</h3><span>{day.completedGoals}/{day.totalGoals}</span></div>
+              <div className="calendar-section-heading">
+                <h3 id="goals-title">Metas del día</h3>
+                <span>
+                  {editableGoals.filter((g) => g.completed).length}/{editableGoals.length}
+                </span>
+              </div>
               <div className="calendar-goals-list">
-                {log.goals.map((goal) => (
-                  <button type="button" key={goal.id} disabled={day.status === 'future'} onClick={() => void logDailyGoal(day.date, goal.id, !goal.completed)} className={`calendar-goal ${goal.completed ? 'calendar-goal--done' : ''}`} aria-pressed={goal.completed}>
-                    <span className="calendar-goal__check">{goal.completed && <Check size={14} aria-hidden="true" />}</span>
-                    <span>{goal.title}</span>
-                  </button>
+                {editableGoals.map((goal) => {
+                  const isQuantified =
+                    goal.measurementType === 'count' || goal.measurementType === 'numeric';
+                  const targetValue =
+                    typeof goal.targetValue === 'number' && goal.targetValue > 0
+                      ? goal.targetValue
+                      : 1;
+                  const currentValue =
+                    typeof goal.currentValue === 'number'
+                      ? goal.currentValue
+                      : goal.completed
+                        ? targetValue
+                        : 0;
+                  return (
+                    <div key={goal.id} className="space-y-1.5">
+                      <button
+                        type="button"
+                        disabled={day.status === 'future'}
+                        onClick={() =>
+                          void logDailyGoal(day.date, goal.id, !goal.completed).catch(() => {
+                            toast.error('No se pudo actualizar la meta.');
+                          })
+                        }
+                        className={`calendar-goal w-full ${goal.completed ? 'calendar-goal--done' : ''}`}
+                        aria-pressed={goal.completed}
+                      >
+                        <span className="calendar-goal__check">
+                          {goal.completed && <Check size={14} aria-hidden="true" />}
+                        </span>
+                        <span className="flex-1 text-left">{goal.title}</span>
+                      </button>
+                      {isQuantified && day.status !== 'future' && (
+                        <div className="pl-2">
+                          <InlineMetricEditor
+                            currentValue={currentValue}
+                            targetValue={targetValue}
+                            targetUnit={goal.targetUnit || (goal.measurementType === 'count' ? 'veces' : '')}
+                            measurementType={goal.measurementType || 'numeric'}
+                            isCompleted={goal.completed}
+                            compact
+                            onDelta={(delta) =>
+                              void logDailyGoalProgress(day.date, goal.id, { delta }).catch(() => {
+                                toast.error('No se pudo actualizar el progreso.');
+                              })
+                            }
+                            onSetValue={(val) =>
+                              void logDailyGoalProgress(day.date, goal.id, {
+                                currentValue: val,
+                              }).catch(() => {
+                                toast.error('No se pudo actualizar el progreso.');
+                              })
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ) : (
+            <p className="calendar-empty-note">Todavía no hay metas registradas para este día.</p>
+          )}
+
+          {applicableQuests.length > 0 ? (
+            <section className="calendar-sheet__section" aria-labelledby="side-quests-day-title">
+              <div className="calendar-section-heading">
+                <h3 id="side-quests-day-title" className="inline-flex items-center gap-1.5">
+                  <Trophy size={15} className="text-[var(--status-success)]" aria-hidden="true" />
+                  Misiones secundarias
+                </h3>
+                <span>{applicableQuests.length}</span>
+              </div>
+              <div className="space-y-3">
+                {applicableQuests.map(({ quest, evalState }) => (
+                  <div
+                    key={quest.id}
+                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+                        {quest.title}
+                      </p>
+                      <span className="shrink-0 text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
+                        Día {evalState.dayNumber}/{quest.durationDays}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {evalState.tasks.map((task) => {
+                        const periodTarget = task.periodTarget ?? 1;
+                        const isDynamic =
+                          task.measurementType === 'count' ||
+                          task.measurementType === 'numeric' ||
+                          periodTarget > 1;
+                        const currentVal = task.currentValue ?? (task.completed ? periodTarget : 0);
+                        return (
+                          <div key={task.id} className="space-y-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void toggleQuestTask(quest.id, task.id, 'toggle', {
+                                  date: day.date,
+                                })
+                              }
+                              className={`calendar-goal w-full ${task.completed ? 'calendar-goal--done' : ''}`}
+                              aria-pressed={task.completed}
+                            >
+                              <span className="calendar-goal__check">
+                                {task.completed && <Check size={14} aria-hidden="true" />}
+                              </span>
+                              <span className="flex-1 text-left">{task.title}</span>
+                            </button>
+                            {isDynamic && (
+                              <div className="pl-2">
+                                <InlineMetricEditor
+                                  currentValue={currentVal}
+                                  targetValue={periodTarget}
+                                  targetUnit={
+                                    task.targetUnit ||
+                                    (task.measurementType === 'count' ? 'veces' : '')
+                                  }
+                                  measurementType={task.measurementType || 'numeric'}
+                                  isCompleted={task.completed}
+                                  compact
+                                  onDelta={(delta) =>
+                                    void toggleQuestTask(
+                                      quest.id,
+                                      task.id,
+                                      delta > 0 ? 'increment' : 'decrement',
+                                      { delta: Math.abs(delta), date: day.date }
+                                    )
+                                  }
+                                  onSetValue={(val) =>
+                                    void toggleQuestTask(quest.id, task.id, 'set', {
+                                      value: val,
+                                      date: day.date,
+                                    })
+                                  }
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 ))}
               </div>
             </section>
-          ) : <p className="calendar-empty-note">Todavía no hay metas registradas para este día.</p>}
+          ) : null}
 
           {day.status !== 'future' ? (
             <section className="calendar-sheet__section" aria-labelledby="meals-day-title">
@@ -254,37 +470,63 @@ export default function DayDetailsSheet({ day, onClose, onPrevious, onNext }: { 
                     ? ` · ${Math.round(dayNutrition.consumed)} kcal`
                     : ''}
                 </h3>
-                <Link
-                  href={`/nutrition?date=${day.date}`}
-                  onClick={onClose}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-text)]"
-                >
-                  <Utensils size={13} aria-hidden="true" />
-                  Abrir Nutrición
-                </Link>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddMealOpen(true)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--accent-fill)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--accent-text)] hover:bg-[var(--accent-fill)]/25"
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                    Agregar
+                  </button>
+                  <Link
+                    href={`/nutrition?date=${day.date}`}
+                    onClick={onClose}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    <Utensils size={13} aria-hidden="true" />
+                    Nutrición
+                  </Link>
+                </div>
               </div>
 
               {dayNutrition && dayNutrition.meals.length > 0 ? (
                 <div className="divide-y divide-[var(--divider)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
-                  {dayNutrition.meals.map((meal) => (
-                    <div
-                      key={meal.id}
-                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-[var(--text-primary)]">
-                          {meal.name}
-                        </p>
-                        <p className="text-xs text-[var(--text-muted)] tabular-nums">
-                          {mealTypeLabel(meal.mealType)} · P {Math.round(meal.proteinG)}g · C{' '}
-                          {Math.round(meal.carbG)}g · G {Math.round(meal.fatG)}g
-                        </p>
-                      </div>
-                      <span className="shrink-0 font-semibold text-[var(--text-primary)] tabular-nums">
-                        {Math.round(meal.calories)} kcal
-                      </span>
-                    </div>
-                  ))}
+                  {dayNutrition.meals.map((meal) => {
+                    const timeStr = formatMealTime(meal.createdAt);
+                    return (
+                      <button
+                        key={meal.id}
+                        type="button"
+                        onClick={() => setEditingMeal(meal)}
+                        className="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-[var(--surface-raised)]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium text-[var(--text-primary)]">
+                            {meal.name}
+                          </p>
+                          <p className="flex flex-wrap items-center gap-1 text-xs text-[var(--text-muted)] tabular-nums">
+                            <span>{mealTypeLabel(meal.mealType)}</span>
+                            {timeStr ? (
+                              <span className="inline-flex items-center gap-0.5 font-medium text-[var(--text-secondary)]">
+                                · <Clock size={11} aria-hidden="true" /> {timeStr}
+                              </span>
+                            ) : null}
+                            <span>
+                              · P {Math.round(meal.proteinG)}g · C {Math.round(meal.carbG)}g · G{' '}
+                              {Math.round(meal.fatG)}g
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="font-semibold text-[var(--text-primary)] tabular-nums">
+                            {Math.round(meal.calories)} kcal
+                          </span>
+                          <Pencil size={13} className="text-[var(--text-muted)]" aria-hidden="true" />
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="calendar-empty-note">
@@ -319,7 +561,7 @@ export default function DayDetailsSheet({ day, onClose, onPrevious, onNext }: { 
               {photoUrl ? (
                 <motion.button
                   type="button"
-                  className={`calendar-photo-preview transition-shadow ${isDragOverPhoto ? 'ring-2 ring-rose-400 shadow-[0_0_24px_rgba(244,63,94,0.3)]' : ''}`}
+                  className={`calendar-photo-preview transition-colors ${isDragOverPhoto ? 'ring-2 ring-rose-400' : ''}`}
                   animate={
                     reduceMotion
                       ? undefined
@@ -333,7 +575,7 @@ export default function DayDetailsSheet({ day, onClose, onPrevious, onNext }: { 
               ) : (
                 <motion.button
                   type="button"
-                  className={`calendar-upload transition-colors ${isDragOverPhoto ? '!border-rose-400 !bg-rose-500/10 !text-rose-200 shadow-[0_0_24px_rgba(244,63,94,0.22)]' : ''}`}
+                  className={`calendar-upload transition-colors ${isDragOverPhoto ? '!border-rose-400 !bg-rose-500/10 !text-rose-200' : ''}`}
                   animate={reduceMotion ? undefined : { scale: isDragOverPhoto ? 1.03 : 1 }}
                   transition={{ type: 'spring', bounce: 0.25, duration: 0.28 }}
                   onClick={() => fileInputRef.current?.click()}
@@ -358,6 +600,23 @@ export default function DayDetailsSheet({ day, onClose, onPrevious, onNext }: { 
             dayNumber: Math.max(1, day.dayNumber),
             goals: log?.goals || [],
           }}
+        />
+      )}
+      {isAddMealOpen && (
+        <LogMealModal
+          isOpen={isAddMealOpen}
+          onClose={() => setIsAddMealOpen(false)}
+          date={day.date}
+          onSaved={() => void fetchProfileBundle(day.date, { skipCoreProfile: true })}
+        />
+      )}
+      {editingMeal && (
+        <EditMealModal
+          isOpen={Boolean(editingMeal)}
+          onClose={() => setEditingMeal(null)}
+          meal={editingMeal}
+          date={day.date}
+          onSaved={() => void fetchProfileBundle(day.date, { skipCoreProfile: true })}
         />
       )}
     </motion.div>

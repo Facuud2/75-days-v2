@@ -59,8 +59,8 @@ const DESKTOP_CATEGORIES: {
     label: 'Seguridad',
     subtitle: 'Actualizá tu contraseña de acceso',
     icon: Lock,
-    iconBg: 'bg-indigo-500/15',
-    iconColor: 'text-indigo-400',
+    iconBg: 'bg-sky-500/15',
+    iconColor: 'text-sky-500',
   },
   {
     id: 'membership',
@@ -178,8 +178,8 @@ export default function SettingsPage() {
           <SettingsGroup title="Seguridad">
             <SettingsRow
               icon={Lock}
-              iconBgClass="bg-indigo-500/15"
-              iconColorClass="text-indigo-400"
+              iconBgClass="bg-sky-500/15"
+              iconColorClass="text-sky-500"
               title={isGoogleUser ? 'Eliminar cuenta' : 'Cambiar contraseña'}
               onClick={() => setMobileSheet('password')}
             />

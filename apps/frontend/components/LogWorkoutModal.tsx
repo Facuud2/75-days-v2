@@ -612,8 +612,7 @@ function LogWorkoutModalContent({
                             aria-label="Cuenta para meta"
                             value={linkedGoalId ?? ''}
                             onChange={(e) => setLinkedGoalId(e.target.value || null)}
-                            disabled={isPastDay}
-                            className="max-w-[175px] cursor-pointer truncate bg-transparent text-[11px] font-semibold text-zinc-200 focus:outline-none disabled:opacity-50"
+                            className="max-w-[175px] cursor-pointer truncate bg-transparent text-[11px] font-semibold text-zinc-200 focus:outline-none"
                           >
                             <option value="">
                               {autoMatchedGoal
@@ -629,12 +628,6 @@ function LogWorkoutModalContent({
                         </div>
                       )}
                     </div>
-                  )}
-
-                  {isPastDay && dailyGoals.length > 0 && (
-                    <p className="-mt-3 text-[11px] text-zinc-500">
-                      Días anteriores no modifican la racha ni las metas del reto.
-                    </p>
                   )}
 
                   {/* Sport Pills */}

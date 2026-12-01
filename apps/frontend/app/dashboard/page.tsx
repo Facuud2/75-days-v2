@@ -303,8 +303,8 @@ export default function Dashboard() {
             ) : null}
           </div>
 
-          <div className={`w-6 h-6 sm:w-8 sm:h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition-all duration-200 group-active:scale-90 ${goal.completed
-            ? 'bg-rose-500 border-rose-500 shadow-[0_0_15px_var(--color-rose-500)] group-hover:bg-rose-400 group-hover:border-rose-400'
+          <div className={`w-6 h-6 sm:w-8 sm:h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition-[transform,background-color,border-color] duration-150 group-active:scale-90 ${goal.completed
+            ? 'bg-rose-500 border-rose-500 group-hover:bg-rose-400 group-hover:border-rose-400'
             : 'border-rose-950/40 group-hover:border-rose-500/50'
             }`}>
             {goal.completed && <Check size={14} className="text-white sm:w-4 sm:h-4" strokeWidth={3} />}
@@ -357,17 +357,17 @@ export default function Dashboard() {
     const accentBorder =
       pg.cadence === 'monthly'
         ? isCompleted
-          ? 'border-violet-400/40 bg-violet-500/10'
-          : 'border-violet-500/25 hover:border-violet-400/50 bg-violet-950/15'
+          ? 'border-teal-400/40 bg-teal-500/10'
+          : 'border-teal-500/25 hover:border-teal-400/50 bg-teal-950/10'
         : isCompleted
           ? 'border-sky-400/40 bg-sky-500/10'
-          : 'border-sky-500/25 hover:border-sky-400/50 bg-sky-950/15';
+          : 'border-sky-500/25 hover:border-sky-400/50 bg-sky-950/10';
 
     const accentBar =
       isCompleted
         ? 'bg-emerald-500'
         : pg.cadence === 'monthly'
-          ? 'bg-violet-400'
+          ? 'bg-teal-400'
           : 'bg-sky-400';
 
     const stepKey = getGoalStepKey({
@@ -400,10 +400,10 @@ export default function Dashboard() {
           className="group cursor-pointer flex items-center gap-3 sm:gap-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] rounded-lg"
         >
           <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center shrink-0 transition-colors ${isCompleted
-            ? 'bg-emerald-500/20 text-emerald-400'
+            ? 'bg-emerald-500/20 text-emerald-500 dark:text-emerald-400'
             : pg.cadence === 'monthly'
-              ? 'bg-violet-500/15 text-violet-300'
-              : 'bg-sky-500/15 text-sky-300'
+              ? 'bg-teal-500/15 text-teal-600 dark:text-teal-300'
+              : 'bg-sky-500/15 text-sky-600 dark:text-sky-300'
             }`}>
             <IconComponent size={20} strokeWidth={1.5} className="sm:w-6 sm:h-6" />
           </div>
@@ -413,7 +413,7 @@ export default function Dashboard() {
               <h3 className={`font-semibold text-base sm:text-lg transition-colors ${isCompleted ? 'text-[var(--text-secondary)] line-through' : 'text-[var(--text-primary)]'}`}>
                 {pg.title}
               </h3>
-              <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${pg.cadence === 'monthly' ? 'bg-violet-500/20 text-violet-700 dark:text-violet-300' : 'bg-sky-500/20 text-sky-700 dark:text-sky-300'}`}>
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${pg.cadence === 'monthly' ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300' : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'}`}>
                 {pg.cadence === 'monthly' ? `Mes ${pg.periodNumber}` : `Sem ${pg.periodNumber}`}
               </span>
             </div>
@@ -424,9 +424,9 @@ export default function Dashboard() {
             ) : null}
           </div>
 
-          <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition-all duration-200 group-active:scale-90 ${isCompleted
-            ? 'bg-emerald-500 border-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.45)]'
-            : 'border-white/20 group-hover:border-white/50'
+          <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition-[transform,background-color,border-color] duration-150 group-active:scale-90 ${isCompleted
+            ? 'bg-emerald-500 border-emerald-500'
+            : 'border-[var(--border-subtle)] group-hover:border-[var(--text-muted)]'
             }`}>
             {isCompleted && <Check size={16} className="text-white" strokeWidth={3} />}
           </div>
@@ -465,11 +465,11 @@ export default function Dashboard() {
 
   if (!isActive) {
     return (
-      <div className="mx-auto max-w-xl py-12 text-center">
-        <div className="rounded-3xl border border-rose-950/40 bg-rose-950/20 p-8 shadow-lg">
-          <Target className="mx-auto mb-4 h-10 w-10 text-rose-400" strokeWidth={1.5} aria-hidden="true" />
-          <h1 className="text-2xl font-bold text-white">No tienes un desafío activo</h1>
-          <p className="mt-2 text-sm text-white/60">
+      <div className="mx-auto max-w-xl py-10 text-center">
+        <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-8">
+          <Target className="mx-auto mb-4 h-10 w-10 text-rose-500" strokeWidth={1.5} aria-hidden="true" />
+          <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)]">No tienes un desafío activo</h1>
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">
             Elige un plan para comenzar tu reto de 75 días y seguir tus tareas diarias.
           </p>
           <button
@@ -785,48 +785,46 @@ export default function Dashboard() {
       <div className="min-w-0 space-y-3 sm:space-y-6 lg:col-span-4">
 
         {/* RESUMEN DEL DÍA: une avance del desafío y estado de las tareas */}
-        <section data-tour="daily-summary" className="dashboard-card p-3.5 sm:p-6 shadow-lg" aria-labelledby="today-summary-title">
+        <section data-tour="daily-summary" className="dashboard-card p-3.5 sm:p-6" aria-labelledby="today-summary-title">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-rose-500 text-[10px] font-bold tracking-[0.16em] uppercase whitespace-nowrap">Resumen de hoy</p>
-              <h2 id="today-summary-title" className="mt-0.5 text-xs sm:text-sm font-semibold text-[var(--text-secondary)]">Día actual</h2>
+              <h2 id="today-summary-title" className="text-[13px] font-semibold text-[var(--text-muted)]">Día actual</h2>
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShareModal({ open: true, initialKind: 'daily' })}
                 aria-label="Compartir progreso"
-                className="hit-44 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white active:scale-95"
+                className="hit-44 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] active:scale-95"
               >
-                <Share2 className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-rose-400" aria-hidden="true" />
+                <Share2 className="h-3.5 w-3.5 text-rose-500" aria-hidden="true" />
                 <span>Compartir</span>
               </button>
             </div>
           </div>
 
           <div className="mt-2 sm:mt-3 flex items-baseline gap-1.5">
-            <span className="text-[28px] leading-none font-bold tracking-[-0.03em] text-[var(--text-primary)] tabular-nums whitespace-nowrap sm:text-6xl">{currentDay}</span>
+            <span className="text-[28px] leading-none font-bold tracking-[-0.03em] text-[var(--text-primary)] tabular-nums whitespace-nowrap sm:text-5xl">{currentDay}</span>
             <span className="text-sm font-semibold text-[var(--text-muted)] sm:text-xl whitespace-nowrap">/ 75 días</span>
           </div>
 
           <div className="mt-2.5 sm:mt-4 space-y-1.5 sm:space-y-2">
-            <div className="flex justify-between text-[11px] sm:text-xs font-medium text-[var(--text-secondary)] tabular-nums">
+            <div className="flex justify-between text-[12px] font-medium text-[var(--text-secondary)] tabular-nums">
               <span>Progreso del desafío</span>
               <span>{Math.round((currentDay / 75) * 100)}%</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-[var(--surface-inset)]">
               <div
-                className="h-full bg-rose-500 transition-all duration-250 ease-out"
+                className="h-full bg-rose-500 transition-[width] duration-250 ease-out"
                 style={{ width: `${(currentDay / 75) * 100}%` }}
               />
             </div>
           </div>
 
-          <div className="mt-3.5 border-t border-white/10 pt-3.5 sm:mt-5 sm:pt-5">
+          <div className="mt-3.5 border-t border-[var(--divider)] pt-3.5 sm:mt-5 sm:pt-5">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-rose-500 text-[10px] font-bold tracking-[0.16em] uppercase">Estado diario</p>
-                <h3 className="mt-0.5 text-base sm:text-xl font-bold uppercase tracking-tight text-white">
+                <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)]">
                   {progress === 100 ? 'Completado' : 'En progreso'}
                 </h3>
               </div>
@@ -834,14 +832,14 @@ export default function Dashboard() {
               <div className="relative flex h-12 w-12 shrink-0 items-center justify-center sm:h-16 sm:w-16">
                 <svg className="h-full w-full -rotate-90" viewBox="0 0 36 36" aria-label={`${progress}% de tareas completadas`} role="img">
                   <path
-                    className="text-white/5"
+                    className="text-[var(--divider)]"
                     d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2.4"
                   />
                   <path
-                    className={`transition-all duration-250 ease-out ${progress === 100 ? 'text-emerald-600 dark:text-emerald-500' : 'text-rose-500'}`}
+                    className={`transition-[stroke-dasharray,color] duration-250 ease-out ${progress === 100 ? 'text-emerald-600 dark:text-emerald-500' : 'text-rose-500'}`}
                     strokeDasharray={`${progress}, 100`}
                     d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                     fill="none"
@@ -849,7 +847,7 @@ export default function Dashboard() {
                     strokeWidth="2.4"
                   />
                 </svg>
-                <span className={`absolute text-[11px] font-bold tabular-nums sm:text-sm ${progress === 100 ? 'text-emerald-600 dark:text-emerald-500' : 'text-white'}`}>
+                <span className={`absolute text-[11px] font-bold tabular-nums sm:text-sm ${progress === 100 ? 'text-emerald-600 dark:text-emerald-500' : 'text-[var(--text-primary)]'}`}>
                   {progress}%
                 </span>
               </div>
@@ -899,10 +897,7 @@ export default function Dashboard() {
               const monthlyPct = calcHorizonPct(currentMonthlyGoals);
 
               return (
-                <div className="mt-3 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3">
-                  <div className="flex items-center justify-between text-[11px] font-bold">
-                    <span className="text-[var(--text-muted)] uppercase tracking-wider">Progreso multi-horizonte</span>
-                  </div>
+                <div className="mt-3 space-y-2 border-t border-[var(--divider)] pt-3">
                   {currentWeeklyGoals.length > 0 && (
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs tabular-nums">
@@ -913,21 +908,21 @@ export default function Dashboard() {
                         <span className="font-bold text-sky-700 dark:text-sky-300">{weeklyPct}%</span>
                       </div>
                       <div className="h-1.5 rounded-full bg-[var(--progress-track,rgba(148,163,184,0.22))] overflow-hidden">
-                        <div className="h-full rounded-full bg-sky-500 transition-all duration-300" style={{ width: `${weeklyPct}%` }} />
+                        <div className="h-full rounded-full bg-sky-500 transition-[width] duration-250" style={{ width: `${weeklyPct}%` }} />
                       </div>
                     </div>
                   )}
                   {currentMonthlyGoals.length > 0 && (
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs tabular-nums">
-                        <span className="inline-flex items-center gap-1 text-violet-700 dark:text-violet-300 font-medium">
+                        <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-300 font-medium">
                           <CalendarClock size={12} aria-hidden="true" />
                           Mes {currentMonthNumber} ({completedMonthlyCount}/{currentMonthlyGoals.length})
                         </span>
-                        <span className="font-bold text-violet-700 dark:text-violet-300">{monthlyPct}%</span>
+                        <span className="font-bold text-teal-700 dark:text-teal-300">{monthlyPct}%</span>
                       </div>
                       <div className="h-1.5 rounded-full bg-[var(--progress-track,rgba(148,163,184,0.22))] overflow-hidden">
-                        <div className="h-full rounded-full bg-violet-500 transition-all duration-300" style={{ width: `${monthlyPct}%` }} />
+                        <div className="h-full rounded-full bg-teal-500 transition-[width] duration-250" style={{ width: `${monthlyPct}%` }} />
                       </div>
                     </div>
                   )}
@@ -936,7 +931,7 @@ export default function Dashboard() {
             })()}
           </div>
 
-          <div className="mt-3.5 border-t border-white/10 pt-3 sm:mt-5 sm:pt-4 flex items-center justify-between gap-3">
+          <div className="mt-3.5 border-t border-[var(--divider)] pt-3 sm:mt-5 sm:pt-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-rose-500/15 text-rose-400">
                 <Scale size={15} strokeWidth={1.8} aria-hidden="true" />
@@ -1024,8 +1019,8 @@ export default function Dashboard() {
               {currentPlanName === 'Custom' ? (
                 /* PLAN CUSTOM: all goals are personal */
                 <div>
-                    <h2 className="text-xs sm:text-sm font-bold tracking-widest text-emerald-300 uppercase mb-2.5 sm:mb-4 flex items-center gap-2">
-                    <PlusCircle size={15} /> Metas Personalizadas
+                    <h2 className="text-[13px] font-semibold tracking-[0.02em] text-[var(--text-muted)] mb-2.5 sm:mb-3.5 flex items-center gap-1.5">
+                    <PlusCircle size={14} aria-hidden="true" /> Metas Personalizadas
                   </h2>
                   <div className="ios-stagger space-y-2 sm:space-y-3">
                     {devLog.goals.map(renderGoalItem)}
@@ -1035,14 +1030,14 @@ export default function Dashboard() {
                 <>
                   {/* TAREAS DEL PLAN BASE (Soft / Medium / Hard) */}
                   <div>
-                    <h2 className="text-xs sm:text-sm font-bold tracking-widest text-rose-700 dark:text-rose-200 uppercase mb-2.5 sm:mb-4 flex items-center gap-2">
-                      <Target size={15} /> Plan {currentPlanName}
+                    <h2 className="text-[13px] font-semibold tracking-[0.02em] text-[var(--text-muted)] mb-2.5 sm:mb-3.5 flex items-center gap-1.5">
+                      <Target size={14} aria-hidden="true" /> Plan {currentPlanName}
                       </h2>
                     <div className="ios-stagger space-y-2 sm:space-y-3">
                       {baseGoals.length > 0 ? (
                         baseGoals.map(renderGoalItem)
                       ) : (
-                        <p className="text-white/40 text-sm italic p-4 bg-[var(--surface-inset)] rounded-2xl border border-[var(--border-subtle)]">
+                        <p className="text-[var(--text-muted)] text-sm italic p-4 bg-[var(--surface-inset)] rounded-2xl border border-[var(--border-subtle)]">
                           No hay tareas base para este plan.
                         </p>
                       )}
@@ -1052,8 +1047,8 @@ export default function Dashboard() {
                   {/* METAS PERSONALIZADAS (extra goals on non-custom plans) */}
                   {customGoals.length > 0 && (
                     <div>
-                        <h2 className="text-xs sm:text-sm font-bold tracking-widest text-emerald-300 uppercase mb-2.5 sm:mb-4 flex items-center gap-2">
-                        <PlusCircle size={15} /> Metas Personalizadas
+                        <h2 className="text-[13px] font-semibold tracking-[0.02em] text-[var(--text-muted)] mb-2.5 sm:mb-3.5 flex items-center gap-1.5">
+                        <PlusCircle size={14} aria-hidden="true" /> Metas Personalizadas
                       </h2>
                       <div className="ios-stagger space-y-2 sm:space-y-3">
                         {customGoals.map(renderGoalItem)}
@@ -1066,9 +1061,9 @@ export default function Dashboard() {
               {/* SECCIÓN APILADA: MISIONES SECUNDARIAS ACTIVAS */}
               {activeQuests.length > 0 && (
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
-                    <h2 className="text-xs sm:text-sm font-bold tracking-widest text-amber-400 uppercase flex items-center gap-2">
-                      <Trophy size={15} /> Misiones Secundarias
+                  <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3.5">
+                    <h2 className="text-[13px] font-semibold tracking-[0.02em] text-[var(--text-muted)] flex items-center gap-1.5">
+                      <Trophy size={14} aria-hidden="true" /> Misiones Secundarias
                     </h2>
                     <div className="flex items-center gap-3">
                       <span className="text-xs font-semibold text-amber-400/85 tabular-nums">
@@ -1136,12 +1131,12 @@ export default function Dashboard() {
 
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className={`font-semibold text-sm sm:text-base truncate transition-colors ${todayDone ? 'text-white/75 line-through' : 'text-white'}`}>
+                              <h3 className={`font-semibold text-sm sm:text-base truncate transition-colors ${todayDone ? 'text-[var(--text-secondary)] line-through' : 'text-[var(--text-primary)]'}`}>
                                 {quest.title}
                               </h3>
-                              <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0 ${todayDone
-                                ? 'bg-emerald-500/20 text-emerald-400'
-                                : 'bg-amber-500/15 text-amber-300'
+                              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${todayDone
+                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                                 }`}>
                                 {todayDone ? 'Hoy listo' : 'Pendiente hoy'}
                               </span>
@@ -1183,11 +1178,11 @@ export default function Dashboard() {
               {/* SECCIÓN APILADA: METAS SEMANALES */}
               {currentWeeklyGoals.length > 0 && (
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-4">
-                    <h2 className="text-sm font-bold tracking-widest text-sky-300 uppercase flex items-center gap-2">
-                      <CalendarRange size={16} /> Esta Semana (Semana {currentWeekNumber})
+                  <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3.5">
+                    <h2 className="text-[13px] font-semibold tracking-[0.02em] text-[var(--text-muted)] flex items-center gap-1.5">
+                      <CalendarRange size={14} aria-hidden="true" /> Esta Semana (Semana {currentWeekNumber})
                     </h2>
-                    <span className="text-xs font-semibold text-sky-300/80 tabular-nums">
+                    <span className="text-xs font-semibold text-sky-600 dark:text-sky-300 tabular-nums">
                       {completedWeeklyCount}/{currentWeeklyGoals.length} completadas
                     </span>
                   </div>
@@ -1200,11 +1195,11 @@ export default function Dashboard() {
               {/* SECCIÓN APILADA: METAS MENSUALES */}
               {currentMonthlyGoals.length > 0 && (
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-4">
-                    <h2 className="text-sm font-bold tracking-widest text-violet-300 uppercase flex items-center gap-2">
-                      <CalendarClock size={16} /> Este Mes (Mes {currentMonthNumber})
+                  <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3.5">
+                    <h2 className="text-[13px] font-semibold tracking-[0.02em] text-[var(--text-muted)] flex items-center gap-1.5">
+                      <CalendarClock size={14} aria-hidden="true" /> Este Mes (Mes {currentMonthNumber})
                     </h2>
-                    <span className="text-xs font-semibold text-violet-300/80 tabular-nums">
+                    <span className="text-xs font-semibold text-teal-600 dark:text-teal-300 tabular-nums">
                       {completedMonthlyCount}/{currentMonthlyGoals.length} completadas
                     </span>
                   </div>
@@ -1218,8 +1213,8 @@ export default function Dashboard() {
             /* TAB: MISIONES */
             <div className="animate-in fade-in slide-in-from-right-4 duration-300">
               <div className="flex items-center justify-between gap-2 mb-3 sm:mb-5">
-                <h2 className="text-xs sm:text-sm font-bold tracking-widest text-amber-400 uppercase flex items-center gap-2 min-w-0">
-                  <Trophy size={15} className="shrink-0" />
+                <h2 className="text-[13px] font-semibold tracking-[0.02em] text-[var(--text-muted)] flex items-center gap-1.5 min-w-0">
+                  <Trophy size={14} className="shrink-0" aria-hidden="true" />
                   <span className="truncate">Misiones Secundarias</span>
                 </h2>
                 <button
@@ -1287,8 +1282,8 @@ export default function Dashboard() {
                           </div>
                         </div>
 
-                        <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition-all duration-200 ease-out ${quest.completed
-                          ? 'bg-emerald-500 border-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                        <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition-[transform,background-color,border-color] duration-150 ease-out ${quest.completed
+                          ? 'bg-emerald-500 border-emerald-500'
                           : 'border-rose-950/40 group-hover:border-emerald-500/50 group-active:scale-90'
                           }`}>
                           {quest.completed && <Check size={14} className="text-white sm:w-4 sm:h-4" strokeWidth={3} />}
@@ -1298,9 +1293,9 @@ export default function Dashboard() {
                       {/* Progress bar */}
                       {!quest.completed && (
                         <div className="mt-2.5 sm:mt-3 flex flex-col gap-1">
-                          <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
+                          <div className="h-1.5 bg-[var(--surface-inset)] rounded-full overflow-hidden">
                             <div
-                              className="h-full bg-emerald-500 transition-all duration-200 ease-out"
+                              className="h-full bg-emerald-500 transition-[width] duration-200 ease-out"
                               style={{ width: `${Math.min(100, (quest.progress / quest.durationDays) * 100)}%` }}
                             />
                           </div>

@@ -21,6 +21,7 @@ import { healthService, Meal, MealRoutineItem, MealRoutineMode } from '@/lib/api
 import { useHealthStore } from '@/store/useHealthStore';
 import { useUIStore } from '@/store/useUIStore';
 import { getLocalDateString } from '@/lib/utils/date';
+import { buildMealTimestamp, defaultTimeForMealSlot } from '@/lib/utils/mealTime';
 
 import FoodPhotoGrid from '@/components/FoodPhotoGrid';
 import CaloriesBurnedCard from '@/components/CaloriesBurnedCard';
@@ -160,6 +161,7 @@ function NutritionPageInner() {
         prepTimeMin: 5,
         mealType: m.mealType,
         photoUrl: m.photoUrl,
+        createdAt: m.createdAt,
       })),
     [meals]
   );
@@ -199,6 +201,10 @@ function NutritionPageInner() {
         fiberG: item.fiberG ?? 0,
         sugarG: item.sugarG ?? 0,
         routineItemId: item.id ?? null,
+        createdAt: buildMealTimestamp(
+          selectedDate,
+          defaultTimeForMealSlot(item.mealType, selectedDate, today)
+        ),
       });
       toast.success(`"${item.name}" registrada`);
     } catch {

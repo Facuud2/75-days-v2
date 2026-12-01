@@ -27,9 +27,11 @@ export {
   type WorkoutForSync,
 };
 
+import { recalculateChallengeStreak } from '../controllers/core/logController';
+
 export interface WorkoutGoalSyncResult {
   synced: boolean;
-  reason?: 'past_day' | 'no_challenge' | 'locked_day' | 'no_daily_log';
+  reason?: 'past_day' | 'future_day' | 'no_challenge' | 'locked_day' | 'no_daily_log';
   date: string;
   updatedGoals: ComputedGoalUpdate[];
   updatedLog?: {
@@ -71,10 +73,10 @@ export async function syncWorkoutsToChallengeGoals(params: {
   const { userId, date, timezoneOffset } = params;
   const today = getTodayStringForUser(timezoneOffset);
 
-  if (date < today) {
+  if (date > today) {
     return {
       synced: false,
-      reason: 'past_day',
+      reason: 'future_day',
       date,
       updatedGoals: [],
     };
@@ -109,14 +111,6 @@ export async function syncWorkoutsToChallengeGoals(params: {
   }
 
   const dailyLog = challenge.dailyLogs[0];
-  if (dailyLog && dailyLog.status === 'fail') {
-    return {
-      synced: false,
-      reason: 'locked_day',
-      date,
-      updatedGoals: [],
-    };
-  }
 
   const dayWorkouts = await healthPrisma.workoutEntry.findMany({
     where: { userId, date },
@@ -149,7 +143,7 @@ export async function syncWorkoutsToChallengeGoals(params: {
             challenge: { select: { id: true, points: true, streak: true } },
           },
         });
-        if (!freshLog || !freshLog.challenge || freshLog.status === 'fail') {
+        if (!freshLog || !freshLog.challenge) {
           return null;
         }
 
@@ -170,11 +164,9 @@ export async function syncWorkoutsToChallengeGoals(params: {
         if (allCompleted && freshLog.status !== 'success') {
           status = 'success';
           points += 10;
-          streak += 1;
         } else if (!allCompleted && freshLog.status === 'success') {
-          status = 'pending';
+          status = date < today ? 'fail' : 'pending';
           points = Math.max(0, points - 10);
-          streak = Math.max(0, streak - 1);
         }
 
         const ops: Promise<any>[] = updatedGoals.map((u) =>
@@ -193,19 +185,25 @@ export async function syncWorkoutsToChallengeGoals(params: {
           );
         }
 
+        await Promise.all(ops);
+
+        if (status !== freshLog.status) {
+          const allChallengeLogs = await tx.dailyLog.findMany({
+            where: { challengeId: freshLog.challenge.id },
+            select: { date: true, status: true },
+          });
+          streak = recalculateChallengeStreak(allChallengeLogs, today);
+        }
+
         if (
           points !== freshLog.challenge.points ||
           streak !== freshLog.challenge.streak
         ) {
-          ops.push(
-            tx.challenge.update({
-              where: { id: freshLog.challenge.id },
-              data: { points, streak },
-            })
-          );
+          await tx.challenge.update({
+            where: { id: freshLog.challenge.id },
+            data: { points, streak },
+          });
         }
-
-        await Promise.all(ops);
 
         const { challenge: _c, ...logFields } = freshLog;
         return {
@@ -226,10 +224,7 @@ export async function syncWorkoutsToChallengeGoals(params: {
   // Sync active weekly/monthly exercise period goals (e.g. Soft: 6 sesiones por semana)
   const updatedPeriodGoals: any[] = [];
   const activeExercisePeriodGoals = challenge.periodGoals.filter(
-    (pg) =>
-      pg.status !== 'fail' &&
-      pg.endDate >= today &&
-      classifyExerciseGoal(pg).isExerciseGoal
+    (pg) => classifyExerciseGoal(pg).isExerciseGoal
   );
 
   if (activeExercisePeriodGoals.length > 0) {

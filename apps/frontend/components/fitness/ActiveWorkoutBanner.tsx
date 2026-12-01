@@ -36,7 +36,7 @@ function ActiveWorkoutBannerContent({
         <div className="flex min-w-0 items-center gap-3">
           <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
             <Dumbbell className="h-4 w-4" />
-            <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <p className="truncate text-xs font-bold text-white">{title || 'Entrenamiento activo'}</p>

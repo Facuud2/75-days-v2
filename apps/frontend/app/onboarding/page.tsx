@@ -1459,7 +1459,7 @@ export default function Onboarding() {
                   })
                 ) : (
                   <div
-                    className="rounded-2xl border p-6 text-center"
+                    className="rounded-2xl border p-4 sm:p-6 text-center"
                     style={{
                       backgroundColor: 'var(--surface-card)',
                       borderColor: 'var(--border-subtle)',

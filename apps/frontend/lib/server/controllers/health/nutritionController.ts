@@ -24,6 +24,10 @@ const MealEntrySchema = z.object({
     .nullable()
     .optional(),
   routineItemId: z.string().max(120).nullable().optional(),
+  createdAt: z
+    .string()
+    .refine((val) => !Number.isNaN(Date.parse(val)), 'Invalid createdAt timestamp')
+    .optional(),
 }).strict();
 
 const GoalsSchema = z.object({
@@ -57,8 +61,13 @@ export const logMeal = async (req: ControllerRequest, res: ControllerResponse) =
     return res.status(400).json({ error: parsed.error.flatten() });
   }
 
+  const { createdAt, ...mealFields } = parsed.data;
   const meal = await prisma.mealEntry.create({
-    data: { userId, ...parsed.data },
+    data: {
+      userId,
+      ...mealFields,
+      ...(createdAt ? { createdAt: new Date(createdAt) } : {}),
+    },
   });
 
   void import('../../utils/dynamicGoalSync')
@@ -156,9 +165,13 @@ export const editMeal = async (req: ControllerRequest, res: ControllerResponse) 
   if (!meal) return res.status(404).json({ error: 'Meal not found' });
   if (meal.userId !== userId) return res.status(403).json({ error: 'Forbidden' });
 
+  const { createdAt, ...mealFields } = parsed.data;
   const updated = await prisma.mealEntry.update({
     where: { id },
-    data: parsed.data,
+    data: {
+      ...mealFields,
+      ...(createdAt ? { createdAt: new Date(createdAt) } : {}),
+    },
   });
 
   void import('../../utils/dynamicGoalSync')

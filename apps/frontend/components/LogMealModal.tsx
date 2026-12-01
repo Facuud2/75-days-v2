@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X, Search, Utensils, Loader2, CheckCircle2, ChevronRight, ArrowLeft, Plus, Bookmark, Flame } from 'lucide-react';
+import { X, Search, Utensils, Loader2, CheckCircle2, ChevronRight, ArrowLeft, Plus, Bookmark, Flame, Clock } from 'lucide-react';
 import { healthService, FatSecretFoodItem, FatSecretFoodDetails, FatSecretFoodServing, CustomFood, Ingredient } from '@/lib/api/health';
 import { useHealthStore } from '@/store/useHealthStore';
+import { buildMealTimestamp, defaultTimeForMealSlot } from '@/lib/utils/mealTime';
 import MealPhotoAnalyzer, { AnalyzerStage } from '@/components/MealPhotoAnalyzer';
 import toast from 'react-hot-toast';
 
@@ -53,6 +54,10 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
     const [aiStage, setAiStage] = useState<AnalyzerStage>('CAMERA');
     const [step, setStep] = useState<Step>('MAIN');
     const [mealType, setMealType] = useState<MealType>(() => initialMealType ?? inferDefaultMealType());
+    const [mealTime, setMealTime] = useState<string>(() =>
+        defaultTimeForMealSlot(initialMealType ?? inferDefaultMealType(), date)
+    );
+    const [hasEditedTime, setHasEditedTime] = useState(false);
 
     // Search state (Online)
     const [query, setQuery] = useState('');
@@ -244,7 +249,8 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
             calories: food.calories,
             proteinG: food.proteinG,
             carbG: food.carbG,
-            fatG: food.fatG
+            fatG: food.fatG,
+            createdAt: buildMealTimestamp(date, mealTime),
         };
         // 0ms Optimistic UI: actualiza el store y cierra el modal al instante
         onSaved();
@@ -265,7 +271,8 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
             calories: selectedServing.calories * quantity,
             proteinG: selectedServing.protein * quantity,
             carbG: selectedServing.carbohydrates * quantity,
-            fatG: selectedServing.fat * quantity
+            fatG: selectedServing.fat * quantity,
+            createdAt: buildMealTimestamp(date, mealTime),
         };
 
         // 0ms Optimistic UI: actualiza el store y cierra el modal al instante
@@ -289,6 +296,9 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
         photoUrl?: string;
         existingMealId?: string;
     }): Promise<string | void> => {
+        const effectiveTime = hasEditedTime
+            ? mealTime
+            : defaultTimeForMealSlot(meal.mealType, date);
         const payload = {
             date,
             mealType: meal.mealType,
@@ -299,6 +309,7 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
             fatG: meal.fatG,
             fiberG: meal.fiberG,
             sugarG: meal.sugarG,
+            createdAt: buildMealTimestamp(date, effectiveTime),
             ...(meal.photoUrl ? { photoUrl: meal.photoUrl } : {}),
         };
         if (meal.existingMealId) {
@@ -324,25 +335,48 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
                 : 'Cámara para registrar comida';
 
     const mealTypeSelector = (
-        <div className="flex bg-[var(--surface-inset)] p-1 rounded-xl border border-[var(--border-subtle)]">
-            {([
-                { id: 'breakfast', label: 'Desayuno' },
-                { id: 'lunch', label: 'Almuerzo' },
-                { id: 'snack', label: 'Snack' },
-                { id: 'dinner', label: 'Cena' }
-            ] as const).map(type => (
-                <button
-                    key={type.id}
-                    type="button"
-                    onClick={() => setMealType(type.id)}
-                    className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${mealType === type.id
-                        ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                        }`}
-                >
-                    {type.label}
-                </button>
-            ))}
+        <div className="space-y-2">
+            <div className="flex bg-[var(--surface-inset)] p-1 rounded-xl border border-[var(--border-subtle)]">
+                {([
+                    { id: 'breakfast', label: 'Desayuno' },
+                    { id: 'lunch', label: 'Almuerzo' },
+                    { id: 'snack', label: 'Snack' },
+                    { id: 'dinner', label: 'Cena' }
+                ] as const).map(type => (
+                    <button
+                        key={type.id}
+                        type="button"
+                        onClick={() => {
+                            setMealType(type.id);
+                            if (!hasEditedTime) {
+                                setMealTime(defaultTimeForMealSlot(type.id, date));
+                            }
+                        }}
+                        className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${mealType === type.id
+                            ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                            }`}
+                    >
+                        {type.label}
+                    </button>
+                ))}
+            </div>
+            <label className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
+                    <Clock className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
+                    Horario
+                </span>
+                <input
+                    type="time"
+                    aria-label="Horario de la comida"
+                    value={mealTime}
+                    onChange={(e) => {
+                        setMealTime(e.target.value);
+                        setHasEditedTime(true);
+                    }}
+                    className="bg-transparent text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
+                />
+            </label>
         </div>
     );
 

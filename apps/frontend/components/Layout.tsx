@@ -268,7 +268,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <div data-tour="site-nav" className="hidden lg:flex items-center gap-1 md:gap-2">
                 <Link data-tour="nav-home" {...appNavLinkProps('/dashboard')} className={`app-header-nav flex flex-col items-center p-2 transition-colors ${activeHref === '/dashboard' ? 'is-active' : ''}`}>
                   <Home size={20} strokeWidth={activeHref === '/dashboard' ? 2.4 : 1.8} />
-                  <span className="text-[10px] mt-1 hidden sm:block">Inicio</span>
+                  <span className="text-[10px] mt-1 hidden sm:block">Hoy</span>
                 </Link>
                 <Link data-tour="nav-calendar" {...appNavLinkProps('/calendar')} className={`app-header-nav flex flex-col items-center p-2 transition-colors ${activeHref === '/calendar' ? 'is-active' : ''}`}>
                   <Calendar size={20} strokeWidth={activeHref === '/calendar' ? 2.4 : 1.8} />
@@ -322,10 +322,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
             {/* Always visible theme toggle */}
             <button data-tour="theme-toggle" aria-label={appearance === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} onClick={(e) => toggleTheme(e)} className="app-header-control hit-44 inline-flex h-11 w-11 items-center justify-center transition-colors rounded-full border ml-1.5 relative overflow-hidden active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)]" title={appearance === 'dark' ? 'Cambiar a claro' : 'Cambiar a oscuro'}>
-              <span className={`block transition-all duration-200 motion-reduce:transition-none ${appearance === 'dark' ? 'rotate-0 scale-100' : 'rotate-90 scale-0 absolute'}`}>
+              <span className={`block transition-[transform,opacity] duration-200 motion-reduce:transition-none ${appearance === 'dark' ? 'rotate-0 scale-100 opacity-100' : 'rotate-90 scale-90 opacity-0 absolute pointer-events-none'}`}>
                 <Sun size={18} strokeWidth={1.8} />
               </span>
-              <span className={`block transition-all duration-200 motion-reduce:transition-none ${appearance === 'dark' ? '-rotate-90 scale-0 absolute' : 'rotate-0 scale-100'}`}>
+              <span className={`block transition-[transform,opacity] duration-200 motion-reduce:transition-none ${appearance === 'dark' ? '-rotate-90 scale-90 opacity-0 absolute pointer-events-none' : 'rotate-0 scale-100 opacity-100'}`}>
                 <Moon size={18} strokeWidth={1.8} />
               </span>
             </button>
@@ -410,29 +410,25 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Bottom Nav - Only visible if logged in */}
       {isAuthenticated && user?.onboardingCompleted && (
-        <nav data-tour="site-nav" aria-label="Navegación principal" className="mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-50 flex items-end justify-around gap-1 border-t border-white/10 px-1.5 pt-1">
-          <Link data-tour="nav-home" {...appNavLinkProps('/dashboard')} aria-current={activeHref === '/dashboard' ? 'page' : undefined} className={`relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium leading-none transition-colors ${activeHref === '/dashboard' ? '' : 'text-white/55'}`}>
-            {activeHref === '/dashboard' && <motion.span layoutId="bottom-nav-active" className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-rose-400" transition={{ type: 'spring', bounce: 0.14, duration: 0.24 }} />}
+        <nav data-tour="site-nav" aria-label="Navegación principal" className="mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around gap-1 border-t border-[var(--divider)] px-1.5 pt-1">
+          <Link data-tour="nav-home" {...appNavLinkProps('/dashboard')} aria-current={activeHref === '/dashboard' ? 'page' : undefined} className={`relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium leading-none transition-colors active:scale-95 ${activeHref === '/dashboard' ? 'text-[var(--accent-text,var(--color-rose-500))]' : 'text-[var(--text-muted)]'}`}>
             <Home size={20} strokeWidth={activeHref === '/dashboard' ? 2.2 : 1.7} />
-            <span>Inicio</span>
+            <span>Hoy</span>
           </Link>
-          <Link data-tour="nav-nutrition" {...appNavLinkProps('/nutrition')} aria-current={activeHref === '/nutrition' ? 'page' : undefined} className={`relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium leading-none transition-colors ${activeHref === '/nutrition' ? '' : 'text-white/55'}`}>
-            {activeHref === '/nutrition' && <motion.span layoutId="bottom-nav-active" className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-rose-400" transition={{ type: 'spring', bounce: 0.14, duration: 0.24 }} />}
+          <Link data-tour="nav-nutrition" {...appNavLinkProps('/nutrition')} aria-current={activeHref === '/nutrition' ? 'page' : undefined} className={`relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium leading-none transition-colors active:scale-95 ${activeHref === '/nutrition' ? 'text-[var(--accent-text,var(--color-rose-500))]' : 'text-[var(--text-muted)]'}`}>
             <Utensils size={20} strokeWidth={activeHref === '/nutrition' ? 2.2 : 1.7} />
             <span>Nutrición</span>
           </Link>
-          <button data-tour="quick-actions" aria-label="Abrir acciones rápidas" aria-expanded={isQuickActionsOpen} onClick={openQuickActions} className="mobile-action-button -mt-3.5 flex min-w-0 flex-1 flex-col items-center justify-center pb-0.5 text-[10px] font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border-[3px] border-zinc-950 bg-rose-500 shadow-[0_6px_18px_rgba(244,63,94,0.38)] transition-transform active:scale-95">
-              <Plus size={22} strokeWidth={2.5} />
+          <button data-tour="quick-actions" aria-label="Abrir acciones rápidas" aria-expanded={isQuickActionsOpen} onClick={openQuickActions} className="mobile-action-button flex min-h-11 min-w-0 flex-1 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-fill,var(--color-rose-500))] text-[var(--on-accent,#ffffff)] transition-transform duration-100 active:scale-95">
+              <Plus size={20} strokeWidth={2.4} />
             </span>
           </button>
-          <Link data-tour="nav-fitness" {...appNavLinkProps('/fitness')} aria-current={activeHref === '/fitness' ? 'page' : undefined} className={`relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium leading-none transition-colors ${activeHref === '/fitness' ? '' : 'text-white/55'}`}>
-            {activeHref === '/fitness' && <motion.span layoutId="bottom-nav-active" className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-rose-400" transition={{ type: 'spring', bounce: 0.14, duration: 0.24 }} />}
+          <Link data-tour="nav-fitness" {...appNavLinkProps('/fitness')} aria-current={activeHref === '/fitness' ? 'page' : undefined} className={`relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium leading-none transition-colors active:scale-95 ${activeHref === '/fitness' ? 'text-[var(--accent-text,var(--color-rose-500))]' : 'text-[var(--text-muted)]'}`}>
             <Dumbbell size={20} strokeWidth={activeHref === '/fitness' ? 2.2 : 1.7} />
             <span>Fitness</span>
           </Link>
-          <Link data-tour="nav-profile" {...appNavLinkProps('/profile')} aria-current={activeHref === '/profile' ? 'page' : undefined} className={`relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium leading-none transition-colors ${activeHref === '/profile' ? '' : 'text-white/55'}`}>
-            {activeHref === '/profile' && <motion.span layoutId="bottom-nav-active" className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-rose-400" transition={{ type: 'spring', bounce: 0.14, duration: 0.24 }} />}
+          <Link data-tour="nav-profile" {...appNavLinkProps('/profile')} aria-current={activeHref === '/profile' ? 'page' : undefined} className={`relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium leading-none transition-colors active:scale-95 ${activeHref === '/profile' ? 'text-[var(--accent-text,var(--color-rose-500))]' : 'text-[var(--text-muted)]'}`}>
             <User size={20} strokeWidth={activeHref === '/profile' ? 2.2 : 1.7} />
             <span>Perfil</span>
           </Link>

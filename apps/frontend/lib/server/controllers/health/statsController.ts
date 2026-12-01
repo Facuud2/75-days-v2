@@ -69,6 +69,7 @@ function formatDaySummaryFromLists(
       sugarG: m.sugarG ?? 0,
       photoUrl: m.photoUrl ?? null,
       routineItemId: m.routineItemId ?? null,
+      createdAt: m.createdAt ? new Date(m.createdAt).toISOString() : undefined,
     })),
   };
 }
@@ -91,6 +92,7 @@ async function buildRangeSummaries(userId: string, dates: string[]) {
     // Exclude Base64 photoUrl blobs from multi-day range summaries (weekly/monthly)
     prisma.mealEntry.findMany({
       where: { userId, date: { gte: startDate, lte: endDate } },
+      orderBy: { createdAt: 'asc' },
       select: {
         id: true,
         date: true,
@@ -103,6 +105,7 @@ async function buildRangeSummaries(userId: string, dates: string[]) {
         fiberG: true,
         sugarG: true,
         routineItemId: true,
+        createdAt: true,
       },
     }),
     prisma.workoutEntry.findMany({
@@ -161,7 +164,10 @@ export const getDailyStats = async (
         fatGoalG: true,
       },
     }),
-    prisma.mealEntry.findMany({ where: { userId, date } }),
+    prisma.mealEntry.findMany({
+      where: { userId, date },
+      orderBy: { createdAt: 'asc' },
+    }),
     prisma.workoutEntry.findMany({
       where: { userId, date },
       select: {

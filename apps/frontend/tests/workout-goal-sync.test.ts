@@ -178,24 +178,24 @@ describe('workoutGoalMatcher — entorno, acumulación y override', () => {
   });
 });
 
-describe('syncWorkoutsToChallengeGoals — protección de días anteriores', () => {
-  it('no modifica metas ni racha cuando la fecha es anterior a hoy', async () => {
+describe('syncWorkoutsToChallengeGoals — protección de días futuros', () => {
+  it('no modifica metas ni racha cuando la fecha es posterior a hoy', async () => {
     const today = getTodayStringForUser(180);
     const [y, m, d] = today.split('-').map(Number);
-    const yesterdayDate = new Date(Date.UTC(y, m - 1, d - 1))
+    const tomorrowDate = new Date(Date.UTC(y, m - 1, d + 1))
       .toISOString()
       .slice(0, 10);
 
     const res = await syncWorkoutsToChallengeGoals({
       userId: 'user-1',
-      date: yesterdayDate,
+      date: tomorrowDate,
       timezoneOffset: 180,
     });
 
     expect(res).toEqual({
       synced: false,
-      reason: 'past_day',
-      date: yesterdayDate,
+      reason: 'future_day',
+      date: tomorrowDate,
       updatedGoals: [],
     });
   });

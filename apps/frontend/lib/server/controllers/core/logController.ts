@@ -1,12 +1,112 @@
+import { format, parseISO, subDays } from 'date-fns';
 import { z } from 'zod';
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
 import {
   computeNextGoalProgress,
   getPeriodPoints,
 } from '../../utils/periodRules';
 import { safeImageUrlSchema } from '../../utils/validation';
+
+function getTodayStrFromRequest(req: ControllerRequest): string {
+  const rawTz =
+    (req.body as any)?.timezoneOffset ??
+    req.query?.timezoneOffset ??
+    req.headers?.['x-timezone-offset'];
+  const tzOffset = parseTimezoneOffset(rawTz);
+  return localChallengeDate(tzOffset);
+}
+
+/**
+ * Recalcula la racha real del reto a partir de todos los DailyLogs.
+ * Si hoy está en 'success', cuenta hacia atrás desde hoy; si hoy está en 'pending'
+ * (o aún no existe), cuenta hacia atrás desde ayer.
+ */
+export function recalculateChallengeStreak(
+  logs: Array<{ date: string; status: string }>,
+  todayStr: string
+): number {
+  const byDate = new Map<string, string>();
+  for (const log of logs) {
+    byDate.set(log.date, log.status);
+  }
+
+  const todayStatus = byDate.get(todayStr);
+  let cursorDate = parseISO(todayStr);
+  if (todayStatus === 'fail') {
+    return 0;
+  }
+  if (todayStatus !== 'success' && todayStatus !== 'rest') {
+    cursorDate = subDays(cursorDate, 1);
+  }
+
+  let streak = 0;
+  for (let i = 0; i < 400; i++) {
+    const key = format(cursorDate, 'yyyy-MM-dd');
+    const st = byDate.get(key);
+    if (st === 'success' || st === 'rest') {
+      streak += 1;
+      cursorDate = subDays(cursorDate, 1);
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+async function ensureDailyLogForDate(
+  prisma: ReturnType<typeof getCorePrisma>,
+  challengeId: string,
+  date: string,
+  todayStr: string
+) {
+  const existing = await prisma.dailyLog.findUnique({
+    where: { challengeId_date: { challengeId, date } },
+    include: { goals: true },
+  });
+  if (existing) return existing;
+
+  const templates = await prisma.goalTemplate.findMany({
+    where: { challengeId, isActive: true },
+    orderBy: { order: 'asc' },
+  });
+  const dailyTemplates = templates.filter((g) => (g.cadence || 'daily') === 'daily');
+
+  try {
+    return await prisma.dailyLog.create({
+      data: {
+        challengeId,
+        date,
+        status: date < todayStr ? 'fail' : 'pending',
+        goals: {
+          create: dailyTemplates.map((g) => ({
+            templateId: g.id,
+            title: g.title,
+            description: g.description,
+            icon: g.icon,
+            measurementType: g.measurementType || 'boolean',
+            targetValue: g.targetValue || 1,
+            targetUnit: g.targetUnit,
+            currentValue: 0,
+            completed: false,
+          })),
+        },
+      },
+      include: { goals: true },
+    });
+  } catch (err: any) {
+    if (err?.code === 'P2002') {
+      const raced = await prisma.dailyLog.findUnique({
+        where: { challengeId_date: { challengeId, date } },
+        include: { goals: true },
+      });
+      if (raced) return raced;
+    }
+    throw err;
+  }
+}
 
 export const getLogs = async (req: ControllerRequest, res: ControllerResponse) => {
   try {
@@ -60,16 +160,17 @@ export const updateGoalStatus = async (
   try {
     const prisma = getCorePrisma();
     const date = req.params.date as string;
-    const goalId = req.params.goalId as string;
+    const rawGoalId = req.params.goalId as string;
     if (!DATE_PARAM_REGEX.test(date)) {
       return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
     }
     const payload = goalUpdateSchema.parse(req.body);
     const userId = req.user!.id;
+    const todayStr = getTodayStrFromRequest(req);
 
-    const goal = await prisma.dailyGoal.findFirst({
+    let goal = await prisma.dailyGoal.findFirst({
       where: {
-        id: goalId,
+        id: rawGoalId,
         dailyLog: {
           date,
           challenge: { userId, isActive: true },
@@ -84,21 +185,44 @@ export const updateGoalStatus = async (
       },
     });
 
+    // Si el día anterior aún no tenía DailyLog en BD, permitir crearlo a partir de
+    // su GoalTemplate (ya sea por templateId o "template-<index>" / "template-<id>").
+    if (!goal) {
+      const challenge = await prisma.challenge.findFirst({
+        where: { userId, isActive: true },
+        select: { id: true },
+      });
+      if (challenge) {
+        const ensuredLog = await ensureDailyLogForDate(prisma, challenge.id, date, todayStr);
+        const strippedTemplateKey = rawGoalId.startsWith('template-')
+          ? rawGoalId.slice('template-'.length)
+          : rawGoalId;
+        const matchedGoal =
+          ensuredLog.goals.find((g) => g.id === rawGoalId || g.templateId === strippedTemplateKey) ??
+          (/^\d+$/.test(strippedTemplateKey)
+            ? ensuredLog.goals[Number(strippedTemplateKey)]
+            : undefined);
+        if (matchedGoal) {
+          goal = {
+            id: matchedGoal.id,
+            dailyLogId: ensuredLog.id,
+            dailyLog: { id: ensuredLog.id, status: ensuredLog.status },
+          };
+        }
+      }
+    }
+
     if (!goal) {
       return res.status(404).json({ error: 'Goal not found' });
     }
 
-    if (goal.dailyLog.status === 'fail') {
-      return res
-        .status(400)
-        .json({ error: 'Cannot modify goals for a failed day' });
-    }
+    const resolvedGoalId = goal.id;
 
     const result = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(hashtext(${goal.dailyLogId}))) AS lock`;
+      await tx.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(hashtext(${goal!.dailyLogId}))) AS lock`;
 
       const logWithContext = await tx.dailyLog.findUnique({
-        where: { id: goal.dailyLogId },
+        where: { id: goal!.dailyLogId },
         include: {
           goals: true,
           challenge: {
@@ -110,12 +234,9 @@ export const updateGoalStatus = async (
       if (!logWithContext) {
         throw new NotFoundError('Log not found');
       }
-      const targetGoal = logWithContext.goals.find((g) => g.id === goalId);
+      const targetGoal = logWithContext.goals.find((g) => g.id === resolvedGoalId);
       if (!targetGoal) {
         throw new NotFoundError('Goal not found');
-      }
-      if (logWithContext.status === 'fail') {
-        throw new LockedDayError('Cannot modify goals for a failed day');
       }
       if (!logWithContext.challenge) {
         throw new NotFoundError('Challenge not found');
@@ -132,7 +253,7 @@ export const updateGoalStatus = async (
       });
 
       const updatedGoals = logWithContext.goals.map((g) =>
-        g.id === goalId
+        g.id === resolvedGoalId
           ? {
               ...g,
               completed: nextProgress.completed,
@@ -150,16 +271,14 @@ export const updateGoalStatus = async (
       if (allCompleted && logWithContext.status !== 'success') {
         status = 'success';
         points += 10;
-        streak += 1;
       } else if (!allCompleted && logWithContext.status === 'success') {
-        status = 'pending';
+        status = date < todayStr ? 'fail' : 'pending';
         points = Math.max(0, points - 10);
-        streak = Math.max(0, streak - 1);
       }
 
       const writeOps: Promise<any>[] = [
         tx.dailyGoal.update({
-          where: { id: goalId },
+          where: { id: resolvedGoalId },
           data: {
             completed: nextProgress.completed,
             currentValue: nextProgress.currentValue,
@@ -176,19 +295,26 @@ export const updateGoalStatus = async (
         );
       }
 
+      await Promise.all(writeOps);
+
+      if (status !== logWithContext.status) {
+        const allChallengeLogs = await tx.dailyLog.findMany({
+          where: { challengeId: logWithContext.challenge.id },
+          select: { date: true, status: true },
+        });
+        const effectiveToday = date > todayStr ? date : todayStr;
+        streak = recalculateChallengeStreak(allChallengeLogs, effectiveToday);
+      }
+
       if (
         points !== logWithContext.challenge.points ||
         streak !== logWithContext.challenge.streak
       ) {
-        writeOps.push(
-          tx.challenge.update({
-            where: { id: logWithContext.challenge.id },
-            data: { points, streak },
-          })
-        );
+        await tx.challenge.update({
+          where: { id: logWithContext.challenge.id },
+          data: { points, streak },
+        });
       }
-
-      await Promise.all(writeOps);
 
       const { challenge: _challenge, ...logFields } = logWithContext;
       const updatedLog = {
@@ -248,11 +374,7 @@ export const updatePeriodGoalProgress = async (
       return res.status(404).json({ error: 'Period goal not found' });
     }
 
-    if (existing.status === 'fail') {
-      return res
-        .status(400)
-        .json({ error: 'Cannot modify a closed failed period goal' });
-    }
+    const todayStr = getTodayStrFromRequest(req);
 
     const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(hashtext(${periodGoalId}))) AS lock`;
@@ -269,9 +391,6 @@ export const updatePeriodGoalProgress = async (
       if (!pg || !pg.challenge) {
         throw new NotFoundError('Period goal not found');
       }
-      if (pg.status === 'fail') {
-        throw new LockedDayError('Cannot modify a closed failed period goal');
-      }
 
       const nextProgress = computeNextGoalProgress({
         measurementType: pg.measurementType || 'count',
@@ -283,7 +402,11 @@ export const updatePeriodGoalProgress = async (
         delta: payload.delta,
       });
 
-      const nextStatus = nextProgress.completed ? 'success' : 'pending';
+      const nextStatus = nextProgress.completed
+        ? 'success'
+        : pg.endDate < todayStr
+          ? 'fail'
+          : 'pending';
       const periodPoints = getPeriodPoints(
         pg.cadence === 'monthly' ? 'monthly' : 'weekly'
       );
@@ -341,9 +464,9 @@ export const updatePeriodGoalProgress = async (
 };
 
 const metricsSchema = z.object({
-  weight: z.number().positive().max(500).optional(),
-  photoUrl: safeImageUrlSchema.optional(),
-  notes: z.string().max(2_000).optional(),
+  weight: z.number().positive().max(500).nullable().optional(),
+  photoUrl: safeImageUrlSchema.nullable().optional(),
+  notes: z.string().max(2_000).nullable().optional(),
 }).strict();
 
 export const updateMetrics = async (
@@ -358,42 +481,64 @@ export const updateMetrics = async (
     }
     const { weight, photoUrl, notes } = metricsSchema.parse(req.body);
     const userId = req.user!.id;
+    const todayStr = getTodayStrFromRequest(req);
 
     const challenge = await prisma.challenge.findFirst({
       where: { userId, isActive: true },
       include: { dailyLogs: { where: { date } } },
     });
 
-    if (!challenge || !challenge.dailyLogs || challenge.dailyLogs.length === 0) {
+    if (!challenge) {
       return res.status(404).json({ error: 'Challenge or Log not found' });
     }
 
-    const log = challenge.dailyLogs[0];
+    let log = challenge.dailyLogs?.[0];
+    if (!log) {
+      log = await ensureDailyLogForDate(prisma, challenge.id, date, todayStr);
+    }
+
+    const updateData: {
+      weight?: number | null;
+      photoUrl?: string | null;
+      notes?: string | null;
+    } = {};
+    if (weight !== undefined) updateData.weight = weight;
+    if (photoUrl !== undefined) updateData.photoUrl = photoUrl;
+    if (notes !== undefined) updateData.notes = notes;
 
     const updatedLog = await prisma.dailyLog.update({
       where: { id: log.id },
-      data: { weight, photoUrl, notes },
+      data: updateData,
       include: { goals: true },
     });
 
-    if (weight) {
-      const best = challenge.bestWeight;
-      if (best === null || weight < best) {
+    if (weight !== undefined) {
+      const weightRows = await prisma.dailyLog.findMany({
+        where: { challengeId: challenge.id, weight: { not: null } },
+        select: { weight: true },
+      });
+      const validWeights = weightRows
+        .map((r) => r.weight)
+        .filter((w): w is number => typeof w === 'number' && w > 0);
+      const nextBestWeight = validWeights.length > 0 ? Math.min(...validWeights) : null;
+      if (nextBestWeight !== challenge.bestWeight) {
         await prisma.challenge.update({
           where: { id: challenge.id },
-          data: { bestWeight: weight },
+          data: { bestWeight: nextBestWeight },
         });
       }
-      try {
-        const { syncHealthMetricsToGoals } = await import('../../utils/dynamicGoalSync');
-        await syncHealthMetricsToGoals({
-          userId,
-          date: log.date,
-          timezoneOffset: req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset,
-          sources: ['weight'],
-        });
-      } catch (err) {
-        console.warn('[logController.updateMetrics] weight dynamic sync skipped:', err);
+      if (weight !== null) {
+        try {
+          const { syncHealthMetricsToGoals } = await import('../../utils/dynamicGoalSync');
+          await syncHealthMetricsToGoals({
+            userId,
+            date: log.date,
+            timezoneOffset: req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset,
+            sources: ['weight'],
+          });
+        } catch (err) {
+          console.warn('[logController.updateMetrics] weight dynamic sync skipped:', err);
+        }
       }
     }
 

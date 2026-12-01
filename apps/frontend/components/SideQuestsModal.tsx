@@ -646,10 +646,13 @@ export default function SideQuestsModal({ onClose }: SideQuestsModalProps) {
                                     color: 'var(--accent-text)',
                                   }}
                                 >
-                                  <span className="truncate">
-                                    ✨ Detectado: {suggestion.targetValue}{' '}
-                                    {suggestion.targetUnit || ''} ·{' '}
-                                    {freqLabels[suggestion.cadence]}
+                                  <span className="inline-flex items-center gap-1.5 truncate">
+                                    <Sparkles size={13} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                                    <span className="truncate">
+                                      Detectado: {suggestion.targetValue}{' '}
+                                      {suggestion.targetUnit || ''} ·{' '}
+                                      {freqLabels[suggestion.cadence]}
+                                    </span>
                                   </span>
                                   <span className="font-bold shrink-0">Aplicar</span>
                                 </button>

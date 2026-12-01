@@ -52,7 +52,7 @@ export const serializeQuest = (quest: any, rawTimezoneOffset?: unknown) => {
 
   const serializedTasks = (run.tasks ?? []).map((task: any) => {
     const state = evaluated.taskStates.get(task.id);
-    const { logs: _logs, ...taskWithoutLogs } = task;
+    const { logs: rawLogs, ...taskWithoutLogs } = task;
     return {
       ...taskWithoutLogs,
       measurementType: state?.measurementType ?? getTaskMeasurementType(task),
@@ -61,6 +61,13 @@ export const serializeQuest = (quest: any, rawTimezoneOffset?: unknown) => {
       currentValue: state?.currentValue ?? 0,
       periodTarget: state?.periodTarget ?? 1,
       periodKey: state?.periodKey ?? todayStr,
+      logs: Array.isArray(rawLogs)
+        ? rawLogs.map((l: any) => ({
+            periodKey: l.periodKey,
+            value: l.value,
+            completedAt: l.completedAt ?? null,
+          }))
+        : [],
     };
   });
 
@@ -351,6 +358,10 @@ const toggleTaskBodySchema = z
     delta: z.number().positive().optional(),
     value: z.number().min(0).optional(),
     timezoneOffset: z.number().optional(),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format. Use YYYY-MM-DD')
+      .optional(),
   })
   .strict()
   .optional();
@@ -366,6 +377,7 @@ export const toggleQuestTask = async (
       delta: undefined,
       value: undefined,
       timezoneOffset: undefined,
+      date: undefined,
     };
     const rawTzOffset =
       parsedBody.timezoneOffset ??
@@ -373,15 +385,17 @@ export const toggleQuestTask = async (
       req.headers?.['x-timezone-offset'];
     const tzOffset = parseTimezoneOffset(rawTzOffset);
     const todayStr = localChallengeDate(tzOffset);
+    const targetDateStr = parsedBody.date ?? todayStr;
+
+    if (targetDateStr > todayStr) {
+      return res
+        .status(400)
+        .json({ error: 'Cannot modify side quest tasks for future dates' });
+    }
 
     const quest = await getOwnedQuest(req.params.id as string, req.user!.id);
     if (!quest?.runs[0]) {
       return res.status(404).json({ error: 'Active side quest run not found' });
-    }
-    if (quest.runs[0].completed) {
-      return res
-        .status(400)
-        .json({ error: 'Restart the mission to begin a new run' });
     }
     const run = quest.runs[0];
     const task = run.tasks.find((item: any) => item.id === req.params.taskId);
@@ -389,13 +403,18 @@ export const toggleQuestTask = async (
       return res.status(404).json({ error: 'Side quest task not found' });
     }
 
-    const { currentWeek, currentMonth } = getRunCurrentWeekAndDay(
+    const { runStartDateStr, currentWeek, currentMonth } = getRunCurrentWeekAndDay(
       run.startedAt,
-      todayStr,
+      targetDateStr,
       quest.durationDays,
       tzOffset
     );
-    const periodKey = getTaskPeriodKey(task.frequency, todayStr, currentWeek, currentMonth);
+    if (targetDateStr < runStartDateStr) {
+      return res
+        .status(400)
+        .json({ error: 'Date is before the start of this side quest run' });
+    }
+    const periodKey = getTaskPeriodKey(task.frequency, targetDateStr, currentWeek, currentMonth);
     const periodTarget = getTaskPeriodTarget(task);
     const isDynamic = isDynamicSideQuestTask(task);
     const existingLogs = task.logs ?? [];
@@ -426,7 +445,6 @@ export const toggleQuestTask = async (
     }
 
     const now = new Date();
-    const nextTaskCompleted = nextValue >= periodTarget;
     const updatedLogsForTask =
       nextValue > 0
         ? [
@@ -435,12 +453,10 @@ export const toggleQuestTask = async (
           ]
         : existingLogs.filter((l: any) => l.periodKey !== periodKey);
 
-    const updatedTasks = run.tasks.map((item: any) =>
+    const tasksWithUpdatedLogs = run.tasks.map((item: any) =>
       item.id === task.id
         ? {
             ...item,
-            completed: nextTaskCompleted,
-            completedAt: nextTaskCompleted ? now : null,
             logs: updatedLogsForTask,
           }
         : item
@@ -448,16 +464,29 @@ export const toggleQuestTask = async (
 
     const evaluated = evaluateSideQuestRun({
       durationDays: quest.durationDays,
-      run: { ...run, tasks: updatedTasks },
+      run: { ...run, tasks: tasksWithUpdatedLogs },
       todayStr,
       timezoneOffset: tzOffset,
     });
+    const todayTaskState = evaluated.taskStates.get(task.id);
+    const todayTaskCompleted = todayTaskState?.completed ?? false;
+    const updatedTasks = tasksWithUpdatedLogs.map((item: any) =>
+      item.id === task.id
+        ? {
+            ...item,
+            completed: todayTaskCompleted,
+            completedAt: todayTaskCompleted ? todayTaskState?.completedAt ?? now : null,
+          }
+        : item
+    );
     const runCompleted = evaluated.runCompleted;
     const wasCompleted = Boolean(run.completed);
     const nextCompletionCount =
       runCompleted && !wasCompleted
         ? quest.completionCount + 1
-        : quest.completionCount;
+        : !runCompleted && wasCompleted
+          ? Math.max(0, quest.completionCount - 1)
+          : quest.completionCount;
 
     const txOps: any[] = [
       nextValue > 0
@@ -472,30 +501,24 @@ export const toggleQuestTask = async (
       prisma.sideQuestTask.update({
         where: { id: task.id },
         data: {
-          completed: nextTaskCompleted,
-          completedAt: nextTaskCompleted ? now : null,
+          completed: todayTaskCompleted,
+          completedAt: todayTaskCompleted ? now : null,
         },
       }),
       prisma.sideQuestRun.update({
         where: { id: run.id },
         data: {
           completed: runCompleted,
-          completedAt: runCompleted ? now : null,
+          completedAt: runCompleted ? run.completedAt ?? now : null,
         },
       }),
       prisma.sideQuest.update({
         where: { id: quest.id },
-        data:
-          runCompleted && !wasCompleted
-            ? {
-                completed: true,
-                progress: evaluated.progress,
-                completionCount: { increment: 1 },
-              }
-            : {
-                completed: runCompleted,
-                progress: evaluated.progress,
-              },
+        data: {
+          completed: runCompleted,
+          progress: evaluated.progress,
+          completionCount: nextCompletionCount,
+        },
       }),
     ];
 

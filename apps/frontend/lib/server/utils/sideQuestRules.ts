@@ -281,7 +281,7 @@ export function evaluateSideQuestRun(params: {
     computedCompleted = allOnceDone;
   }
 
-  const runCompleted = run.completed || computedCompleted;
+  const runCompleted = tasks.length > 0 ? computedCompleted : Boolean(run.completed);
 
   return {
     currentDay,

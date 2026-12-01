@@ -19,6 +19,7 @@ export interface Meal {
   sugarG?: number;
   photoUrl?: string | null;
   routineItemId?: string | null;
+  createdAt?: string;
 }
 
 export interface DailyStats {
@@ -118,6 +119,7 @@ export interface LogMealPayload {
   sugarG?: number;
   photoUrl?: string | null;
   routineItemId?: string | null;
+  createdAt?: string;
 }
 
 export type MealRoutineMode = 'daily' | 'weekly';

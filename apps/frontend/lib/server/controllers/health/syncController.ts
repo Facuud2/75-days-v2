@@ -26,7 +26,10 @@ export const getHealthSync = async (
       systemIngredients,
     ] = await Promise.all([
       prisma.userHealthProfile.findUnique({ where: { userId } }),
-      prisma.mealEntry.findMany({ where: { userId, date } }),
+      prisma.mealEntry.findMany({
+        where: { userId, date },
+        orderBy: { createdAt: 'asc' },
+      }),
       prisma.workoutEntry.findMany({ where: { userId, date } }),
       prisma.workoutEntry.findMany({
         where: { userId },
@@ -93,6 +96,8 @@ export const getHealthSync = async (
         fiberG: m.fiberG ?? 0,
         sugarG: m.sugarG ?? 0,
         photoUrl: m.photoUrl ?? null,
+        routineItemId: m.routineItemId ?? null,
+        createdAt: m.createdAt ? new Date(m.createdAt).toISOString() : undefined,
       })),
     };
 

@@ -25,21 +25,13 @@ export default function HeaderCountdownTimer() {
   }, []);
 
   return (
-    <div className="hidden md:flex items-center gap-2 text-sm">
-      <div className="flex gap-1">
-        <span className="app-header-timer bg-white/5 border border-white/10 px-2 py-1 rounded text-rose-500 font-mono">
-          {timeLeft.hours.toString().padStart(2, '0')}
-        </span>
-        :
-        <span className="app-header-timer bg-white/5 border border-white/10 px-2 py-1 rounded text-rose-500 font-mono">
-          {timeLeft.minutes.toString().padStart(2, '0')}
-        </span>
-        :
-        <span className="app-header-timer bg-white/5 border border-white/10 px-2 py-1 rounded text-rose-500 font-mono">
-          {timeLeft.seconds.toString().padStart(2, '0')}
-        </span>
-      </div>
-      <span className="app-header-muted text-xs font-bold tracking-wider ml-2">HASTA RESET</span>
+    <div className="hidden md:flex items-center gap-2 text-sm tabular-nums">
+      <span className="app-header-timer inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1 text-[13px] font-semibold tracking-tight text-[var(--accent-text,var(--color-rose-500))]">
+        {timeLeft.hours.toString().padStart(2, '0')}:
+        {timeLeft.minutes.toString().padStart(2, '0')}:
+        {timeLeft.seconds.toString().padStart(2, '0')}
+      </span>
+      <span className="app-header-muted text-xs font-medium text-[var(--text-muted)]">Hasta reset</span>
     </div>
   );
 }

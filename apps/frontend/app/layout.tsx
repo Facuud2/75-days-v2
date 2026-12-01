@@ -1,16 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import AppLayout from '@/components/Layout';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { Inter } from 'next/font/google';
 
 const inter = Inter({
   subsets: ['latin'],
   variable: '--font-sans',
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  variable: '--font-mono',
 });
 
 export const metadata: Metadata = {
@@ -71,7 +66,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   );
 
   return (
-    <html lang="es" className={`${inter.variable} ${jetbrainsMono.variable} font-sans`} suppressHydrationWarning>
+    <html lang="es" className={`${inter.variable} font-sans`} suppressHydrationWarning>
       <head>
         {apiOrigins.map((origin) => (
           <link key={`preconnect-${origin}`} rel="preconnect" href={origin} crossOrigin="anonymous" />

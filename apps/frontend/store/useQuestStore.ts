@@ -19,6 +19,12 @@ export interface SideQuest {
   currentRun: SideQuestRun | null;
 }
 
+export interface SideQuestTaskLog {
+  periodKey: string;
+  value: number;
+  completedAt?: string | null;
+}
+
 export interface SideQuestTask {
   id: string;
   title: string;
@@ -34,6 +40,7 @@ export interface SideQuestTask {
   currentValue?: number;
   periodTarget?: number;
   periodKey?: string;
+  logs?: SideQuestTaskLog[];
 }
 
 export interface SideQuestRun {
@@ -75,7 +82,7 @@ interface QuestStore {
     questId: string,
     taskId: string,
     action?: 'toggle' | 'increment' | 'decrement' | 'set',
-    options?: { delta?: number; value?: number }
+    options?: { delta?: number; value?: number; date?: string }
   ) => Promise<void>;
   restartQuest: (id: string) => Promise<void>;
   hydrateFromSync: (quests: SideQuest[], availableQuests: SideQuestTemplate[]) => void;
@@ -125,6 +132,103 @@ const deduplicateQuests = (quests: SideQuest[]): SideQuest[] => {
     }
   }
   return Array.from(byKey.values());
+};
+
+export const getQuestRunStartDateStr = (quest: SideQuest): string | null => {
+  const raw = quest.currentRun?.startedAt ?? quest.startedAt;
+  if (!raw) return null;
+  const startDateObj = new Date(raw);
+  if (Number.isNaN(startDateObj.getTime())) return null;
+  return format(startDateObj, 'yyyy-MM-dd');
+};
+
+export const getTaskPeriodKeyForDate = (
+  frequency: string,
+  dateStr: string,
+  runStartDateStr: string
+): string => {
+  if (frequency === 'once') return 'once';
+  const dayOffset = Math.max(
+    0,
+    differenceInCalendarDays(parseISO(dateStr), parseISO(runStartDateStr))
+  );
+  if (frequency === 'monthly') {
+    const monthNum = Math.floor(dayOffset / 30) + 1;
+    return `month-${monthNum}`;
+  }
+  if (frequency === 'weekly') {
+    const weekNum = Math.floor(dayOffset / 7) + 1;
+    return `week-${weekNum}`;
+  }
+  return dateStr;
+};
+
+export const getQuestTasksForDate = (
+  quest: SideQuest,
+  dateStr: string
+): {
+  applicable: boolean;
+  dayNumber: number;
+  weekNumber: number;
+  runStartDateStr: string | null;
+  tasks: SideQuestTask[];
+} => {
+  const run = quest.currentRun;
+  const runStartDateStr = getQuestRunStartDateStr(quest);
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  if (!run || !runStartDateStr || dateStr < runStartDateStr || dateStr > todayStr) {
+    return { applicable: false, dayNumber: 1, weekNumber: 1, runStartDateStr, tasks: [] };
+  }
+
+  const dayOffset = Math.max(
+    0,
+    differenceInCalendarDays(parseISO(dateStr), parseISO(runStartDateStr))
+  );
+  const safeDuration = Math.max(1, quest.durationDays || 1);
+  const dayNumber = Math.min(safeDuration, dayOffset + 1);
+  const weekNumber = Math.floor(dayOffset / 7) + 1;
+
+  const tasks = (run.tasks || []).map((task) => {
+    const periodTarget = getTaskPeriodTargetClient(task);
+    const periodKey = getTaskPeriodKeyForDate(task.frequency, dateStr, runStartDateStr);
+    const logs = task.logs;
+    let currentValue = 0;
+    let completed = false;
+    let completedAt: string | null = null;
+
+    if (Array.isArray(logs)) {
+      const log = logs.find((l) => l.periodKey === periodKey);
+      currentValue = log ? Math.round(Math.max(0, log.value) * 100) / 100 : 0;
+      completed = currentValue >= periodTarget;
+      completedAt = completed ? log?.completedAt ?? null : null;
+    } else if (task.periodKey === periodKey || dateStr === todayStr) {
+      currentValue =
+        typeof task.currentValue === 'number'
+          ? task.currentValue
+          : task.completed
+            ? periodTarget
+            : 0;
+      completed = currentValue >= periodTarget;
+      completedAt = task.completedAt ?? null;
+    }
+
+    return {
+      ...task,
+      periodKey,
+      periodTarget,
+      currentValue,
+      completed,
+      completedAt,
+    };
+  });
+
+  return {
+    applicable: true,
+    dayNumber,
+    weekNumber,
+    runStartDateStr,
+    tasks,
+  };
 };
 
 const getTaskPeriodTargetClient = (task: SideQuestTask): number => {
@@ -451,29 +555,55 @@ export const useQuestStore = create<QuestStore>()(
         const previousQuests = get().quests || [];
         const nowIso = new Date().toISOString();
         const tzOffset = new Date().getTimezoneOffset();
+        const todayStr = format(new Date(), 'yyyy-MM-dd');
+        const targetDateStr = options?.date ?? todayStr;
         const step = options?.delta ?? 1;
 
-        // Optimistic update completo en Frame 0 (0ms): tarea, progreso por días, estado completado y contador
+        // Optimistic update completo en Frame 0 (0ms): tarea, logs por periodo, progreso por días, estado completado y contador
         set({
           quests: previousQuests.map((quest) => {
             if (quest.id !== questId || !quest.currentRun) return quest;
+            const runStartStr = getQuestRunStartDateStr(quest) ?? todayStr;
             const prevTasks = quest.currentRun.tasks || [];
             const prevDaily = prevTasks.filter((t) => t.frequency === 'daily');
-            const wasTodayDone =
-              prevDaily.length > 0 && prevDaily.every((t) => t.completed);
+            const prevTargetState = getQuestTasksForDate(quest, targetDateStr);
+            const prevTargetDaily = prevTargetState.tasks.filter((t) => t.frequency === 'daily');
+            const wasTargetDayDone =
+              prevTargetDaily.length > 0 && prevTargetDaily.every((t) => t.completed);
 
             const updatedTasks = prevTasks.map((task) => {
               if (task.id !== taskId) return task;
               const periodTarget = getTaskPeriodTargetClient(task);
+              const targetPeriodKey = getTaskPeriodKeyForDate(
+                task.frequency,
+                targetDateStr,
+                runStartStr
+              );
+              const todayPeriodKey = getTaskPeriodKeyForDate(
+                task.frequency,
+                todayStr,
+                runStartStr
+              );
               const isDynamic =
                 (task.measurementType && task.measurementType !== 'boolean') ||
                 periodTarget > 1;
-              const currentValue =
-                typeof task.currentValue === 'number'
-                  ? task.currentValue
-                  : task.completed
-                    ? periodTarget
-                    : 0;
+
+              const existingLogs = Array.isArray(task.logs) ? task.logs : undefined;
+              let currentValue: number;
+              if (existingLogs) {
+                const match = existingLogs.find((l) => l.periodKey === targetPeriodKey);
+                currentValue = match ? Math.round(Math.max(0, match.value) * 100) / 100 : 0;
+              } else if (targetPeriodKey === todayPeriodKey) {
+                currentValue =
+                  typeof task.currentValue === 'number'
+                    ? task.currentValue
+                    : task.completed
+                      ? periodTarget
+                      : 0;
+              } else {
+                currentValue = 0;
+              }
+
               let nextValue = currentValue;
               if (action === 'set' && typeof options?.value === 'number') {
                 nextValue = Math.round(Math.max(0, options.value) * 100) / 100;
@@ -490,15 +620,41 @@ export const useQuestStore = create<QuestStore>()(
                 else if (action === 'increment') nextValue = 1;
                 else nextValue = currentValue >= 1 ? 0 : 1;
               }
+
+              const nextLogs: SideQuestTaskLog[] = [
+                ...(existingLogs ?? []).filter((l) => l.periodKey !== targetPeriodKey),
+                ...(nextValue > 0
+                  ? [{ periodKey: targetPeriodKey, value: nextValue, completedAt: nowIso }]
+                  : []),
+              ];
+
+              const isUpdatingTodayPeriod = targetPeriodKey === todayPeriodKey;
               const completed = nextValue >= periodTarget;
               return {
                 ...task,
-                currentValue: nextValue,
                 periodTarget,
-                completed,
-                completedAt: completed ? nowIso : null,
+                logs: nextLogs,
+                ...(isUpdatingTodayPeriod
+                  ? {
+                      currentValue: nextValue,
+                      completed,
+                      completedAt: completed ? nowIso : null,
+                    }
+                  : {}),
               };
             });
+
+            const nextQuestDraft: SideQuest = {
+              ...quest,
+              currentRun: {
+                ...quest.currentRun,
+                tasks: updatedTasks,
+              },
+            };
+            const nextTargetState = getQuestTasksForDate(nextQuestDraft, targetDateStr);
+            const nextTargetDaily = nextTargetState.tasks.filter((t) => t.frequency === 'daily');
+            const nextTargetDayDone =
+              nextTargetDaily.length > 0 && nextTargetDaily.every((t) => t.completed);
 
             const dailyTasks = updatedTasks.filter((t) => t.frequency === 'daily');
             const onceTasks = updatedTasks.filter((t) => t.frequency === 'once');
@@ -511,10 +667,10 @@ export const useQuestStore = create<QuestStore>()(
 
             const safeDuration = Math.max(1, quest.durationDays || 1);
             let nextProgress = quest.progress ?? 0;
-            if (dailyTasks.length > 0) {
-              if (!wasTodayDone && nextTodayDone) {
+            if (prevDaily.length > 0) {
+              if (!wasTargetDayDone && nextTargetDayDone) {
                 nextProgress = Math.min(safeDuration, nextProgress + 1);
-              } else if (wasTodayDone && !nextTodayDone) {
+              } else if (wasTargetDayDone && !nextTargetDayDone) {
                 nextProgress = Math.max(0, nextProgress - 1);
               }
             } else if (updatedTasks.every((t) => t.frequency === 'once')) {
@@ -525,7 +681,7 @@ export const useQuestStore = create<QuestStore>()(
             }
 
             const runCompleted =
-              dailyTasks.length > 0
+              prevDaily.length > 0
                 ? nextProgress >= safeDuration && allOnceDone
                 : updatedTasks.every((t) => t.frequency === 'once')
                   ? allOnceDone
@@ -546,7 +702,7 @@ export const useQuestStore = create<QuestStore>()(
               currentRun: {
                 ...quest.currentRun,
                 completed: runCompleted,
-                completedAt: runCompleted ? nowIso : null,
+                completedAt: runCompleted ? quest.currentRun.completedAt ?? nowIso : null,
                 tasks: updatedTasks,
               },
             };
@@ -560,6 +716,7 @@ export const useQuestStore = create<QuestStore>()(
               action,
               ...(typeof options?.delta === 'number' ? { delta: options.delta } : {}),
               ...(typeof options?.value === 'number' ? { value: options.value } : {}),
+              ...(options?.date ? { date: options.date } : {}),
               timezoneOffset: tzOffset,
             }),
           });

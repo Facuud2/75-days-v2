@@ -10,7 +10,7 @@ export default function DashboardLoading() {
       {/* Left Column */}
       <div className="min-w-0 space-y-3 sm:space-y-6 lg:col-span-4">
         {/* Resumen del día */}
-        <div className="bg-rose-950/20 border border-rose-950/40 rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 shadow-lg space-y-3 sm:space-y-4">
+        <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 space-y-3 sm:space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">
               <div className="pv2-skeleton h-3 w-20" />
@@ -40,7 +40,7 @@ export default function DashboardLoading() {
         </div>
 
         {/* Mini calendario */}
-        <div className="dashboard-calendar-card bg-rose-950/20 border border-rose-950/40 rounded-3xl p-6 shadow-lg space-y-4">
+        <div className="dashboard-calendar-card bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-3xl p-4 sm:p-6 space-y-4">
           <div className="flex justify-between items-center">
             <div className="pv2-skeleton h-5 w-24" />
             <div className="flex gap-2">

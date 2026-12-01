@@ -396,7 +396,7 @@ export default function TaskContextMenu({
                       ? 'bg-emerald-500/20 text-emerald-500'
                       : 'bg-rose-500/20 text-rose-500'
                     : task.cadence === 'monthly'
-                      ? 'bg-violet-500/15 text-violet-500 dark:text-violet-300'
+                      ? 'bg-teal-500/15 text-teal-600 dark:text-teal-300'
                       : task.cadence === 'weekly'
                         ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300'
                         : 'bg-[var(--surface-inset)] text-rose-500'
@@ -418,10 +418,10 @@ export default function TaskContextMenu({
                   </h3>
                   {task.kind === 'period' && task.periodNumber && (
                     <span
-                      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                         task.cadence === 'monthly'
-                          ? 'bg-violet-500/20 text-violet-700 dark:text-violet-300'
-                          : 'bg-sky-500/20 text-sky-700 dark:text-sky-300'
+                          ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                          : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
                       }`}
                     >
                       {task.cadence === 'monthly'
@@ -442,11 +442,11 @@ export default function TaskContextMenu({
                 onClick={() => onToggleComplete(task)}
                 disabled={task.isFailed}
                 aria-label={task.completed ? 'Desmarcar tarea' : 'Completar tarea'}
-                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90 ${
+                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition-[transform,background-color,border-color] duration-150 cursor-pointer active:scale-90 ${
                   task.completed
                     ? task.kind === 'period'
                       ? 'bg-emerald-500 border-emerald-500'
-                      : 'bg-rose-500 border-rose-500 shadow-[0_0_14px_var(--color-rose-500)]'
+                      : 'bg-rose-500 border-rose-500'
                     : 'border-rose-500/45 hover:border-rose-500'
                 }`}
               >

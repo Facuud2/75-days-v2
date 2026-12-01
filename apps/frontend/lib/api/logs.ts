@@ -2,15 +2,20 @@ import { apiClient } from './client';
 import { DailyLog, PeriodGoalProgress } from '../../store/useChallengeStore';
 
 export interface UpdateMetricsData {
-  weight?: number;
-  photoUrl?: string;
-  notes?: string;
+  weight?: number | null;
+  photoUrl?: string | null;
+  notes?: string | null;
 }
 
 export interface GoalProgressUpdatePayload {
   completed?: boolean;
   currentValue?: number;
   delta?: number;
+}
+
+function tzHeader(): Record<string, string> {
+  if (typeof Date === 'undefined') return {};
+  return { 'x-timezone-offset': String(new Date().getTimezoneOffset()) };
 }
 
 export const logService = {
@@ -29,6 +34,7 @@ export const logService = {
       DailyLog & { challengeStreak?: number; challengePoints?: number }
     >(`/logs/${date}/goal/${goalId}`, {
       method: 'PUT',
+      headers: tzHeader(),
       body: JSON.stringify(body),
     });
   },
@@ -41,6 +47,7 @@ export const logService = {
       PeriodGoalProgress & { challengeStreak?: number; challengePoints?: number }
     >(`/logs/periods/${periodGoalId}`, {
       method: 'PUT',
+      headers: tzHeader(),
       body: JSON.stringify(payload),
     });
   },
@@ -48,6 +55,7 @@ export const logService = {
   updateMetrics: (date: string, metrics: UpdateMetricsData) => {
     return apiClient<DailyLog>(`/logs/${date}/metrics`, {
       method: 'PUT',
+      headers: tzHeader(),
       body: JSON.stringify(metrics),
     });
   },
