@@ -22,7 +22,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import toast from 'react-hot-toast';
 import { PLANS } from '@/components/PlansModal';
 import RulerPicker from '@/components/onboarding/RulerPicker';
@@ -728,12 +728,10 @@ export default function Onboarding() {
           </span>
         </div>
 
-        <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={currentStepId}
-            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+            initial={reduceMotion ? false : { opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
             transition={{ duration: 0.14, ease: 'easeOut' }}
             className="text-center space-y-1 px-2"
           >
@@ -756,28 +754,23 @@ export default function Onboarding() {
               {meta.subtitle}
             </p>
           </motion.div>
-        </AnimatePresence>
       </header>
 
       {/* Main Full-Screen Focused Stage */}
       <div className="relative flex-1 min-h-0 flex flex-col justify-center overflow-hidden">
-        <AnimatePresence mode="wait" custom={direction} initial={false}>
           <motion.div
             key={currentStepId}
             custom={direction}
             variants={{
               enter: (dir: 1 | -1) =>
-                reduceMotion ? { opacity: 0 } : { opacity: 0, x: `${dir * 26}%` },
+                reduceMotion ? { opacity: 1, x: 0 } : { opacity: 0, x: `${dir * 26}%` },
               center: { opacity: 1, x: 0 },
-              exit: (dir: 1 | -1) =>
-                reduceMotion ? { opacity: 0 } : { opacity: 0, x: `${dir * -26}%` },
             }}
-            initial="enter"
+            initial={reduceMotion ? false : 'enter'}
             animate="center"
-            exit="exit"
             transition={
               reduceMotion
-                ? { duration: 0.16, ease: 'easeOut' }
+                ? { duration: 0.01 }
                 : { duration: 0.25, ease: EASE_OUT }
             }
             className="h-full min-h-0 flex flex-col justify-center"
@@ -1617,27 +1610,21 @@ export default function Onboarding() {
                 </div>
 
                 <div className="relative overflow-hidden min-h-0">
-                  <AnimatePresence mode="wait" custom={planDirection} initial={false}>
                     <motion.section
                       key={difficulty}
                       custom={planDirection}
                       variants={{
                         enter: (dir: 1 | -1) =>
                           reduceMotion
-                            ? { opacity: 0 }
+                            ? { opacity: 1, x: 0 }
                             : { opacity: 0, x: dir * 20 },
                         center: { opacity: 1, x: 0 },
-                        exit: (dir: 1 | -1) =>
-                          reduceMotion
-                            ? { opacity: 0 }
-                            : { opacity: 0, x: dir * -20 },
                       }}
-                      initial="enter"
+                      initial={reduceMotion ? false : 'enter'}
                       animate="center"
-                      exit="exit"
                       transition={
                         reduceMotion
-                          ? { duration: 0.14 }
+                          ? { duration: 0.01 }
                           : { duration: 0.18, ease: EASE_OUT }
                       }
                       className="rounded-2xl border p-4 space-y-3 max-h-full overflow-y-auto overscroll-contain"
@@ -1734,12 +1721,10 @@ export default function Onboarding() {
                         </ul>
                       </div>
                     </motion.section>
-                  </AnimatePresence>
                 </div>
               </div>
             )}
           </motion.div>
-        </AnimatePresence>
       </div>
 
       {/* Pinned Bottom Action Bar */}
