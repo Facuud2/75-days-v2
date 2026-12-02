@@ -288,19 +288,19 @@ async function verifyGoogleIdentity(params: {
 }
 
 const registerSchema = z.object({
-  name: z.string().min(2),
-  email: z.string().email(),
-  password: z.string().min(6),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().email().max(254),
+  password: z.string().min(6).max(128),
   difficulty: z.enum(['Soft', 'Medium', 'Hard', 'Custom']).default('Medium'),
   timezoneOffset: z.number().optional(),
   acceptTerms: z.literal(true).optional(),
   customGoalsTemplate: z
     .array(
       z.object({
-        id: z.string().optional(),
-        title: z.string(),
-        description: z.string().nullable().optional(),
-        icon: z.string().nullable().optional(),
+        id: z.string().max(100).optional(),
+        title: z.string().min(1).max(120),
+        description: z.string().max(500).nullable().optional(),
+        icon: z.string().max(40).nullable().optional(),
         cadence: z.enum(['daily', 'weekly', 'monthly']).optional(),
         measurementType: z.enum(['boolean', 'count', 'numeric']).optional(),
         targetValue: z.number().positive().optional(),
@@ -308,6 +308,7 @@ const registerSchema = z.object({
         order: z.number().int().optional(),
       }).strict()
     )
+    .max(15)
     .optional(),
 }).strict();
 
@@ -419,8 +420,8 @@ export const register = async (req: ControllerRequest, res: ControllerResponse) 
 };
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string(),
+  email: z.string().email().max(254),
+  password: z.string().min(1).max(128),
 }).strict();
 
 export const login = async (req: ControllerRequest, res: ControllerResponse) => {
@@ -464,8 +465,8 @@ export const login = async (req: ControllerRequest, res: ControllerResponse) => 
 
 const googleAuthSchema = z
   .object({
-    accessToken: z.string().optional(),
-    idToken: z.string().optional(),
+    accessToken: z.string().max(4096).optional(),
+    idToken: z.string().max(4096).optional(),
     confirmLink: z.boolean().optional(),
     timezoneOffset: z.number().optional(),
   })

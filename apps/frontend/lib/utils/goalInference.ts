@@ -98,7 +98,7 @@ export function detectSportFilter(
   text: string
 ): 'walking' | 'running' | 'cycling' | 'swimming' | 'strength' | 'yoga' | null {
   const lower = text.toLowerCase();
-  if (/\b(caminar|caminata|walking|pasos)\b/i.test(lower)) return 'walking';
+  if (/\b(caminar|caminata|walking)\b/i.test(lower)) return 'walking';
   if (/\b(correr|running|trote|trotar|maratón|carrera)\b/i.test(lower)) return 'running';
   if (/\b(bici|bicicleta|ciclismo|cycling|pedalear)\b/i.test(lower)) return 'cycling';
   if (/\b(nadar|natación|swimming|pileta)\b/i.test(lower)) return 'swimming';
@@ -171,7 +171,7 @@ export function detectMetricSource(
 
   // Workout / activity goals
   if (/\b(pasos|steps)\b/i.test(combined) || unit === 'pasos' || unit === 'steps') {
-    return { metricSource: 'workout_steps', sportFilter: sportFilter ?? 'walking' };
+    return { metricSource: 'workout_steps', sportFilter };
   }
   if (
     unit === 'km' ||
@@ -400,6 +400,42 @@ export function getSmartStep(
   return 500;
 }
 
+const SINGULAR_SPANISH_UNITS: Record<string, string> = {
+  sesiones: 'sesión',
+  días: 'día',
+  dias: 'día',
+  horas: 'hora',
+  págs: 'pág',
+  pags: 'pág',
+  páginas: 'página',
+  paginas: 'página',
+  veces: 'vez',
+  controles: 'control',
+  revisiones: 'revisión',
+  comidas: 'comida',
+  ejercicios: 'ejercicio',
+  minutos: 'minuto',
+  tareas: 'tarea',
+  series: 'serie',
+  pasos: 'paso',
+  litros: 'litro',
+  kilómetros: 'kilómetro',
+  kilometros: 'kilómetro',
+  repeticiones: 'repetición',
+  metros: 'metro',
+};
+
+export function formatMetricUnitForAmount(amount: number, unit?: string | null): string {
+  const trimmed = unit?.trim();
+  if (!trimmed) return '';
+  if (Math.abs(amount - 1) > 1e-6) return trimmed;
+  const singular = SINGULAR_SPANISH_UNITS[trimmed.toLowerCase()];
+  if (!singular) return trimmed;
+  return trimmed[0] === trimmed[0].toUpperCase() && trimmed[0] !== trimmed[0].toLowerCase()
+    ? singular.charAt(0).toUpperCase() + singular.slice(1)
+    : singular;
+}
+
 export function formatMetricValue(value: number): string {
   if (!Number.isFinite(value)) return '0';
   const rounded = roundDynamicValue(value);
@@ -414,7 +450,8 @@ export function formatMetricReadout(
   targetValue: number,
   unit?: string | null
 ): string {
-  const suffix = unit?.trim() ? ` ${unit.trim()}` : '';
+  const formattedUnit = formatMetricUnitForAmount(targetValue, unit);
+  const suffix = formattedUnit ? ` ${formattedUnit}` : '';
   return `${formatMetricValue(currentValue)} / ${formatMetricValue(targetValue)}${suffix}`;
 }
 

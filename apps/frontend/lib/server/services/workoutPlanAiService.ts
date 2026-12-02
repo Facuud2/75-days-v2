@@ -9,6 +9,11 @@ import {
   type MatchedSlotExercise,
 } from './exerciseMatcher';
 import { withTimeout } from '../utils/validation';
+import {
+  AI_MAX_OUTPUT_TOKENS,
+  AI_SECURITY_GUARDRAIL_PROMPT,
+  wrapUntrustedUserBlock,
+} from '../utils/aiSecurity';
 
 const GEMINI_WORKOUT_TIMEOUT_MS = 28_000;
 
@@ -405,38 +410,45 @@ export async function processWorkoutPlanTurn(
 
   if (input.history && input.history.length > 0) {
     contextLines.push(
-      `Conversación previa:\n` +
+      `Conversación previa:\n${wrapUntrustedUserBlock(
+        'conversation_history',
         input.history
           .slice(-12)
           .map((h) => `${h.role === 'user' ? 'Usuario' : 'Asistente'}: ${h.text}`)
-          .join('\n')
+          .join('\n'),
+        15_000
+      )}`
     );
   }
 
   if (input.currentDraft) {
     contextLines.push(
-      `Borrador actual del plan en pantalla:\n${JSON.stringify(
-        {
-          name: input.currentDraft.name,
-          goalSummary: input.currentDraft.goalSummary,
-          scheduleType: input.currentDraft.scheduleType,
-          environment: input.currentDraft.environment,
-          slots: input.currentDraft.slots.map((s) => ({
-            dayOfWeek: s.dayOfWeek,
-            timeOfDay: s.timeOfDay,
-            order: s.order,
-            slotType: s.slotType,
-            title: s.title,
-            focusMuscles: s.focusMuscles,
-            environment: s.environment,
-            sport: s.sport,
-            targetDurationMin: s.targetDurationMin,
-            targetSteps: s.targetSteps,
-            exercises: s.exercises.map((e) => e.exerciseName),
-          })),
-        },
-        null,
-        2
+      `Borrador actual del plan en pantalla:\n${wrapUntrustedUserBlock(
+        'draft_data',
+        JSON.stringify(
+          {
+            name: input.currentDraft.name,
+            goalSummary: input.currentDraft.goalSummary,
+            scheduleType: input.currentDraft.scheduleType,
+            environment: input.currentDraft.environment,
+            slots: input.currentDraft.slots.map((s) => ({
+              dayOfWeek: s.dayOfWeek,
+              timeOfDay: s.timeOfDay,
+              order: s.order,
+              slotType: s.slotType,
+              title: s.title,
+              focusMuscles: s.focusMuscles,
+              environment: s.environment,
+              sport: s.sport,
+              targetDurationMin: s.targetDurationMin,
+              targetSteps: s.targetSteps,
+              exercises: (s.exercises || []).map((e) => e.exerciseName),
+            })),
+          },
+          null,
+          2
+        ),
+        20_000
       )}`
     );
   }
@@ -448,7 +460,9 @@ export async function processWorkoutPlanTurn(
   }
 
   if (input.textInput?.trim()) {
-    contextLines.push(`Mensaje actual del usuario:\n"${input.textInput.trim()}"`);
+    contextLines.push(
+      `Mensaje actual del usuario:\n${wrapUntrustedUserBlock('user_input', input.textInput.trim(), 2500)}`
+    );
   } else if (input.audioBase64) {
     contextLines.push(
       'El usuario envió un audio explicando qué rutina quiere. Escuchalo, transcribilo en userTranscript y respondé según las reglas.'
@@ -471,7 +485,10 @@ export async function processWorkoutPlanTurn(
   const interaction = await withTimeout(
     ai.interactions.create({
       model: 'gemini-4-hydrogen',
-      system_instruction: WORKOUT_PLAN_SYSTEM_INSTRUCTION,
+      system_instruction: `${WORKOUT_PLAN_SYSTEM_INSTRUCTION}${AI_SECURITY_GUARDRAIL_PROMPT}`,
+      generation_config: {
+        max_output_tokens: AI_MAX_OUTPUT_TOKENS.workoutPlan,
+      },
       input: [
         {
           type: 'user_input',

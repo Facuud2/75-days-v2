@@ -1,8 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { Pencil, Share2 } from 'lucide-react';
+import { Camera, Crown, Pencil, Share2, Shield, Sparkles } from 'lucide-react';
 import { getInitial } from '@/lib/utils/display';
+import { membershipLabel, type MembershipTier } from './MembershipSheet';
+
+export interface ProfileHeaderStats {
+  challengeValue: string;
+  weightValue: string;
+  caloriesValue: string;
+}
 
 interface ProfileHeaderProps {
   name: string;
@@ -11,13 +18,27 @@ interface ProfileHeaderProps {
   level: number;
   memberSince: string | null;
   quote?: string | null;
+  tier?: MembershipTier;
+  stats?: ProfileHeaderStats;
   onEdit: () => void;
   onShare?: () => void;
   onAvatar: () => void;
   onBanner?: () => void;
+  onOpenMembership?: () => void;
+  onStatClick?: (section: 'retos' | 'salud') => void;
   loading?: boolean;
 }
 
+function TierIcon({ tier }: { tier: MembershipTier }) {
+  if (tier === 'elite') return <Crown size={14} strokeWidth={2} aria-hidden="true" />;
+  if (tier === 'pro') return <Sparkles size={14} strokeWidth={2} aria-hidden="true" />;
+  return <Shield size={14} strokeWidth={2} aria-hidden="true" />;
+}
+
+/**
+ * Cabecera editorial de perfil: portada inmersiva arriba y hoja redondeada ascendente
+ * con avatar montado, identidad centrada, pill de membresía, frase y 3 métricas clave.
+ */
 export default function ProfileHeader({
   name,
   avatarUrl,
@@ -25,10 +46,14 @@ export default function ProfileHeader({
   level,
   memberSince,
   quote,
+  tier = 'basico',
+  stats,
   onEdit,
   onShare,
   onAvatar,
   onBanner,
+  onOpenMembership,
+  onStatClick,
   loading = false,
 }: ProfileHeaderProps) {
   // Guardamos la URL que falló, no un booleano: si llega una foto nueva, el
@@ -38,14 +63,25 @@ export default function ProfileHeader({
 
   if (loading) {
     return (
-      <section className="pv2-card p-4 sm:p-5" aria-busy="true" aria-label="Cargando identidad">
-        <div className="flex items-start justify-between gap-3">
-          <div className="pv2-skeleton h-14 w-14 shrink-0 rounded-full" />
-          <div className="pv2-skeleton h-9 w-9 rounded-full" />
-        </div>
-        <div className="mt-4 space-y-2">
-          <div className="pv2-skeleton h-5 w-40 max-w-full" />
-          <div className="pv2-skeleton h-3.5 w-28" />
+      <section className="pv2-card overflow-hidden" aria-busy="true" aria-label="Cargando identidad">
+        <div className="pv2-skeleton h-[184px] w-full rounded-none" />
+        <div
+          className="relative z-10 -mt-7 rounded-t-[28px] border-t px-5 pb-5"
+          style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="mx-auto -mt-10 flex h-20 w-20 items-center justify-center rounded-full border-4" style={{ borderColor: 'var(--surface-card)', backgroundColor: 'var(--surface-inset)' }}>
+            <div className="pv2-skeleton h-full w-full rounded-full" />
+          </div>
+          <div className="mt-3 flex flex-col items-center space-y-2.5">
+            <div className="pv2-skeleton h-6 w-40 max-w-full" />
+            <div className="pv2-skeleton h-7 w-28 rounded-full" />
+            <div className="pv2-skeleton h-3.5 w-52 max-w-full" />
+          </div>
+          <div className="mt-5 grid grid-cols-3 gap-2 border-t pt-4" style={{ borderColor: 'var(--divider)' }}>
+            <div className="pv2-skeleton mx-auto h-10 w-16" />
+            <div className="pv2-skeleton mx-auto h-10 w-16" />
+            <div className="pv2-skeleton mx-auto h-10 w-16" />
+          </div>
         </div>
       </section>
     );
@@ -54,116 +90,252 @@ export default function ProfileHeader({
   const showImage = Boolean(avatarUrl) && avatarUrl !== failedAvatarUrl;
   const showBanner = Boolean(bannerUrl) && bannerUrl !== failedBannerUrl;
 
-  const bannerImage = (
+  const coverVisual = showBanner ? (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={bannerUrl || ''}
       alt=""
-      className="h-full w-full object-cover"
+      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
       onError={() => setFailedBannerUrl(bannerUrl || null)}
+    />
+  ) : (
+    <div
+      className="h-full w-full"
+      style={{
+        backgroundColor: 'var(--surface-inset)',
+        backgroundImage:
+          'radial-gradient(circle at 28% 28%, color-mix(in srgb, var(--accent-fill) 28%, transparent), transparent 62%), radial-gradient(circle at 80% 72%, color-mix(in srgb, var(--accent-fill) 16%, transparent), transparent 55%)',
+      }}
     />
   );
 
+  const statItems: Array<{ label: string; value: string; target: 'retos' | 'salud' }> = [
+    { label: 'Reto', value: stats?.challengeValue ?? '—', target: 'retos' },
+    { label: 'Peso', value: stats?.weightValue ?? '—', target: 'salud' },
+    { label: 'Kcal', value: stats?.caloriesValue ?? '—', target: 'salud' },
+  ];
+
   return (
     <section className="pv2-card overflow-hidden" aria-labelledby="profile-heading">
-      {showBanner ? (
-        onBanner ? (
+      {/* Portada inmersiva */}
+      <div className="relative h-[184px] w-full overflow-hidden sm:h-[204px]">
+        {onBanner ? (
           <button
             type="button"
             onClick={onBanner}
-            className="relative block h-[116px] w-full overflow-hidden lg:h-[96px]"
-            style={{ backgroundColor: 'var(--surface-inset)' }}
+            className="group relative block h-full w-full overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
             aria-label={`Cambiar portada de ${name || 'usuario'}`}
           >
-            {bannerImage}
+            {coverVisual}
+            {!showBanner ? (
+              <span
+                className="pointer-events-none absolute bottom-10 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--surface-card) 86%, transparent)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <Camera size={13} strokeWidth={1.75} aria-hidden="true" />
+                Agregar portada
+              </span>
+            ) : null}
           </button>
         ) : (
-          <div
-            className="relative h-[116px] w-full overflow-hidden lg:h-[96px]"
-            style={{ backgroundColor: 'var(--surface-inset)' }}
-          >
-            {bannerImage}
-          </div>
-        )
-      ) : null}
+          <div className="relative h-full w-full overflow-hidden">{coverVisual}</div>
+        )}
 
-      <div className="p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className={`flex min-w-0 flex-1 flex-wrap gap-3 ${showBanner ? 'items-start' : 'items-center'}`}>
+        {/* Scrim sutil superior para garantizar contraste de los botones flotantes */}
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-20"
+          style={{ background: 'linear-gradient(to bottom, rgba(13, 14, 16, 0.56), transparent)' }}
+          aria-hidden="true"
+        />
+
+        {/* Botones flotantes sobre la portada */}
+        <div className="absolute right-3 top-3 z-20 flex items-center gap-2">
+          {onShare ? (
             <button
               type="button"
-              onClick={onAvatar}
-              className={`relative z-10 flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-semibold uppercase ${
-                showBanner ? '-mt-11 border-2 sm:-mt-12' : 'border'
-              }`}
+              onClick={onShare}
+              className="flex h-10 w-10 items-center justify-center rounded-full border transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2"
               style={{
-                borderColor: showBanner ? 'var(--surface-card)' : 'var(--border-subtle)',
-                backgroundColor: 'var(--surface-inset)',
-                color: 'var(--accent-text)',
+                backgroundColor: 'rgba(13, 14, 16, 0.72)',
+                borderColor: 'rgba(255, 255, 255, 0.2)',
+                color: '#f4f4f5',
               }}
-              aria-label={`Cambiar foto de perfil de ${name || 'usuario'}`}
+              aria-label="Compartir perfil"
             >
-              {showImage ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={avatarUrl || ''}
-                  alt=""
-                  className="h-full w-full object-cover"
-                  onError={() => setFailedAvatarUrl(avatarUrl || null)}
-                />
-              ) : (
-                getInitial(name)
-              )}
+              <Share2 size={17} strokeWidth={1.85} aria-hidden="true" />
             </button>
+          ) : null}
 
-            {quote ? (
-              <p
-                className="min-w-[12rem] flex-1 text-xs sm:text-sm leading-snug [overflow-wrap:anywhere]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {quote}
-              </p>
-            ) : null}
-          </div>
+          <button
+            type="button"
+            onClick={onEdit}
+            className="flex h-10 w-10 items-center justify-center rounded-full border transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2"
+            style={{
+              backgroundColor: 'rgba(13, 14, 16, 0.72)',
+              borderColor: 'rgba(255, 255, 255, 0.2)',
+              color: '#f4f4f5',
+            }}
+            aria-label="Editar perfil"
+          >
+            <Pencil size={17} strokeWidth={1.85} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {onShare ? (
-              <button
-                type="button"
-                onClick={onShare}
-                className="pv2-ghost shrink-0 px-3"
-                aria-label="Compartir perfil"
-              >
-                <Share2 size={16} strokeWidth={2} aria-hidden="true" />
-                <span className="hidden sm:inline">Compartir</span>
-              </button>
-            ) : null}
-            <button type="button" onClick={onEdit} className="pv2-ghost shrink-0 px-3" aria-label="Editar perfil">
-              <Pencil size={16} strokeWidth={2} aria-hidden="true" />
-              <span className="hidden sm:inline">Editar</span>
-            </button>
-          </div>
+      {/* Hoja editorial ascendente */}
+      <div
+        className="relative z-10 -mt-7 rounded-t-[28px] border-t px-5 pb-5"
+        style={{
+          backgroundColor: 'var(--surface-card)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        {/* Avatar circular montado en el borde superior del sheet */}
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={onAvatar}
+            className="relative -mt-10 flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-4 text-xl font-semibold uppercase transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2"
+            style={{
+              borderColor: 'var(--surface-card)',
+              backgroundColor: 'var(--surface-inset)',
+              color: 'var(--accent-text)',
+            }}
+            aria-label={`Cambiar foto de perfil de ${name || 'usuario'}`}
+          >
+            {showImage ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={avatarUrl || ''}
+                alt=""
+                className="h-full w-full object-cover"
+                onError={() => setFailedAvatarUrl(avatarUrl || null)}
+              />
+            ) : (
+              getInitial(name)
+            )}
+          </button>
         </div>
 
-        <div className="mt-4 min-w-0">
+        {/* Nombre centrado + pill de membresía */}
+        <div className="mt-3 flex flex-col items-center text-center">
           <h1
             id="profile-heading"
-            className="text-xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]"
+            className="max-w-full text-2xl font-semibold leading-tight tracking-[-0.025em] [overflow-wrap:anywhere]"
             style={{ color: 'var(--text-primary)' }}
           >
             {name || 'Tu perfil'}
           </h1>
 
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="pv2-chip" style={{ color: 'var(--accent-text)' }}>
-              Nivel {level}
-            </span>
-            {memberSince ? (
-              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                Miembro desde {memberSince}
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+            {onOpenMembership ? (
+              <button
+                type="button"
+                onClick={onOpenMembership}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border px-4 py-1 text-xs font-semibold tracking-wide transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2"
+                style={{
+                  borderColor: 'color-mix(in srgb, var(--accent-fill) 55%, var(--border-subtle))',
+                  backgroundColor: 'color-mix(in srgb, var(--accent-fill) 12%, var(--surface-inset))',
+                  color: 'var(--accent-text)',
+                }}
+                aria-label={`Plan actual ${membershipLabel(tier)}. Tocar para cambiar plan`}
+              >
+                <TierIcon tier={tier} />
+                <span>{membershipLabel(tier)}</span>
+              </button>
+            ) : (
+              <span
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-semibold"
+                style={{
+                  borderColor: 'color-mix(in srgb, var(--accent-fill) 55%, var(--border-subtle))',
+                  backgroundColor: 'color-mix(in srgb, var(--accent-fill) 12%, var(--surface-inset))',
+                  color: 'var(--accent-text)',
+                }}
+              >
+                <TierIcon tier={tier} />
+                <span>{membershipLabel(tier)}</span>
               </span>
-            ) : null}
+            )}
+
+            <span className="pv2-chip">Nivel {level}</span>
           </div>
+
+          {memberSince ? (
+            <p className="mt-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+              Miembro desde {memberSince}
+            </p>
+          ) : null}
+
+          {quote ? (
+            <p
+              className="mx-auto mt-3 max-w-[34ch] text-sm leading-relaxed [overflow-wrap:anywhere]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              “{quote}”
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="pv2-link mt-2 min-h-9 text-xs"
+            >
+              Agregar frase motivacional
+            </button>
+          )}
+        </div>
+
+        {/* Tira de 3 estadísticas clave */}
+        <div
+          className="mt-5 grid grid-cols-3 divide-x border-t pt-4"
+          style={{ borderColor: 'var(--divider)' }}
+        >
+          {statItems.map((item) =>
+            onStatClick ? (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => onStatClick(item.target)}
+                className="flex flex-col items-center px-2 py-1 text-center transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2"
+                style={{ borderColor: 'var(--divider)' }}
+              >
+                <span
+                  className="pv2-num text-lg font-semibold leading-none sm:text-xl"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {item.value}
+                </span>
+                <span
+                  className="mt-1.5 text-[11px] font-medium uppercase tracking-[0.08em]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {item.label}
+                </span>
+              </button>
+            ) : (
+              <div
+                key={item.label}
+                className="flex flex-col items-center px-2 py-1 text-center"
+                style={{ borderColor: 'var(--divider)' }}
+              >
+                <span
+                  className="pv2-num text-lg font-semibold leading-none sm:text-xl"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {item.value}
+                </span>
+                <span
+                  className="mt-1.5 text-[11px] font-medium uppercase tracking-[0.08em]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {item.label}
+                </span>
+              </div>
+            ),
+          )}
         </div>
       </div>
     </section>

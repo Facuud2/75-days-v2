@@ -1,5 +1,6 @@
 import { getHealthPrisma } from '../db';
 import { ControllerRequest, ControllerResponse } from '../http';
+import { isValidCalendarDate } from './validation';
 
 const MIN_WORKOUT_MINUTES = 45;
 
@@ -73,7 +74,7 @@ export const getInternalSummary = async (
   const userId = String(req.params.userId);
   const date = String(req.params.date);
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!isValidCalendarDate(date)) {
     return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
   }
 

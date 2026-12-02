@@ -11,6 +11,11 @@ import {
   isDynamicSideQuestTask,
 } from '../../utils/sideQuestRules';
 import { inferGoalMeasurement, roundDynamicValue } from '../../../utils/goalInference';
+import {
+  SIDE_QUEST_DAY_BONUS_POINTS,
+  SIDE_QUEST_RUN_BONUS_POINTS,
+  syncSideQuestActionToChallenge,
+} from '../../utils/questChallengeSync';
 
 const taskInclude = {
   tasks: {
@@ -183,11 +188,11 @@ export const getAvailableQuests = async (
 };
 
 const addQuestSchema = z.object({
-  title: z.string().min(1),
+  title: z.string().min(1).max(120),
   description: z.string().max(2000).nullish().transform((v) => v ?? ''),
   icon: z.string().max(40).nullish().transform((v) => v || 'target'),
   difficulty: z.enum(['Easy', 'Medium', 'Hard']),
-  durationDays: z.number().int().positive(),
+  durationDays: z.number().int().positive().max(365),
   tasks: z
     .array(
       z.object({
@@ -462,12 +467,31 @@ export const toggleQuestTask = async (
         : item
     );
 
+    const prevEvaluated = evaluateSideQuestRun({
+      durationDays: quest.durationDays,
+      run,
+      todayStr: targetDateStr,
+      timezoneOffset: tzOffset,
+    });
+    const wasTargetDayDone = prevEvaluated.todayCompleted;
+
     const evaluated = evaluateSideQuestRun({
       durationDays: quest.durationDays,
       run: { ...run, tasks: tasksWithUpdatedLogs },
       todayStr,
       timezoneOffset: tzOffset,
     });
+    const targetDayEvaluated =
+      targetDateStr === todayStr
+        ? evaluated
+        : evaluateSideQuestRun({
+            durationDays: quest.durationDays,
+            run: { ...run, tasks: tasksWithUpdatedLogs },
+            todayStr: targetDateStr,
+            timezoneOffset: tzOffset,
+          });
+    const isTargetDayDone = targetDayEvaluated.todayCompleted;
+
     const todayTaskState = evaluated.taskStates.get(task.id);
     const todayTaskCompleted = todayTaskState?.completed ?? false;
     const updatedTasks = tasksWithUpdatedLogs.map((item: any) =>
@@ -524,6 +548,39 @@ export const toggleQuestTask = async (
 
     await prisma.$transaction(txOps);
 
+    let goalSync = null;
+    try {
+      const dayBonusDelta =
+        !wasTargetDayDone && isTargetDayDone
+          ? SIDE_QUEST_DAY_BONUS_POINTS
+          : wasTargetDayDone && !isTargetDayDone
+            ? -SIDE_QUEST_DAY_BONUS_POINTS
+            : 0;
+      const runBonusDelta =
+        !wasCompleted && runCompleted
+          ? SIDE_QUEST_RUN_BONUS_POINTS
+          : wasCompleted && !runCompleted
+            ? -SIDE_QUEST_RUN_BONUS_POINTS
+            : 0;
+
+      goalSync = await syncSideQuestActionToChallenge({
+        userId: req.user!.id,
+        date: targetDateStr,
+        todayStr,
+        dayBonusDelta,
+        runBonusDelta,
+        task: {
+          title: task.title,
+          description: task.description,
+          targetUnit: task.targetUnit,
+          value: nextValue,
+          completed: Boolean(targetDayEvaluated.taskStates.get(task.id)?.completed),
+        },
+      });
+    } catch (syncError) {
+      console.warn('[questController.toggleQuestTask.challengeSync]', syncError);
+    }
+
     const updatedQuest = {
       ...quest,
       progress: evaluated.progress,
@@ -538,7 +595,10 @@ export const toggleQuestTask = async (
         },
       ],
     };
-    return res.json(serializeQuest(updatedQuest, tzOffset));
+    return res.json({
+      ...serializeQuest(updatedQuest, tzOffset),
+      goalSync,
+    });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });

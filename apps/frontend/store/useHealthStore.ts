@@ -13,6 +13,15 @@ import {
 } from '@/lib/api/health';
 import { UpdateProfilePayload, UserProfileResponse, userService } from '@/lib/api/users';
 import { useChallengeStore } from './useChallengeStore';
+import { useQuestStore } from './useQuestStore';
+
+function applyHealthGoalSync(goalSync: any) {
+  if (!goalSync || !goalSync.synced) return;
+  useChallengeStore.getState().applyWorkoutGoalSync(goalSync);
+  if ((goalSync.updatedQuestsCount ?? 0) > 0) {
+    void useQuestStore.getState().fetchQuests();
+  }
+}
 
 const MET_VALUES: Record<string, number> = {
   strength: 5.0,
@@ -383,8 +392,10 @@ export const useHealthStore = create<HealthStoreState>()(
                 },
               };
             });
+            applyHealthGoalSync(created?.goalSync);
             return String(created.id);
           }
+          applyHealthGoalSync(created?.goalSync);
           return tempId;
         } catch (error) {
           set((state) => {
@@ -430,7 +441,8 @@ export const useHealthStore = create<HealthStoreState>()(
         }
 
         try {
-          await healthService.updateLoggedMeal(id, payload);
+          const updated = (await healthService.updateLoggedMeal(id, payload)) as any;
+          applyHealthGoalSync(updated?.goalSync);
         } catch (error) {
           if (prevStats) {
             set((state) => ({
@@ -455,7 +467,8 @@ export const useHealthStore = create<HealthStoreState>()(
         }
 
         try {
-          await healthService.deleteLoggedMeal(id);
+          const deleted = (await healthService.deleteLoggedMeal(id)) as any;
+          applyHealthGoalSync(deleted?.goalSync);
         } catch (error) {
           if (prevStats) {
             set((state) => ({
@@ -534,7 +547,7 @@ export const useHealthStore = create<HealthStoreState>()(
             }));
           }
           if (created?.goalSync) {
-            useChallengeStore.getState().applyWorkoutGoalSync(created.goalSync);
+            applyHealthGoalSync(created.goalSync);
           }
         } catch (error) {
           set((state) => {
@@ -622,7 +635,7 @@ export const useHealthStore = create<HealthStoreState>()(
             }));
           }
           if (updated?.goalSync) {
-            useChallengeStore.getState().applyWorkoutGoalSync(updated.goalSync);
+            applyHealthGoalSync(updated.goalSync);
           }
         } catch (error) {
           set((state) => ({
@@ -675,7 +688,7 @@ export const useHealthStore = create<HealthStoreState>()(
             new Date().getTimezoneOffset()
           );
           if (deleted?.goalSync) {
-            useChallengeStore.getState().applyWorkoutGoalSync(deleted.goalSync);
+            applyHealthGoalSync(deleted.goalSync);
           }
         } catch (error) {
           set((state) => ({
@@ -860,6 +873,9 @@ export const useHealthStore = create<HealthStoreState>()(
 
       applyMealRoutineToDate: async (id: string, date: string) => {
         const res = await healthService.applyMealRoutineToDate(id, date);
+        if (res?.goalSync) {
+          applyHealthGoalSync(res.goalSync);
+        }
         if (res.created && res.created.length > 0) {
           await get().fetchProfileBundle(date, { skipCoreProfile: true });
         }

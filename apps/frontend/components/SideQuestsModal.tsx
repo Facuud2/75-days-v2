@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { animate, motion, useDragControls, useMotionValue, useReducedMotion } from 'motion/react';
 import {
   Apple,
@@ -270,7 +271,7 @@ export default function SideQuestsModal({ onClose }: SideQuestsModalProps) {
     setIsAiSideQuestOpen(false);
   }, [isSavingAiQuest]);
 
-  return (
+  const content = (
     <div
       className="mobile-sheet-root fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70 backdrop-blur-[3px]"
       onClick={handleBack}
@@ -1021,4 +1022,7 @@ export default function SideQuestsModal({ onClose }: SideQuestsModalProps) {
       </motion.div>
     </div>
   );
+
+  if (typeof document === 'undefined') return content;
+  return createPortal(content, document.body);
 }

@@ -1,9 +1,26 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { getServerConfig } from './config';
-import { enforceRateLimit, enforceUserAiQuota, RateLimitKind } from './rateLimit';
+import {
+  acquireUserAiConcurrencySlot,
+  enforceRateLimit,
+  enforceUserAiBurst,
+  enforceUserAiQuota,
+  RateLimitKind,
+} from './rateLimit';
 
-const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB (matches backend-core express.json limit)
+const DEFAULT_MAX_BODY_BYTES = 256 * 1024; // 256 KB
+const AUTH_MAX_BODY_BYTES = 64 * 1024; // 64 KB
+const MEDIA_MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB (base64 images / audio)
+
+function resolveMaxBodyBytes(options: RouteOptions): number {
+  if (typeof options.maxBodyBytes === 'number' && options.maxBodyBytes > 0) {
+    return options.maxBodyBytes;
+  }
+  if (options.rateLimit === 'ai') return MEDIA_MAX_BODY_BYTES;
+  if (options.rateLimit === 'auth') return AUTH_MAX_BODY_BYTES;
+  return DEFAULT_MAX_BODY_BYTES;
+}
 
 function timingSafeStringEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
@@ -44,6 +61,7 @@ export interface RouteOptions {
   internalAuth?: boolean;
   rateLimit?: RateLimitKind;
   devOnly?: boolean;
+  maxBodyBytes?: number;
 }
 
 export function verifyBearerToken(authHeader?: string | null): { id: string } | null {
@@ -117,131 +135,147 @@ export async function handleRoute(
       user = verified;
     }
 
+    let releaseAiSlot: (() => void) | undefined;
     if (options.rateLimit === 'ai' && user) {
+      const burstResponse = await enforceUserAiBurst(user.id);
+      if (burstResponse) {
+        return burstResponse;
+      }
       const quotaResponse = await enforceUserAiQuota(user.id);
       if (quotaResponse) {
         return quotaResponse;
       }
+      const slot = acquireUserAiConcurrencySlot(user.id);
+      if (!slot.allowed) {
+        return slot.response;
+      }
+      releaseAiSlot = slot.release;
     }
 
-    if (options.internalAuth) {
-      const { internalApiKey } = getServerConfig();
-      const providedKey = req.headers.get('x-internal-api-key');
-      // Fail closed: require a non-empty INTERNAL_API_KEY and constant-time match
-      if (
-        !internalApiKey ||
-        !providedKey ||
-        !timingSafeStringEqual(providedKey, internalApiKey)
-      ) {
-        return Response.json(
-          { error: 'Forbidden: Invalid internal API key' },
-          { status: 403 }
-        );
-      }
-    }
-
-    const url = new URL(req.url);
-    const query: Record<string, string | undefined> = {};
-    url.searchParams.forEach((value, key) => {
-      query[key] = value;
-    });
-
-    const resolvedParams = context?.params ? await context.params : {};
-
-    let body: any = {};
-    const method = req.method.toUpperCase();
-    if (method !== 'GET' && method !== 'HEAD') {
-      const contentLength = Number(req.headers.get('content-length') || 0);
-      if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-        return Response.json({ error: 'Payload too large' }, { status: 413 });
-      }
-      const text = await req.text().catch(() => '');
-      if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES) {
-        return Response.json({ error: 'Payload too large' }, { status: 413 });
-      }
-      if (text.trim()) {
-        try {
-          body = JSON.parse(text);
-        } catch {
-          return Response.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    try {
+      if (options.internalAuth) {
+        const { internalApiKey } = getServerConfig();
+        const providedKey = req.headers.get('x-internal-api-key');
+        // Fail closed: require a non-empty INTERNAL_API_KEY and constant-time match
+        if (
+          !internalApiKey ||
+          !providedKey ||
+          !timingSafeStringEqual(providedKey, internalApiKey)
+        ) {
+          return Response.json(
+            { error: 'Forbidden: Invalid internal API key' },
+            { status: 403 }
+          );
         }
       }
-    }
 
-    const headersObj: Record<string, string | undefined> = {};
-    req.headers.forEach((value, key) => {
-      headersObj[key.toLowerCase()] = value;
-    });
+      const url = new URL(req.url);
+      const query: Record<string, string | undefined> = {};
+      url.searchParams.forEach((value, key) => {
+        query[key] = value;
+      });
 
-    const controllerReq: ControllerRequest = {
-      body,
-      query,
-      params: resolvedParams,
-      headers: headersObj,
-      user,
-      rawRequest: req,
-    };
+      const resolvedParams = context?.params ? await context.params : {};
 
-    let statusCode = 200;
-    const responseHeaders = new Headers({
-      'X-Content-Type-Options': 'nosniff',
-    });
-    let finalResponse: Response | null = null;
+      const maxBodyBytes = resolveMaxBodyBytes(options);
+      let body: any = {};
+      const method = req.method.toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD') {
+        const contentLength = Number(req.headers.get('content-length') || 0);
+        if (Number.isFinite(contentLength) && contentLength > maxBodyBytes) {
+          return Response.json({ error: 'Payload too large' }, { status: 413 });
+        }
+        const text = await req.text().catch(() => '');
+        if (Buffer.byteLength(text, 'utf8') > maxBodyBytes) {
+          return Response.json({ error: 'Payload too large' }, { status: 413 });
+        }
+        if (text.trim()) {
+          try {
+            body = JSON.parse(text);
+          } catch {
+            return Response.json({ error: 'Invalid JSON payload' }, { status: 400 });
+          }
+        }
+      }
 
-    const controllerRes: ControllerResponse = {
-      status(code: number) {
-        statusCode = code;
-        return controllerRes;
-      },
-      setHeader(name: string, value: string) {
-        responseHeaders.set(name, value);
-        return controllerRes;
-      },
-      json(payload: unknown) {
-        responseHeaders.set('Content-Type', 'application/json; charset=utf-8');
-        finalResponse = new Response(JSON.stringify(payload), {
-          status: statusCode,
-          headers: responseHeaders,
-        });
-        return controllerRes;
-      },
-      send(payload?: unknown) {
-        if (statusCode === 204 || payload === undefined || payload === null) {
-          finalResponse = new Response(null, {
-            status: statusCode,
-            headers: responseHeaders,
-          });
-        } else if (typeof payload === 'string') {
-          finalResponse = new Response(payload, {
-            status: statusCode,
-            headers: responseHeaders,
-          });
-        } else {
+      const headersObj: Record<string, string | undefined> = {};
+      req.headers.forEach((value, key) => {
+        headersObj[key.toLowerCase()] = value;
+      });
+
+      const controllerReq: ControllerRequest = {
+        body,
+        query,
+        params: resolvedParams,
+        headers: headersObj,
+        user,
+        rawRequest: req,
+      };
+
+      let statusCode = 200;
+      const responseHeaders = new Headers({
+        'X-Content-Type-Options': 'nosniff',
+        ...(options.auth || options.internalAuth ? { 'Cache-Control': 'no-store' } : {}),
+      });
+      let finalResponse: Response | null = null;
+
+      const controllerRes: ControllerResponse = {
+        status(code: number) {
+          statusCode = code;
+          return controllerRes;
+        },
+        setHeader(name: string, value: string) {
+          responseHeaders.set(name, value);
+          return controllerRes;
+        },
+        json(payload: unknown) {
           responseHeaders.set('Content-Type', 'application/json; charset=utf-8');
           finalResponse = new Response(JSON.stringify(payload), {
             status: statusCode,
             headers: responseHeaders,
           });
-        }
-        return controllerRes;
-      },
-      redirect(redirectUrl: string, code = 302) {
-        responseHeaders.set('Location', redirectUrl);
-        finalResponse = new Response(null, {
-          status: code,
-          headers: responseHeaders,
-        });
-        return controllerRes;
-      },
-    };
+          return controllerRes;
+        },
+        send(payload?: unknown) {
+          if (statusCode === 204 || payload === undefined || payload === null) {
+            finalResponse = new Response(null, {
+              status: statusCode,
+              headers: responseHeaders,
+            });
+          } else if (typeof payload === 'string') {
+            finalResponse = new Response(payload, {
+              status: statusCode,
+              headers: responseHeaders,
+            });
+          } else {
+            responseHeaders.set('Content-Type', 'application/json; charset=utf-8');
+            finalResponse = new Response(JSON.stringify(payload), {
+              status: statusCode,
+              headers: responseHeaders,
+            });
+          }
+          return controllerRes;
+        },
+        redirect(redirectUrl: string, code = 302) {
+          responseHeaders.set('Location', redirectUrl);
+          finalResponse = new Response(null, {
+            status: code,
+            headers: responseHeaders,
+          });
+          return controllerRes;
+        },
+      };
 
-    await handler(controllerReq, controllerRes);
+      await handler(controllerReq, controllerRes);
 
-    if (finalResponse) {
-      return finalResponse;
+      if (finalResponse) {
+        return finalResponse;
+      }
+
+      return new Response(null, { status: statusCode, headers: responseHeaders });
+    } finally {
+      releaseAiSlot?.();
     }
-
-    return new Response(null, { status: statusCode, headers: responseHeaders });
   } catch (error) {
     console.error('[api] Unhandled route error:', error);
     return Response.json({ error: 'Internal server error' }, { status: 500 });

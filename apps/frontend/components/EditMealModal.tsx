@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Apple,
   Beef,
@@ -120,6 +121,7 @@ function EditMealModalContent({
   const proteinInputRef = useRef<HTMLInputElement>(null);
   const carbInputRef = useRef<HTMLInputElement>(null);
   const fatInputRef = useRef<HTMLInputElement>(null);
+  const isSubmittingRef = useRef(false);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -180,28 +182,43 @@ function EditMealModalContent({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.calories) return;
+    if (isSubmittingRef.current) return;
+    const trimmedName = formData.name.trim();
+    if (!trimmedName || !formData.calories) return;
 
+    const parseDecimalClamped = (raw: string, max: number) => {
+      const parsed = Number(raw.replace(',', '.').trim());
+      if (!Number.isFinite(parsed) || parsed < 0) return 0;
+      return Math.min(max, Math.round(parsed * 10) / 10);
+    };
+
+    const rawCals = Number(formData.calories.replace(',', '.').trim());
+    if (!Number.isFinite(rawCals) || rawCals <= 0) {
+      toast.error('Las calorías deben ser mayores a 0.');
+      return;
+    }
+
+    isSubmittingRef.current = true;
     const targetDate = formData.mealDate || date;
     const payload: LogMealPayload = {
       date: targetDate,
       mealType: formData.mealType,
-      name: formData.name.trim(),
-      calories: Math.max(1, Math.round(Number(formData.calories) || 0)),
-      proteinG: Math.max(0, Number(formData.proteinG) || 0),
-      carbG: Math.max(0, Number(formData.carbG) || 0),
-      fatG: Math.max(0, Number(formData.fatG) || 0),
-      fiberG: Math.max(0, Number(formData.fiberG) || 0),
-      sugarG: Math.max(0, Number(formData.sugarG) || 0),
+      name: trimmedName,
+      calories: Math.min(25000, Math.max(1, Math.round(rawCals))),
+      proteinG: parseDecimalClamped(formData.proteinG, 2000),
+      carbG: parseDecimalClamped(formData.carbG, 2000),
+      fatG: parseDecimalClamped(formData.fatG, 2000),
+      fiberG: parseDecimalClamped(formData.fiberG, 1000),
+      sugarG: parseDecimalClamped(formData.sugarG, 2000),
       createdAt: buildMealTimestamp(targetDate, formData.mealTime),
       ...(meal.photoUrl ? { photoUrl: meal.photoUrl } : {}),
     };
 
-    onSaved();
     onClose();
     toast.success(`"${payload.name}" actualizada`);
     void updateMealOptimistic(meal.id, payload)
       .then(() => {
+        onSaved();
         if (targetDate !== date) {
           void fetchProfileBundle(date, { skipCoreProfile: true });
           void fetchProfileBundle(targetDate, { skipCoreProfile: true });
@@ -209,23 +226,34 @@ function EditMealModalContent({
       })
       .catch(() => {
         toast.error('No se pudieron guardar los cambios.');
+      })
+      .finally(() => {
+        isSubmittingRef.current = false;
       });
   };
 
   const handleDelete = () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     const mealId = meal.id;
-    onSaved();
     onClose();
     toast.success('Comida eliminada');
-    void deleteMealOptimistic(mealId, date).catch(() => {
-      toast.error('No se pudo eliminar la comida.');
-    });
+    void deleteMealOptimistic(mealId, date)
+      .then(() => {
+        onSaved();
+      })
+      .catch(() => {
+        toast.error('No se pudo eliminar la comida.');
+      })
+      .finally(() => {
+        isSubmittingRef.current = false;
+      });
   };
 
   const numberInputClean =
     '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
-  return (
+  const content = (
     <div
       className="mobile-sheet-root fixed inset-0 z-[100] flex items-end justify-center bg-black/65 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
@@ -701,4 +729,7 @@ function EditMealModalContent({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return content;
+  return createPortal(content, document.body);
 }

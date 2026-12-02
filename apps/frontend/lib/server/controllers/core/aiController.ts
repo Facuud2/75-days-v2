@@ -20,6 +20,7 @@ import {
   processWorkoutPlanTurn,
   type ActiveChallengeWorkoutContext,
 } from '../../services/workoutPlanAiService';
+import { isSafeBase64Media } from '../../utils/aiSecurity';
 
 const SAFE_AUDIO_MIME_REGEX =
   /^(?:audio\/(?:webm|mp4|mpeg|mp3|ogg|wav|x-wav|x-m4a|aac|flac|opus)|video\/webm)(?:;\s*codecs=[\w,.\s-]+)?$/i;
@@ -29,6 +30,22 @@ const safeAudioMimeSchema = z
   .max(80)
   .regex(SAFE_AUDIO_MIME_REGEX, 'Unsupported audio MIME type');
 
+const safeAudioBase64Schema = z
+  .string()
+  .max(4_500_000)
+  .refine(
+    (v) => isSafeBase64Media(v, 3_500_000),
+    'Audio base64 inválido o demasiado grande'
+  );
+
+const safeImageBase64Schema = z
+  .string()
+  .max(3_800_000)
+  .refine(
+    (v) => isSafeBase64Media(v, 3_000_000),
+    'Imagen base64 inválida o demasiado grande'
+  );
+
 const historyItemSchema = z.object({
   role: z.enum(['user', 'assistant']),
   text: z.string().max(2500),
@@ -36,10 +53,10 @@ const historyItemSchema = z.object({
 
 const customPlanRequestSchema = z
   .object({
-    audioBase64: z.string().max(4_500_000).optional(),
+    audioBase64: safeAudioBase64Schema.optional(),
     mimeType: safeAudioMimeSchema.optional(),
     textInput: z.string().max(2500).optional(),
-    history: z.array(historyItemSchema).max(40).optional(),
+    history: z.array(historyItemSchema).max(20).optional(),
     currentTasks: z.array(aiTaskSchema).max(12).optional(),
     selectedTaskIds: z.array(z.string().max(80)).max(12).optional(),
     understoodFacts: z.array(z.string().max(180)).max(20).optional(),
@@ -60,10 +77,10 @@ const customPlanRequestSchema = z
 
 const sideQuestRequestSchema = z
   .object({
-    audioBase64: z.string().max(4_500_000).optional(),
+    audioBase64: safeAudioBase64Schema.optional(),
     mimeType: safeAudioMimeSchema.optional(),
     textInput: z.string().max(2500).optional(),
-    history: z.array(historyItemSchema).max(40).optional(),
+    history: z.array(historyItemSchema).max(20).optional(),
     currentQuest: aiSideQuestDraftSchema.nullable().optional(),
     selectedTaskIds: z.array(z.string().max(80)).max(15).optional(),
     understoodFacts: z.array(z.string().max(180)).max(20).optional(),
@@ -129,8 +146,11 @@ export const generateSideQuest = async (
 
 const transcribeRequestSchema = z
   .object({
-    audioBase64: z.string().min(8).max(4_500_000),
-    mimeType: z.string().max(80).optional(),
+    audioBase64: safeAudioBase64Schema.refine(
+      (v) => v.length >= 8,
+      'Audio demasiado corto'
+    ),
+    mimeType: safeAudioMimeSchema.optional(),
   })
   .strict();
 
@@ -172,7 +192,7 @@ const currentMealItemInputSchema = z
 
 export const analyzeMealRequestSchema = z
   .object({
-    imageBase64: z.string().max(3_800_000).optional(),
+    imageBase64: safeImageBase64Schema.optional(),
     imageMimeType: z.enum(ALLOWED_MEAL_IMAGE_MIMES).optional(),
     textDescription: z.string().max(1500).optional(),
     note: z.string().max(400).optional(),
@@ -303,20 +323,54 @@ export const recommendMeals = async (
   }
 };
 
+const workoutPlanDraftExerciseInputSchema = z
+  .object({
+    exerciseId: z.string().max(160),
+    exerciseName: z.string().max(200),
+    primaryMuscle: z.string().max(80).nullable().optional(),
+    equipment: z.string().max(80).nullable().optional(),
+    targetSets: z.number().int().min(1).max(20).optional(),
+    targetReps: z.string().max(32).optional(),
+    defaultRestSec: z.number().int().min(0).max(600).optional(),
+  })
+  .strict();
+
+const workoutPlanDraftSlotInputSchema = z
+  .object({
+    id: z.string().max(100).optional(),
+    planId: z.string().max(100).optional(),
+    routineId: z.string().max(120).nullable().optional(),
+    dayOfWeek: z.number().int().min(0).max(6).nullable().optional(),
+    timeOfDay: z.enum(['morning', 'afternoon', 'evening', 'any']).optional(),
+    order: z.number().int().min(0).max(100).optional(),
+    slotType: z.enum(['routine', 'focus', 'cardio', 'rest']).optional(),
+    title: z.string().max(140),
+    focusMuscles: z.array(z.string().max(40)).max(10).optional(),
+    environment: z.enum(['home', 'gym', 'outdoor']).nullable().optional(),
+    sport: z
+      .enum(['strength', 'walking', 'running', 'cycling', 'swimming', 'yoga', 'other'])
+      .optional(),
+    targetDurationMin: z.number().int().min(1).max(360).nullable().optional(),
+    targetSteps: z.number().int().min(0).max(100000).nullable().optional(),
+    notes: z.string().max(350).nullable().optional(),
+    exercises: z.array(workoutPlanDraftExerciseInputSchema).max(15).optional(),
+  })
+  .strict();
+
 const workoutPlanDraftInputSchema = z.object({
   name: z.string().max(120),
   goalSummary: z.string().max(400).optional().default(''),
   scheduleType: z.enum(['daily', 'weekly', 'sequential']),
   environment: z.enum(['home', 'gym', 'outdoor', 'mixed']),
-  slots: z.array(z.record(z.string(), z.unknown())).max(60),
+  slots: z.array(workoutPlanDraftSlotInputSchema).max(42),
 }).strict();
 
 const workoutPlanRequestSchema = z
   .object({
     textInput: z.string().max(2500).optional(),
-    audioBase64: z.string().max(4_500_000).optional(),
+    audioBase64: safeAudioBase64Schema.optional(),
     mimeType: safeAudioMimeSchema.optional(),
-    history: z.array(historyItemSchema).max(30).optional(),
+    history: z.array(historyItemSchema).max(20).optional(),
     currentDraft: workoutPlanDraftInputSchema.nullable().optional(),
     understoodFacts: z.array(z.string().max(260)).max(20).optional(),
     forceProposal: z.boolean().optional(),

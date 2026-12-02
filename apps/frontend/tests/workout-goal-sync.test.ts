@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   classifyExerciseGoal,
   computeDailyWorkoutGoalUpdates,
+  isDietComplianceGoal,
   resolveEffectiveEnvironment,
   type ExerciseGoalCandidate,
   type WorkoutForSync,
@@ -173,6 +174,110 @@ describe('workoutGoalMatcher — entorno, acumulación y override', () => {
         currentValue: 35,
         accumulatedMinutes: 35,
         requiredMinutes: 60,
+      },
+    ]);
+  });
+
+  it('cumple Segundo Entrenamiento con 35 min de carrera si supera 8000 pasos estimados', () => {
+    const updates = computeDailyWorkoutGoalUpdates(
+      [{ id: 'w-run', sport: 'running', durationMin: 35, distanceKm: 6.5, environment: 'outdoor' }],
+      hardGoals
+    );
+    expect(updates).toEqual([
+      {
+        goalId: 'goal-2',
+        title: 'Segundo Entrenamiento',
+        completed: true,
+        currentValue: 1,
+        accumulatedMinutes: 35,
+        requiredMinutes: 45,
+      },
+    ]);
+  });
+
+  it('no sobreescribe metas numéricas basadas en distancia o pasos (km / pasos)', () => {
+    const distanceAndStepsGoals: ExerciseGoalCandidate[] = [
+      {
+        id: 'goal-km',
+        title: 'Correr 5 km diarios',
+        description: null,
+        icon: 'footprints',
+        measurementType: 'numeric',
+        targetValue: 5,
+        targetUnit: 'km',
+        currentValue: 0,
+        completed: false,
+      },
+      {
+        id: 'goal-steps',
+        title: 'Alcanzar 8.000 pasos',
+        description: null,
+        icon: 'footprints',
+        measurementType: 'numeric',
+        targetValue: 8000,
+        targetUnit: 'pasos',
+        currentValue: 0,
+        completed: false,
+      },
+    ];
+
+    expect(classifyExerciseGoal(distanceAndStepsGoals[0]).isExerciseGoal).toBe(false);
+    expect(classifyExerciseGoal(distanceAndStepsGoals[1]).isExerciseGoal).toBe(false);
+    expect(
+      computeDailyWorkoutGoalUpdates(
+        [{ id: 'w1', sport: 'running', durationMin: 45, environment: 'outdoor' }],
+        distanceAndStepsGoals
+      )
+    ).toEqual([]);
+  });
+
+  it('identifica correctamente metas booleanas de dieta sin falsos positivos', () => {
+    expect(isDietComplianceGoal({ title: 'Comer Saludable', icon: 'utensils', measurementType: 'boolean' })).toBe(true);
+    expect(isDietComplianceGoal({ title: 'Dieta Saludable', icon: 'utensils', measurementType: 'boolean' })).toBe(true);
+    expect(isDietComplianceGoal({ title: 'Dieta Estricta', icon: 'utensils', measurementType: 'boolean' })).toBe(true);
+    expect(isDietComplianceGoal({ title: 'Consumir 150g de proteína', icon: 'utensils', measurementType: 'numeric' })).toBe(false);
+    expect(isDietComplianceGoal({ title: 'Agua (3.7L)', icon: 'droplet', measurementType: 'boolean' })).toBe(false);
+    expect(isDietComplianceGoal({ title: 'Cumplir 12 horas de ayuno', icon: 'clock', measurementType: 'boolean' })).toBe(false);
+  });
+
+  it('mantiene Segundo Entrenamiento completado por 8000 pasos externos (SideQuest) al registrar entrenamiento indoor', () => {
+    const goals = [
+      {
+        id: 'primer-entreno',
+        title: 'Primer Entrenamiento',
+        description: '45 minutos de actividad física.',
+        icon: 'dumbbell',
+        measurementType: 'boolean',
+        targetValue: 1,
+        currentValue: 0,
+        completed: false,
+      },
+      {
+        id: 'segundo-entreno',
+        title: 'Segundo Entrenamiento',
+        description: '45 minutos, debe ser al aire libre (O cumplir al menos 8000 pasos).',
+        icon: 'sun',
+        measurementType: 'boolean',
+        targetValue: 1,
+        currentValue: 1,
+        completed: true,
+      },
+    ];
+
+    const updates = computeDailyWorkoutGoalUpdates(
+      [{ id: 'w-gym', sport: 'strength', durationMin: 45, environment: 'gym' }],
+      goals,
+      { externalSteps: 8000 }
+    );
+
+    expect(updates).toEqual([
+      {
+        goalId: 'primer-entreno',
+        title: 'Primer Entrenamiento',
+        completed: true,
+        currentValue: 1,
+        accumulatedMinutes: 45,
+        requiredMinutes: 45,
       },
     ]);
   });

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { syncHealthMetricsToGoals } from '../../utils/dynamicGoalSync';
+import { isValidCalendarDate } from '../../utils/validation';
 
 export const MealRoutineItemInputSchema = z
   .object({
@@ -50,7 +52,10 @@ export const MealRoutineUpdateSchema = z
 
 const ApplyRoutineSchema = z
   .object({
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD')
+      .refine(isValidCalendarDate, 'Invalid calendar date'),
   })
   .strict();
 
@@ -91,6 +96,21 @@ export const createMealRoutine = async (req: ControllerRequest, res: ControllerR
   }
 
   const { name, description, mode, goalTag, items } = parsed.data;
+
+  const customFoodIds = [
+    ...new Set(items.map((it) => it.customFoodId).filter((fid): fid is string => Boolean(fid))),
+  ];
+  if (customFoodIds.length > 0) {
+    const ownedCount = await prisma.customFood.count({
+      where: { id: { in: customFoodIds }, userId },
+    });
+    if (ownedCount !== customFoodIds.length) {
+      return res
+        .status(403)
+        .json({ error: 'Comida personalizada no encontrada o no autorizada' });
+    }
+  }
+
   const existingCount = await prisma.mealRoutine.count({ where: { userId } });
   const shouldActivate = parsed.data.isActive ?? existingCount === 0;
 
@@ -156,6 +176,23 @@ export const updateMealRoutine = async (req: ControllerRequest, res: ControllerR
   }
 
   const { name, description, mode, goalTag, isActive, items } = parsed.data;
+
+  if (items && items.length > 0) {
+    const customFoodIds = [
+      ...new Set(items.map((it) => it.customFoodId).filter((fid): fid is string => Boolean(fid))),
+    ];
+    if (customFoodIds.length > 0) {
+      const ownedCount = await prisma.customFood.count({
+        where: { id: { in: customFoodIds }, userId },
+      });
+      if (ownedCount !== customFoodIds.length) {
+        return res
+          .status(403)
+          .json({ error: 'Comida personalizada no encontrada o no autorizada' });
+      }
+    }
+  }
+
   const nextMode = mode ?? existing.mode;
 
   const updated = await prisma.$transaction(async (tx) => {
@@ -297,8 +334,23 @@ export const applyMealRoutineToDate = async (
     )
   );
 
+  let goalSync = null;
+  if (created.length > 0) {
+    try {
+      goalSync = await syncHealthMetricsToGoals({
+        userId,
+        date,
+        timezoneOffset: req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset,
+        sources: ['nutrition'],
+      });
+    } catch (err) {
+      console.warn('[mealRoutineController.applyMealRoutineToDate] sync skipped:', err);
+    }
+  }
+
   return res.status(201).json({
     created,
     skippedCount: matchingItems.length - itemsToCreate.length,
+    goalSync,
   });
 };

@@ -6,6 +6,13 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useQuestStore } from '@/store/useQuestStore';
 import { useUIStore } from '@/store/useUIStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { useHealthStore } from '@/store/useHealthStore';
+import {
+  classifyExerciseGoal,
+  estimateWorkoutStepsForSync,
+  isDietComplianceGoal,
+  resolveEffectiveEnvironment,
+} from '@/lib/utils/workoutGoalMatcher';
 import InlineMetricEditor from '@/components/InlineMetricEditor';
 import LongPressTaskCard from '@/components/tasks/LongPressTaskCard';
 import {
@@ -132,10 +139,21 @@ export default function Dashboard() {
     isLoading: isQuestsLoading,
   } = useQuestStore();
   const { openPlansModal, openLogWeightModal, isTutorialOpen, openTutorial, closeTutorial } = useUIStore();
+  const { dailyStatsByDate, recentWorkouts, fetchProfileBundle } = useHealthStore();
 
   const router = useRouter();
 
   const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const todayStats = dailyStatsByDate[todayStr];
+  const todayWorkouts = useMemo(
+    () => (recentWorkouts || []).filter((w) => w.date === todayStr),
+    [recentWorkouts, todayStr]
+  );
+
+  useEffect(() => {
+    if (!user || !isActive) return;
+    void fetchProfileBundle(todayStr, { skipCoreProfile: true });
+  }, [user, isActive, todayStr, fetchProfileBundle]);
   const todayLog = useMemo(
     () =>
       logs[todayStr] ??
@@ -294,14 +312,76 @@ export default function Dashboard() {
           </div>
 
           <div className="flex-1 min-w-0">
-            <h3 className={`font-semibold text-[15px] leading-snug sm:text-lg ${goal.description ? 'mb-0.5 sm:mb-1' : ''} transition-colors ${goal.completed ? 'text-[var(--text-secondary)] line-through' : 'text-[var(--text-primary)]'}`}>
+            <h3 className={`font-semibold text-[15px] leading-snug sm:text-lg [overflow-wrap:anywhere] ${goal.description ? 'mb-0.5 sm:mb-1' : ''} transition-colors ${goal.completed ? 'text-[var(--text-secondary)] line-through' : 'text-[var(--text-primary)]'}`}>
               {goal.title}
             </h3>
             {goal.description ? (
-              <p className={`text-xs sm:text-sm transition-colors ${goal.completed ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]'}`}>
+              <p className={`text-xs sm:text-sm [overflow-wrap:anywhere] transition-colors ${goal.completed ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]'}`}>
                 {goal.description}
               </p>
             ) : null}
+            {(() => {
+              if (isDietComplianceGoal(goal) && todayStats) {
+                const consumed = Math.round(todayStats.consumed || 0);
+                const dailyGoal = Math.round(todayStats.dailyGoal || 2000);
+                const isOver = consumed > dailyGoal;
+                const isCompliant = consumed > 0 && consumed <= dailyGoal;
+                return (
+                  <span
+                    className={`mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                      isCompliant
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        : isOver
+                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                          : 'bg-[var(--surface-inset)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    <Utensils className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      Nutrición · {consumed.toLocaleString('es-AR')} / {dailyGoal.toLocaleString('es-AR')} kcal
+                      {isOver ? ' (excedido)' : ''}
+                    </span>
+                  </span>
+                );
+              }
+              const exClass = classifyExerciseGoal(goal);
+              if (exClass.isExerciseGoal && todayWorkouts.length > 0) {
+                const matching = todayWorkouts.filter((w) => {
+                  if (w.linkedGoalId) return w.linkedGoalId === goal.id;
+                  if (exClass.environmentReq === 'any') return true;
+                  return resolveEffectiveEnvironment(w.sport, w.environment) === exClass.environmentReq;
+                });
+                const mins = matching.reduce((acc, w) => acc + (Number(w.durationMin) || 0), 0);
+                const steps = matching.reduce((acc, w) => acc + estimateWorkoutStepsForSync(w), 0);
+                if (mins > 0 || steps > 0) {
+                  const envLabel =
+                    exClass.environmentReq === 'outdoor'
+                      ? ' outdoor'
+                      : exClass.environmentReq === 'indoor'
+                        ? ' indoor'
+                        : '';
+                  const metBySteps =
+                    exClass.altRequiredSteps && steps >= exClass.altRequiredSteps;
+                  return (
+                    <span
+                      className={`mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                        goal.completed
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-[var(--surface-inset)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <Dumbbell className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        {metBySteps
+                          ? `Fitness · ${steps.toLocaleString('es-AR')} pasos`
+                          : `Fitness · ${mins} / ${exClass.requiredMinutes} min${envLabel}`}
+                      </span>
+                    </span>
+                  );
+                }
+              }
+              return null;
+            })()}
           </div>
 
           <div className={`w-6 h-6 sm:w-8 sm:h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition-[transform,background-color,border-color] duration-150 group-active:scale-90 ${goal.completed
@@ -333,7 +413,7 @@ export default function Dashboard() {
         )}
       </LongPressTaskCard>
     );
-  }, [todayStr, logDailyGoal, logDailyGoalProgress, goalStepOverrides, contextMenuState, openTaskContextMenu]);
+  }, [todayStr, todayStats, todayWorkouts, logDailyGoal, logDailyGoalProgress, goalStepOverrides, contextMenuState, openTaskContextMenu]);
 
   const renderPeriodGoalItem = useCallback((pg: any) => {
     const IconComponent = iconMap[pg.icon || 'target'] || Target;
@@ -411,15 +491,15 @@ export default function Dashboard() {
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className={`font-semibold text-base sm:text-lg transition-colors ${isCompleted ? 'text-[var(--text-secondary)] line-through' : 'text-[var(--text-primary)]'}`}>
+              <h3 className={`font-semibold text-base sm:text-lg [overflow-wrap:anywhere] transition-colors ${isCompleted ? 'text-[var(--text-secondary)] line-through' : 'text-[var(--text-primary)]'}`}>
                 {pg.title}
               </h3>
-              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${pg.cadence === 'monthly' ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300' : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'}`}>
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${pg.cadence === 'monthly' ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300' : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'}`}>
                 {pg.cadence === 'monthly' ? `Mes ${pg.periodNumber}` : `Sem ${pg.periodNumber}`}
               </span>
             </div>
             {pg.description ? (
-              <p className={`text-sm mt-0.5 transition-colors ${isCompleted ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]'}`}>
+              <p className={`text-sm mt-0.5 [overflow-wrap:anywhere] transition-colors ${isCompleted ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]'}`}>
                 {pg.description}
               </p>
             ) : null}
@@ -1145,6 +1225,10 @@ export default function Dashboard() {
                             <p className="text-xs text-[var(--text-muted)] mt-0.5 tabular-nums">
                               Día {currentQuestDay} de {quest.durationDays}
                               {tasks.length > 1 ? ` · ${doneTasks}/${tasks.length} tareas` : ''}
+                              {' · '}
+                              <span className={todayDone ? 'font-semibold text-emerald-500' : 'text-amber-500/90'}>
+                                +5 pts reto
+                              </span>
                             </p>
                           </div>
 

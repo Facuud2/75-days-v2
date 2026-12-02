@@ -3,7 +3,7 @@ import { prisma } from '../utils/prisma';
 import { AuthRequest } from '../middlewares/auth';
 import { z } from 'zod';
 import { format, differenceInCalendarDays, subDays } from 'date-fns';
-import { parseTimezoneOffset } from '../utils/challengeDate';
+import { localChallengeDate, parseTimezoneOffset } from '../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../utils/dailyReset';
 
 export const getLogs = async (req: AuthRequest, res: Response) => {
@@ -188,7 +188,7 @@ export const updateGoalStatus = async (req: AuthRequest, res: Response) => {
 
 const metricsSchema = z.object({
     weight: z.number().positive().max(500).optional(),
-    photoUrl: z.string().max(2_000_000).optional(),
+    photoUrl: z.string().max(6_000_000).optional(),
     notes: z.string().max(2_000).optional()
 }).strict();
 
@@ -200,6 +200,15 @@ export const updateMetrics = async (req: AuthRequest, res: Response) => {
         }
         const { weight, photoUrl, notes } = metricsSchema.parse(req.body);
         const userId = req.user!.id;
+        const tzOffset = parseTimezoneOffset(
+            (req.body as any)?.timezoneOffset ??
+            req.query?.timezoneOffset ??
+            req.headers?.['x-timezone-offset']
+        );
+        const todayStr = localChallengeDate(tzOffset);
+        if (date > todayStr) {
+            return res.status(400).json({ error: 'Cannot log metrics for future dates' });
+        }
 
         const challenge = await prisma.challenge.findFirst({
             where: { userId, isActive: true },

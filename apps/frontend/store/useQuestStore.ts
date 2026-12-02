@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { apiClient } from '@/lib/api/client';
+import { useChallengeStore } from './useChallengeStore';
 
 export interface SideQuest {
   id: string;
@@ -106,6 +107,14 @@ export interface CreateQuestInput {
 let questSyncSeq = 0;
 let tempQuestSeq = 0;
 const inFlightQuestTitles = new Set<string>();
+
+interface QuestTaskSyncEntry {
+  latestBody: Record<string, unknown>;
+  seq: number;
+  waiters: Array<{ resolve: () => void; reject: (err: unknown) => void }>;
+}
+let questTaskSeqCounter = 0;
+const questTaskSyncQueue = new Map<string, QuestTaskSyncEntry>();
 
 const normalizeQuestTitle = (title: string) => title.trim().toLowerCase();
 
@@ -539,12 +548,16 @@ export const useQuestStore = create<QuestStore>()(
         });
 
         try {
-          const response = await apiClient<SideQuest>(`/quests/${id}/progress`, {
+          const response = (await apiClient<SideQuest & { goalSync?: any }>(`/quests/${id}/progress`, {
             method: 'PUT',
-          });
+          })) as any;
+          const { goalSync, ...cleanQuest } = response ?? {};
           set({
-            quests: (get().quests || []).map((q) => (q.id === id ? response : q)),
+            quests: (get().quests || []).map((q) => (q.id === id ? cleanQuest : q)),
           });
+          if (goalSync?.synced) {
+            useChallengeStore.getState().applyWorkoutGoalSync(goalSync);
+          }
         } catch (error: any) {
           set({ quests: previousQuests, error: error.message || 'Failed to update quest progress' });
         }
@@ -558,6 +571,8 @@ export const useQuestStore = create<QuestStore>()(
         const todayStr = format(new Date(), 'yyyy-MM-dd');
         const targetDateStr = options?.date ?? todayStr;
         const step = options?.delta ?? 1;
+
+        let computedTargetValue = typeof options?.value === 'number' ? options.value : 0;
 
         // Optimistic update completo en Frame 0 (0ms): tarea, logs por periodo, progreso por días, estado completado y contador
         set({
@@ -620,6 +635,8 @@ export const useQuestStore = create<QuestStore>()(
                 else if (action === 'increment') nextValue = 1;
                 else nextValue = currentValue >= 1 ? 0 : 1;
               }
+
+              computedTargetValue = nextValue;
 
               const nextLogs: SideQuestTaskLog[] = [
                 ...(existingLogs ?? []).filter((l) => l.periodKey !== targetPeriodKey),
@@ -709,20 +726,67 @@ export const useQuestStore = create<QuestStore>()(
           }),
         });
 
-        try {
-          const response = await apiClient<SideQuest>(`/quests/${questId}/tasks/${taskId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              action,
-              ...(typeof options?.delta === 'number' ? { delta: options.delta } : {}),
-              ...(typeof options?.value === 'number' ? { value: options.value } : {}),
-              ...(options?.date ? { date: options.date } : {}),
-              timezoneOffset: tzOffset,
-            }),
+        const taskSyncKey = `${questId}:${taskId}:${targetDateStr}`;
+        const initialBody: Record<string, unknown> = {
+          action,
+          ...(typeof options?.delta === 'number' ? { delta: options.delta } : {}),
+          ...(typeof options?.value === 'number' ? { value: options.value } : {}),
+          ...(options?.date ? { date: options.date } : {}),
+          timezoneOffset: tzOffset,
+        };
+        const coalescedBody: Record<string, unknown> = {
+          action: 'set',
+          value: computedTargetValue,
+          ...(options?.date ? { date: options.date } : {}),
+          timezoneOffset: tzOffset,
+        };
+
+        const existingEntry = questTaskSyncQueue.get(taskSyncKey);
+        if (existingEntry) {
+          existingEntry.latestBody = coalescedBody;
+          existingEntry.seq = ++questTaskSeqCounter;
+          return new Promise<void>((resolve, reject) => {
+            existingEntry.waiters.push({ resolve, reject });
           });
-          set({ quests: (get().quests || []).map((q) => (q.id === questId ? response : q)) });
+        }
+
+        const entry: QuestTaskSyncEntry = {
+          latestBody: initialBody,
+          seq: ++questTaskSeqCounter,
+          waiters: [],
+        };
+        questTaskSyncQueue.set(taskSyncKey, entry);
+
+        try {
+          let lastResponse: any = null;
+          while (true) {
+            const targetBody = entry.latestBody;
+            const targetSeq = entry.seq;
+
+            lastResponse = (await apiClient<SideQuest & { goalSync?: any }>(
+              `/quests/${questId}/tasks/${taskId}`,
+              {
+                method: 'PATCH',
+                body: JSON.stringify(targetBody),
+              }
+            )) as any;
+
+            if (entry.seq === targetSeq) {
+              break;
+            }
+          }
+
+          const { goalSync, ...cleanQuest } = lastResponse ?? {};
+          set({ quests: (get().quests || []).map((q) => (q.id === questId ? cleanQuest : q)) });
+          if (goalSync?.synced) {
+            useChallengeStore.getState().applyWorkoutGoalSync(goalSync);
+          }
+          for (const w of entry.waiters) w.resolve();
         } catch (error: any) {
           set({ quests: previousQuests, error: error.message || 'No se pudo actualizar la tarea' });
+          for (const w of entry.waiters) w.reject(error);
+        } finally {
+          questTaskSyncQueue.delete(taskSyncKey);
         }
       },
 
@@ -789,6 +853,7 @@ export const useQuestStore = create<QuestStore>()(
       reset: () => {
         ++questSyncSeq;
         inFlightQuestTitles.clear();
+        questTaskSyncQueue.clear();
         set({ quests: [], availableQuests: [], isLoading: false, isValidating: false, error: null });
       },
     }),

@@ -33,18 +33,12 @@ export async function buildUserProfilePayload(userId: string) {
     // Calculate statistics based on User and Challenge logs
     let totalChallengesCompleted = 0;
     let totalDaysCompleted = 0;
-    let totalWeightLost = 0;
     let maxStreak = 0;
     let weightLogsCount = 0;
 
     let bestWeight = user.weight || 0;
     const initialWeight = user.weight || 0;
-
-    const weightHistory: Array<{ date: string, weight: number }> = [];
-
-    if (initialWeight > 0) {
-        weightHistory.push({ date: 'Inicio', weight: initialWeight });
-    }
+    const loggedWeightsByDate = new Map<string, number>();
 
     for (const challenge of user.challenges) {
         totalChallengesCompleted += challenge.challengesCompleted;
@@ -56,29 +50,43 @@ export async function buildUserProfilePayload(userId: string) {
         totalDaysCompleted += successfulLogs.length;
 
         for (const log of challenge.dailyLogs) {
-            if (log.weight) {
+            if (typeof log.weight === 'number' && log.weight > 0) {
                 weightLogsCount++;
                 if (bestWeight === 0 || log.weight < bestWeight) {
                     bestWeight = log.weight;
                 }
-
-                try {
-                    const fmtDate = log.date.substring(5).replace('-', '/');
-                    weightHistory.push({ date: fmtDate, weight: log.weight });
-                } catch (e) {
-                    weightHistory.push({ date: log.date.substring(5), weight: log.weight });
-                }
+                loggedWeightsByDate.set(log.date, log.weight);
             }
         }
     }
 
-    totalWeightLost = Math.max(0, initialWeight - bestWeight);
+    const sortedWeightDates = Array.from(loggedWeightsByDate.keys()).sort((a, b) =>
+        a.localeCompare(b)
+    );
+    const weightHistory: Array<{ date: string; weight: number }> = [];
+    if (initialWeight > 0) {
+        weightHistory.push({ date: 'Inicio', weight: initialWeight });
+    }
+    for (const isoDate of sortedWeightDates) {
+        const w = loggedWeightsByDate.get(isoDate);
+        if (w !== undefined) {
+            weightHistory.push({
+                date: isoDate.substring(5).replace('-', '/'),
+                weight: w,
+            });
+        }
+    }
 
-    weightHistory.sort((a, b) => {
-        if (a.date === 'Inicio') return -1;
-        if (b.date === 'Inicio') return 1;
-        return a.date.localeCompare(b.date);
-    });
+    const latestLoggedWeight =
+        sortedWeightDates.length > 0
+            ? loggedWeightsByDate.get(sortedWeightDates[sortedWeightDates.length - 1]) ?? null
+            : null;
+    const currentWeight = latestLoggedWeight ?? initialWeight;
+    const achievementWeightLost = Math.max(0, initialWeight - bestWeight);
+    const totalWeightLost =
+        initialWeight > 0 && currentWeight > 0
+            ? Number((initialWeight - currentWeight).toFixed(1))
+            : 0;
 
     const completedSideQuests = user.sideQuests.filter(sq => sq.completed).length;
 
@@ -88,7 +96,7 @@ export async function buildUserProfilePayload(userId: string) {
         { id: '3', title: 'Disciplina', description: 'Completar un desafío de 75 días.', icon: '🎯', color: 'bg-rose-500/20 text-rose-500', total: 1, currentProgress: totalChallengesCompleted },
         { id: '4', title: 'Fuerza de Voluntad', description: 'Registrar el peso durante 10 días.', icon: '⚖️', color: 'bg-blue-500/20 text-blue-500', total: 10, currentProgress: weightLogsCount },
         { id: '5', title: 'Aventurero', description: 'Completar tu primera misión secundaria.', icon: '🗺️', color: 'bg-green-500/20 text-green-500', total: 1, currentProgress: completedSideQuests },
-        { id: '6', title: 'Transformación', description: 'Perder tus primeros 5 kg.', icon: '✨', color: 'bg-purple-500/20 text-purple-500', total: 5, currentProgress: totalWeightLost },
+        { id: '6', title: 'Transformación', description: 'Perder tus primeros 5 kg.', icon: '✨', color: 'bg-purple-500/20 text-purple-500', total: 5, currentProgress: achievementWeightLost },
     ];
 
     // Fase 3: reemplaza hasta 6 escrituras secuenciales por un único Promise.all en paralelo
@@ -142,7 +150,7 @@ export async function buildUserProfilePayload(userId: string) {
             isGoogleUser: Boolean(user.googleId),
             hasPassword: Boolean(user.passwordHash),
             initialWeight: initialWeight,
-            currentWeight: bestWeight || initialWeight,
+            currentWeight,
             targetWeight: user.targetWeight || 0,
             height: user.height || 0,
             weightHistory,

@@ -348,7 +348,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           initial={contentInitial}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full"
+          className="w-full min-w-0"
         >
           {isShowingPendingSkeleton ? (
             <RouteContentSkeleton pathname={activeHref} />

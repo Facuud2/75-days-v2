@@ -180,6 +180,7 @@ function LogWorkoutModalContent({
     notes: Boolean(initialData?.notes),
   }));
   const [error, setError] = useState<string | null>(null);
+  const isSubmittingRef = React.useRef(false);
 
   React.useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -270,6 +271,7 @@ function LogWorkoutModalContent({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
     setError(null);
 
     if (!Number.isFinite(durationMin) || durationMin <= 0) {
@@ -282,9 +284,30 @@ function LogWorkoutModalContent({
       return;
     }
 
-    const parsedCalories = caloriesBurned ? Number(caloriesBurned) : NaN;
-    const parsedDistance = distanceKm ? Number(distanceKm) : NaN;
+    const parseOptionalPositive = (raw: string) => {
+      const cleaned = raw.replace(',', '.').trim();
+      if (!cleaned) return { present: false as const, value: undefined };
+      const parsed = Number(cleaned);
+      return { present: true as const, value: parsed };
+    };
 
+    const caloriesInput = parseOptionalPositive(caloriesBurned);
+    if (caloriesInput.present) {
+      if (!Number.isFinite(caloriesInput.value) || caloriesInput.value <= 0 || caloriesInput.value > 15000) {
+        setError('Las calorías quemadas deben estar entre 1 y 15.000 kcal.');
+        return;
+      }
+    }
+
+    const distanceInput = parseOptionalPositive(distanceKm);
+    if (distanceInput.present) {
+      if (!Number.isFinite(distanceInput.value) || distanceInput.value <= 0 || distanceInput.value > 500) {
+        setError('La distancia debe estar entre 0,1 y 500 km.');
+        return;
+      }
+    }
+
+    isSubmittingRef.current = true;
     const payload = {
       date,
       title: title.trim() || undefined,
@@ -295,30 +318,43 @@ function LogWorkoutModalContent({
       linkedGoalId: linkedGoalId || null,
       notes: notes.trim() || undefined,
       caloriesBurned:
-        Number.isFinite(parsedCalories) && parsedCalories > 0
-          ? parsedCalories
+        caloriesInput.present && caloriesInput.value !== undefined
+          ? Math.round(caloriesInput.value)
           : undefined,
       distanceKm:
-        Number.isFinite(parsedDistance) && parsedDistance > 0
-          ? parsedDistance
+        distanceInput.present && distanceInput.value !== undefined
+          ? Math.round(distanceInput.value * 100) / 100
           : undefined,
     };
 
-    onSaved();
     onClose();
 
     if (initialData?.id) {
       toast.success('Entrenamiento actualizado');
-      void updateWorkoutOptimistic(initialData.id, payload).catch(() => {
-        toast.error('Error al actualizar el entrenamiento.');
-      });
+      void updateWorkoutOptimistic(initialData.id, payload)
+        .then(() => {
+          onSaved();
+        })
+        .catch(() => {
+          toast.error('Error al actualizar el entrenamiento.');
+        })
+        .finally(() => {
+          isSubmittingRef.current = false;
+        });
     } else {
       toast.success(
         payload.title ? `"${payload.title}" registrado` : 'Entrenamiento registrado'
       );
-      void logWorkoutOptimistic(payload).catch(() => {
-        toast.error('Error al guardar el entrenamiento.');
-      });
+      void logWorkoutOptimistic(payload)
+        .then(() => {
+          onSaved();
+        })
+        .catch(() => {
+          toast.error('Error al guardar el entrenamiento.');
+        })
+        .finally(() => {
+          isSubmittingRef.current = false;
+        });
     }
   };
 
@@ -590,43 +626,81 @@ function LogWorkoutModalContent({
                 className="space-y-5"
               >
                 <LayoutGroup id="log-workout-controls">
-                  {/* Context Bar: Environment Chip + Optional Linked Goal */}
-                  {(environment !== 'all' || dailyGoals.length > 0) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  {/* Inline Environment Picker (works in quickLog, normal flow, and edit mode) */}
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-zinc-400">
+                        Entorno
+                      </span>
                       {!initialData && environment !== 'all' && (
                         <button
                           type="button"
                           onClick={goBackToEnvironment}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs font-semibold text-rose-400 transition-transform duration-100 active:scale-95"
+                          className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-rose-400 hover:text-rose-300"
                         >
-                          <EnvBadgeIcon className="h-3.5 w-3.5" />
-                          <span>{ENVIRONMENT_META[environment].label}</span>
+                          <EnvBadgeIcon className="h-3 w-3" />
+                          <span>Cambiar paso</span>
                         </button>
                       )}
-
-                      {dailyGoals.length > 0 && (
-                        <div className="ml-auto flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/70 px-2.5 py-1">
-                          <Link2 className="h-3 w-3 shrink-0 text-rose-500" />
-                          <select
-                            id="workout-linked-goal"
-                            aria-label="Cuenta para meta"
-                            value={linkedGoalId ?? ''}
-                            onChange={(e) => setLinkedGoalId(e.target.value || null)}
-                            className="max-w-[175px] cursor-pointer truncate bg-transparent text-[11px] font-semibold text-zinc-200 focus:outline-none"
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { value: 'gym' as const, label: 'En gimnasio', icon: Dumbbell },
+                          { value: 'home' as const, label: 'En casa', icon: Home },
+                          { value: 'outdoor' as const, label: 'Al aire libre', icon: Trees },
+                        ] as const
+                      ).map((envOpt) => {
+                        const Icon = envOpt.icon;
+                        const active = environment === envOpt.value;
+                        return (
+                          <button
+                            key={envOpt.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              setEnvironment((prev) =>
+                                prev === envOpt.value ? 'all' : envOpt.value
+                              )
+                            }
+                            className={`flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition-transform duration-100 active:scale-95 ${
+                              active
+                                ? 'border-rose-500/60 bg-rose-600/15 text-rose-400'
+                                : 'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700'
+                            }`}
                           >
-                            <option value="">
-                              {autoMatchedGoal
-                                ? `Meta: ${autoMatchedGoal.title}`
-                                : 'Sin meta asociada'}
+                            <Icon className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{envOpt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Optional Linked Goal */}
+                  {dailyGoals.length > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="ml-auto flex max-w-full items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/70 px-2.5 py-1">
+                        <Link2 className="h-3 w-3 shrink-0 text-rose-500" />
+                        <select
+                          id="workout-linked-goal"
+                          aria-label="Cuenta para meta"
+                          value={linkedGoalId ?? ''}
+                          onChange={(e) => setLinkedGoalId(e.target.value || null)}
+                          className="max-w-[200px] cursor-pointer truncate bg-transparent text-[11px] font-semibold text-zinc-200 focus:outline-none"
+                        >
+                          <option value="">
+                            {autoMatchedGoal
+                              ? `Meta: ${autoMatchedGoal.title}`
+                              : 'Sin meta asociada'}
+                          </option>
+                          {dailyGoals.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.title}
                             </option>
-                            {dailyGoals.map((g) => (
-                              <option key={g.id} value={g.id}>
-                                {g.title}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                          ))}
+                        </select>
+                      </div>
                     </div>
                   )}
 

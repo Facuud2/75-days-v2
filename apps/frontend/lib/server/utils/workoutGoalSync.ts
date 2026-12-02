@@ -28,6 +28,9 @@ export {
 };
 
 import { recalculateChallengeStreak } from '../controllers/core/logController';
+import { getPeriodPoints } from './periodRules';
+import { detectMetricSource } from '../../utils/goalInference';
+import { evaluateSideQuestRun } from './sideQuestRules';
 
 export interface WorkoutGoalSyncResult {
   synced: boolean;
@@ -41,6 +44,7 @@ export interface WorkoutGoalSyncResult {
     goals: any[];
   };
   updatedPeriodGoals?: any[];
+  updatedQuestsCount?: number;
   challengeStreak?: number;
   challengePoints?: number;
 }
@@ -102,11 +106,26 @@ export async function syncWorkoutsToChallengeGoals(params: {
   });
 
   if (!challenge) {
+    let updatedQuestsCount = 0;
+    try {
+      const { syncHealthMetricsToGoals } = await import('./dynamicGoalSync');
+      const dynamicRes = await syncHealthMetricsToGoals({
+        userId,
+        date,
+        timezoneOffset,
+        sources: ['workout'],
+      });
+      updatedQuestsCount = dynamicRes.updatedQuestsCount ?? 0;
+    } catch (err) {
+      console.warn('[workoutGoalSync] no-challenge dynamic sync skipped:', err);
+    }
+
     return {
       synced: false,
       reason: 'no_challenge',
       date,
       updatedGoals: [],
+      updatedQuestsCount,
     };
   }
 
@@ -118,6 +137,7 @@ export async function syncWorkoutsToChallengeGoals(params: {
       id: true,
       sport: true,
       durationMin: true,
+      distanceKm: true,
       environment: true,
       linkedGoalId: true,
     },
@@ -129,7 +149,53 @@ export async function syncWorkoutsToChallengeGoals(params: {
   let challengePoints = challenge.points;
 
   if (dailyLog) {
-    updatedGoals = computeDailyWorkoutGoalUpdates(dayWorkouts, dailyLog.goals);
+    let externalSteps = 0;
+    if (corePrisma.sideQuest?.findMany) {
+      const quests = await corePrisma.sideQuest.findMany({
+        where: { userId },
+        include: {
+          runs: {
+            orderBy: { runNumber: 'desc' },
+            take: 1,
+            include: {
+              tasks: {
+                include: { logs: true },
+              },
+            },
+          },
+        },
+      });
+      for (const q of quests) {
+        const latestRun = q.runs?.[0];
+        if (!latestRun) continue;
+        const evaluated = evaluateSideQuestRun({
+          durationDays: q.durationDays,
+          run: latestRun,
+          todayStr: date,
+          timezoneOffset,
+        });
+        for (const t of latestRun.tasks || []) {
+          const metric = detectMetricSource(t.title, t.description, t.targetUnit);
+          if (metric.metricSource !== 'workout_steps') continue;
+          const taskState = evaluated.taskStates.get(t.id);
+          if (!taskState) continue;
+          const rawVal = Number(taskState.currentValue) || 0;
+          const targetVal = Number(t.targetValue) || 0;
+          const val =
+            rawVal > 0
+              ? rawVal
+              : taskState.completed && targetVal > 0
+                ? targetVal
+                : 0;
+          if (val > externalSteps) {
+            externalSteps = val;
+          }
+        }
+      }
+    }
+    updatedGoals = computeDailyWorkoutGoalUpdates(dayWorkouts, dailyLog.goals, {
+      externalSteps,
+    });
 
     if (updatedGoals.length > 0) {
       const updateMap = new Map(updatedGoals.map((u) => [u.goalId, u]));
@@ -223,9 +289,14 @@ export async function syncWorkoutsToChallengeGoals(params: {
 
   // Sync active weekly/monthly exercise period goals (e.g. Soft: 6 sesiones por semana)
   const updatedPeriodGoals: any[] = [];
-  const activeExercisePeriodGoals = challenge.periodGoals.filter(
-    (pg) => classifyExerciseGoal(pg).isExerciseGoal
-  );
+  const activeExercisePeriodGoals = challenge.periodGoals.filter((pg) => {
+    const trimmedUnit = pg.targetUnit?.trim() ?? '';
+    const isNonMinuteNumeric =
+      pg.measurementType === 'numeric' &&
+      trimmedUnit.length > 0 &&
+      !/^min/i.test(trimmedUnit);
+    return !isNonMinuteNumeric && classifyExerciseGoal(pg).isExerciseGoal;
+  });
 
   if (activeExercisePeriodGoals.length > 0) {
     const minStart = activeExercisePeriodGoals.reduce(
@@ -249,6 +320,13 @@ export async function syncWorkoutsToChallengeGoals(params: {
         environment: true,
       },
     });
+
+    const periodChanges: Array<{
+      id: string;
+      currentValue: number;
+      status: string;
+      pointsDelta: number;
+    }> = [];
 
     for (const pg of activeExercisePeriodGoals) {
       const classification = classifyExerciseGoal(pg);
@@ -285,27 +363,94 @@ export async function syncWorkoutsToChallengeGoals(params: {
         compliantDaysCount >= pg.targetValue ? 'success' : 'pending';
 
       if (nextValue !== pg.currentValue || nextStatus !== pg.status) {
-        const savedPg = await corePrisma.periodGoalProgress.update({
-          where: { id: pg.id },
-          data: {
-            currentValue: nextValue,
-            status: nextStatus,
-          },
+        const pts = getPeriodPoints(pg.cadence === 'monthly' ? 'monthly' : 'weekly');
+        const pointsDelta =
+          nextStatus === 'success' && pg.status !== 'success'
+            ? pts
+            : nextStatus !== 'success' && pg.status === 'success'
+              ? -pts
+              : 0;
+        periodChanges.push({
+          id: pg.id,
+          currentValue: nextValue,
+          status: nextStatus,
+          pointsDelta,
         });
-        updatedPeriodGoals.push(savedPg);
       }
+    }
+
+    if (periodChanges.length > 0) {
+      const totalPointsDelta = periodChanges.reduce((sum, u) => sum + u.pointsDelta, 0);
+      const savedRows = await corePrisma.$transaction(async (tx) => {
+        const rows = await Promise.all(
+          periodChanges.map((u) =>
+            tx.periodGoalProgress.update({
+              where: { id: u.id },
+              data: {
+                currentValue: u.currentValue,
+                status: u.status,
+              },
+            })
+          )
+        );
+        if (totalPointsDelta !== 0) {
+          const nextChallengePoints = Math.max(0, challengePoints + totalPointsDelta);
+          await tx.challenge.update({
+            where: { id: challenge.id },
+            data: { points: nextChallengePoints },
+          });
+          challengePoints = nextChallengePoints;
+        }
+        return rows;
+      });
+      updatedPeriodGoals.push(...savedRows);
     }
   }
 
+  const handledDailyGoalIds = new Set<string>(
+    dailyLog
+      ? dailyLog.goals
+          .filter((g) => classifyExerciseGoal(g).isExerciseGoal)
+          .map((g) => g.id)
+      : []
+  );
+  const handledPeriodGoalIds = new Set<string>(
+    activeExercisePeriodGoals.map((pg) => pg.id)
+  );
+
   // Also sync dynamic distance/steps/calories/sessions metrics across Challenge and SideQuests
+  let updatedQuestsCount = 0;
   try {
     const { syncHealthMetricsToGoals } = await import('./dynamicGoalSync');
-    await syncHealthMetricsToGoals({
+    const dynamicRes = await syncHealthMetricsToGoals({
       userId,
       date,
       timezoneOffset,
       sources: ['workout'],
+      skipDailyGoalIds: handledDailyGoalIds,
+      skipPeriodGoalIds: handledPeriodGoalIds,
     });
+    updatedQuestsCount = dynamicRes.updatedQuestsCount ?? 0;
+    if (dynamicRes.updatedLog) {
+      updatedLog = dynamicRes.updatedLog;
+    }
+    if (
+      Array.isArray(dynamicRes.updatedPeriodGoalRows) &&
+      dynamicRes.updatedPeriodGoalRows.length > 0
+    ) {
+      const mergedById = new Map(updatedPeriodGoals.map((pg) => [pg.id, pg]));
+      for (const row of dynamicRes.updatedPeriodGoalRows) {
+        mergedById.set(row.id, row);
+      }
+      updatedPeriodGoals.length = 0;
+      updatedPeriodGoals.push(...mergedById.values());
+    }
+    if (typeof dynamicRes.challengeStreak === 'number') {
+      challengeStreak = dynamicRes.challengeStreak;
+    }
+    if (typeof dynamicRes.challengePoints === 'number') {
+      challengePoints = dynamicRes.challengePoints;
+    }
   } catch (err) {
     console.warn('[workoutGoalSync] dynamic sync skipped:', err);
   }
@@ -316,6 +461,7 @@ export async function syncWorkoutsToChallengeGoals(params: {
     updatedGoals,
     updatedLog,
     updatedPeriodGoals,
+    updatedQuestsCount,
     challengeStreak,
     challengePoints,
   };

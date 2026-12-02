@@ -9,6 +9,7 @@ import { useChallengeStore } from '@/store/useChallengeStore';
 import type { DailyLog, PeriodGoalProgress } from '@/store/useChallengeStore';
 import { useUIStore } from '@/store/useUIStore';
 import { buildChallengeDays, getChallengeSummary, getCurrentWeekIndex, getDayLabel, getDefaultWeekIndex, groupChallengeWeeks } from '@/lib/calendar/challengeDays';
+import { parseProgressPhotos } from '@/lib/utils/progressPhotos';
 import DayCell from '@/components/calendar/DayCell';
 import { readDevDataset } from '@/components/dev/DevDatasetPicker';
 import type { DevDataset } from '@/components/dev/DevDatasetPicker';
@@ -297,7 +298,11 @@ function AgendaView({
         </div>
       )}
       <div className={`calendar-agenda__week${isCurrentWeek ? ' calendar-agenda__week--current' : ''}`}>
-        {week.map((day) => <button type="button" aria-label={getDayLabel(day)} aria-current={day.isToday ? 'date' : undefined} className={`calendar-agenda-row calendar-agenda-row--${day.status}${day.isToday ? ' calendar-agenda-row--today' : ''}`} key={day.dayNumber} onClick={() => onSelect(day.dayNumber)}><span className="calendar-agenda-row__day" aria-hidden="true"><strong>{day.isToday ? <span className="calendar-agenda-row__today">Hoy · Día {day.dayNumber}</span> : `Día ${day.dayNumber}`}</strong><small>{format(day.dateValue, 'EEE d MMM', { locale: es })}</small></span><span className="calendar-agenda-row__summary" aria-hidden="true">{day.totalGoals ? `${day.completedGoals}/${day.totalGoals} metas` : 'Sin registro'}<small>{day.log?.weight ? `${day.log.weight} kg` : ''}{day.log?.photoUrl ? ' · Foto' : ''}</small></span><span className="calendar-agenda-row__mark" aria-hidden="true"><StatusIcon status={day.status} /></span></button>)}
+        {week.map((day) => {
+          const photoCount = parseProgressPhotos(day.log?.photoUrl).length;
+          const photoLabel = photoCount === 1 ? ' · Foto' : photoCount > 1 ? ` · ${photoCount} fotos` : '';
+          return <button type="button" aria-label={getDayLabel(day)} aria-current={day.isToday ? 'date' : undefined} className={`calendar-agenda-row calendar-agenda-row--${day.status}${day.isToday ? ' calendar-agenda-row--today' : ''}`} key={day.dayNumber} onClick={() => onSelect(day.dayNumber)}><span className="calendar-agenda-row__day" aria-hidden="true"><strong>{day.isToday ? <span className="calendar-agenda-row__today">Hoy · Día {day.dayNumber}</span> : `Día ${day.dayNumber}`}</strong><small>{format(day.dateValue, 'EEE d MMM', { locale: es })}</small></span><span className="calendar-agenda-row__summary" aria-hidden="true">{day.totalGoals ? `${day.completedGoals}/${day.totalGoals} metas` : 'Sin registro'}<small>{day.log?.weight ? `${day.log.weight} kg` : ''}{photoLabel}</small></span><span className="calendar-agenda-row__mark" aria-hidden="true"><StatusIcon status={day.status} /></span></button>;
+        })}
       </div>
     </section>
   );

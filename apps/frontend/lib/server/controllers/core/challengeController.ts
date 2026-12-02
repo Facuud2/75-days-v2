@@ -35,10 +35,10 @@ export const getCurrentChallenge = async (
 };
 
 const goalTemplateInputSchema = z.object({
-  id: z.string().optional(),
-  title: z.string().min(1),
-  description: z.string().nullable().optional(),
-  icon: z.string().nullable().optional(),
+  id: z.string().max(100).optional(),
+  title: z.string().min(1).max(120),
+  description: z.string().max(500).nullable().optional(),
+  icon: z.string().max(40).nullable().optional(),
   cadence: z.enum(['daily', 'weekly', 'monthly']).optional(),
   measurementType: z.enum(['boolean', 'count', 'numeric']).optional(),
   targetValue: z.number().positive().optional(),
@@ -50,7 +50,7 @@ const startChallengeSchema = z.object({
   difficulty: z.enum(['Soft', 'Medium', 'Hard', 'Custom']),
   timezoneOffset: z.number().optional(),
   breakStreakOnPeriodFail: z.boolean().optional(),
-  customGoalsTemplate: z.array(goalTemplateInputSchema).optional(),
+  customGoalsTemplate: z.array(goalTemplateInputSchema).max(15).optional(),
 }).strict();
 
 function isSameGoalTemplate(
@@ -343,7 +343,7 @@ export const abandonChallenge = async (
 const updateCustomGoalsSchema = z.object({
   timezoneOffset: z.number().optional(),
   breakStreakOnPeriodFail: z.boolean().optional(),
-  customGoalsTemplate: z.array(goalTemplateInputSchema).min(1),
+  customGoalsTemplate: z.array(goalTemplateInputSchema).min(1).max(15),
 }).strict();
 
 export const updateCustomGoals = async (

@@ -8,6 +8,7 @@ import {
   detectPersonalRecords,
 } from '../../utils/workoutMetrics';
 import { syncWorkoutsToChallengeGoals } from '../../utils/workoutGoalSync';
+import { isValidCalendarDate } from '../../utils/validation';
 
 const WorkoutSetInputSchema = z
   .object({
@@ -36,7 +37,10 @@ const WorkoutExerciseInputSchema = z
 
 export const WorkoutSchema = z
   .object({
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD')
+      .refine(isValidCalendarDate, 'Invalid calendar date'),
     title: z.string().trim().max(120).nullable().optional(),
     sport: z.enum([
       'strength',
@@ -98,6 +102,16 @@ export const logWorkout = async (
     ...data
   } = parsed.data;
   const isManualCalories = manualCalories !== undefined;
+
+  if (routineId) {
+    const ownedRoutine = await prisma.workoutRoutine.findFirst({
+      where: { id: routineId, userId },
+      select: { id: true },
+    });
+    if (!ownedRoutine) {
+      return res.status(403).json({ error: 'Rutina no encontrada o no autorizada' });
+    }
+  }
 
   const profile = await prisma.userHealthProfile.findUnique({ where: { userId } });
   const weightKg = profile?.weightKg ?? 70;
@@ -346,6 +360,16 @@ export const updateWorkout = async (
     ...data
   } = parsed.data;
   const isManualCalories = manualCalories !== undefined;
+
+  if (routineId) {
+    const ownedRoutine = await prisma.workoutRoutine.findFirst({
+      where: { id: routineId, userId },
+      select: { id: true },
+    });
+    if (!ownedRoutine) {
+      return res.status(403).json({ error: 'Rutina no encontrada o no autorizada' });
+    }
+  }
 
   const profile = await prisma.userHealthProfile.findUnique({ where: { userId } });
   const weightKg = profile?.weightKg ?? 70;

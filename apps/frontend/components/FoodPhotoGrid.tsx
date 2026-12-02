@@ -27,7 +27,7 @@ export default function FoodPhotoGrid({
 
   return (
     <div
-      className={`flex items-center -space-x-3.5 ${className ?? ''}`}
+      className={`flex max-w-full flex-wrap items-center gap-y-2 -space-x-4 min-[375px]:-space-x-3.5 ${className ?? ''}`}
       aria-hidden={onMealPress ? undefined : true}
       role={onMealPress ? 'list' : undefined}
     >
@@ -38,7 +38,7 @@ export default function FoodPhotoGrid({
             photoUrl={meal.photoUrl}
             alt={meal.name}
             size={62}
-            className="ring-0"
+            className="ring-0 max-[374px]:!h-12 max-[374px]:!w-12"
           />
         );
 
@@ -71,7 +71,7 @@ export default function FoodPhotoGrid({
 
       {extraCount > 0 ? (
         <div
-          className="relative flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-full border-[3px] border-[var(--surface-card)] bg-[var(--surface-inset)] text-[14px] font-bold text-[var(--text-secondary)] tabular-nums"
+          className="relative flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full border-[3px] border-[var(--surface-card)] bg-[var(--surface-inset)] text-[13px] font-bold text-[var(--text-secondary)] tabular-nums min-[375px]:h-[68px] min-[375px]:w-[68px] min-[375px]:text-[14px]"
           style={{ zIndex: meals.length + 1 }}
           aria-label={`${extraCount} comidas más`}
         >

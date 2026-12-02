@@ -19,6 +19,7 @@ import toast from 'react-hot-toast';
 import { useActiveWorkoutStore } from '@/store/useActiveWorkoutStore';
 import { estimateWorkoutCaloriesClient, useHealthStore } from '@/store/useHealthStore';
 import { useChallengeStore } from '@/store/useChallengeStore';
+import { useQuestStore } from '@/store/useQuestStore';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { useOutdoorTracker } from '@/hooks/useOutdoorTracker';
 import { healthService, WorkoutEntryRecord } from '@/lib/api/health';
@@ -118,7 +119,7 @@ export default function LiveWorkoutOverlay() {
 
   const [now, setNow] = useState(() => Date.now());
   const [isFinishConfirmOpen, setIsFinishConfirmOpen] = useState(false);
-  const [overrideDurationMin, setOverrideDurationMin] = useState<number>(1);
+  const [overrideDurationInput, setOverrideDurationInput] = useState<string>('1');
   const [isFinishing, setIsFinishing] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [completedSummary, setCompletedSummary] = useState<WorkoutEntryRecord | null>(null);
@@ -295,15 +296,20 @@ export default function LiveWorkoutOverlay() {
 
   const handleOpenFinishConfirm = () => {
     setConfirmDiscard(false);
-    setOverrideDurationMin(Math.max(1, Math.round(elapsedSec / 60) || 1));
+    setOverrideDurationInput(String(Math.max(1, Math.round(elapsedSec / 60) || 1)));
     setIsFinishConfirmOpen(true);
   };
+
+  const parsedOverrideDurationMin = Math.max(
+    1,
+    Math.min(1440, Math.round(Number(overrideDurationInput)) || 1)
+  );
 
   const handleConfirmFinish = async () => {
     const today = getLocalDateString();
     const payload = {
       ...buildSubmissionPayload(today),
-      durationMin: Math.max(1, Math.min(1440, Math.round(overrideDurationMin) || 1)),
+      durationMin: parsedOverrideDurationMin,
       timezoneOffset: new Date().getTimezoneOffset(),
     };
 
@@ -312,6 +318,9 @@ export default function LiveWorkoutOverlay() {
       const saved = (await healthService.logWorkout(payload)) as any;
       if (saved?.goalSync) {
         useChallengeStore.getState().applyWorkoutGoalSync(saved.goalSync);
+        if ((saved.goalSync?.updatedQuestsCount ?? 0) > 0) {
+          void useQuestStore.getState().fetchQuests();
+        }
       }
       setIsFinishConfirmOpen(false);
       discardWorkout();
@@ -777,7 +786,11 @@ export default function LiveWorkoutOverlay() {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setOverrideDurationMin((v) => Math.max(1, v - 5))}
+                          onClick={() =>
+                            setOverrideDurationInput((prev) =>
+                              String(Math.max(1, (Math.round(Number(prev)) || 1) - 5))
+                            )
+                          }
                           aria-label="Restar 5 minutos"
                           className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl bg-zinc-800 text-white active:scale-95"
                         >
@@ -788,14 +801,25 @@ export default function LiveWorkoutOverlay() {
                           inputMode="numeric"
                           min={1}
                           max={1440}
-                          value={overrideDurationMin}
-                          onChange={(e) => setOverrideDurationMin(Number(e.target.value))}
+                          value={overrideDurationInput}
+                          onChange={(e) => setOverrideDurationInput(e.target.value)}
+                          onBlur={() =>
+                            setOverrideDurationInput((prev) => {
+                              const n = Math.round(Number(prev));
+                              if (!Number.isFinite(n) || n < 1) return '1';
+                              return String(Math.min(1440, n));
+                            })
+                          }
                           aria-label="Minutos totales"
                           className="w-14 bg-transparent text-center text-base font-bold text-white tabular-nums focus:outline-none"
                         />
                         <button
                           type="button"
-                          onClick={() => setOverrideDurationMin((v) => Math.min(1440, v + 5))}
+                          onClick={() =>
+                            setOverrideDurationInput((prev) =>
+                              String(Math.min(1440, (Math.round(Number(prev)) || 0) + 5))
+                            )
+                          }
                           aria-label="Sumar 5 minutos"
                           className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl bg-zinc-800 text-white active:scale-95"
                         >

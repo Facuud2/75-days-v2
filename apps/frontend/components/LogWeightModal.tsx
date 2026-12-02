@@ -45,14 +45,16 @@ function LogWeightModalContent({
   );
 
   const todayStr = getLocalDateString();
-  const [selectedDate, setSelectedDate] = useState<string>(date || todayStr);
+  const [selectedDate, setSelectedDate] = useState<string>(date && date <= todayStr ? date : todayStr);
+  const isFutureDate = Boolean(selectedDate && selectedDate > todayStr);
 
-  const latestLoggedWeight = useMemo(() => {
+  const latestLoggedEntry = useMemo(() => {
     const entries = Object.values(logs)
       .filter((entry) => typeof entry.weight === 'number' && entry.weight > 0)
       .sort((a, b) => b.date.localeCompare(a.date));
-    return entries[0]?.weight ?? null;
+    return entries[0] ?? null;
   }, [logs]);
+  const latestLoggedWeight = latestLoggedEntry?.weight ?? null;
 
   const fallbackWeight =
     logs[selectedDate]?.weight ??
@@ -79,6 +81,10 @@ function LogWeightModalContent({
 
   const handleDateChange = (nextDate: string) => {
     setSelectedDate(nextDate);
+    if (!nextDate || nextDate > todayStr) {
+      setError('No puedes registrar peso en fechas futuras.');
+      return;
+    }
     setError(null);
     const existingWeight = logs[nextDate]?.weight;
     if (typeof existingWeight === 'number' && existingWeight > 0) {
@@ -107,6 +113,10 @@ function LogWeightModalContent({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!selectedDate || selectedDate > todayStr) {
+      setError('No puedes registrar peso en fechas futuras.');
+      return;
+    }
     if (!Number.isFinite(parsedWeight) || parsedWeight < MIN_WEIGHT_KG || parsedWeight > MAX_WEIGHT_KG) {
       setError(`Ingresa un peso válido entre ${MIN_WEIGHT_KG} y ${MAX_WEIGHT_KG} kg.`);
       return;
@@ -128,13 +138,15 @@ function LogWeightModalContent({
         savedInChallengeLog = true;
       }
 
-      if (!savedInChallengeLog || selectedDate === todayStr) {
+      if (!savedInChallengeLog) {
         await userService.updateProfile({ weight: roundedWeight }).catch(() => {});
         updateProfile({ weight: roundedWeight });
         applyOptimisticProfilePatch({ weight: roundedWeight });
+      } else if (!latestLoggedEntry || selectedDate >= latestLoggedEntry.date) {
+        applyOptimisticProfilePatch({ weight: roundedWeight });
       }
 
-      void fetchProfileBundle(selectedDate);
+      void fetchProfileBundle(todayStr);
       toast.success('Peso registrado');
       onSaved?.();
       onClose();
@@ -277,7 +289,7 @@ function LogWeightModalContent({
             </button>
             <button
               type="submit"
-              disabled={isSaving}
+              disabled={isSaving || isFutureDate}
               className="flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-rose-500 px-4 text-sm font-bold text-white shadow-lg shadow-rose-500/25 transition-colors hover:bg-rose-400 disabled:opacity-60 active:scale-95"
             >
               <Check className="h-4 w-4" aria-hidden="true" />

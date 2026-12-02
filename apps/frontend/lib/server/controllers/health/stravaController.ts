@@ -9,6 +9,7 @@ import {
   signOAuthStateWithNonce,
   verifyOAuthStatePayload,
 } from '../../utils/tokenCrypto';
+import { syncWorkoutsToChallengeGoals } from '../../utils/workoutGoalSync';
 
 const STRAVA_TIMEOUT_MS = 5_000;
 const STRAVA_NONCE_COOKIE = 'strava_oauth_nonce';
@@ -325,6 +326,32 @@ export const syncStravaWorkouts = async (
           skipDuplicates: true,
         });
         syncedCount = created.count;
+
+        if (syncedCount > 0) {
+          const uniqueDates = [
+            ...new Set(
+              newWorkoutsData
+                .map((w: any) => String(w.date || '').trim())
+                .filter((d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+            ),
+          ]
+            .sort((a, b) => b.localeCompare(a))
+            .slice(0, 3);
+
+          const tzOffset =
+            req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset;
+          for (const date of uniqueDates) {
+            try {
+              await syncWorkoutsToChallengeGoals({
+                userId,
+                date,
+                timezoneOffset: tzOffset,
+              });
+            } catch (syncError) {
+              console.warn('[stravaController.syncStravaWorkouts.goalSync]', syncError);
+            }
+          }
+        }
       }
     }
 

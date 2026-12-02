@@ -1,0 +1,707 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { detectMetricSource, inferGoalMeasurement } from '../lib/utils/goalInference';
+import { useActiveWorkoutStore } from '../store/useActiveWorkoutStore';
+import { useChallengeStore } from '../store/useChallengeStore';
+import { useHealthStore } from '../store/useHealthStore';
+import { useQuestStore } from '../store/useQuestStore';
+import { healthService } from '../lib/api/health';
+import * as dbModule from '../lib/server/db';
+import * as apiClientMod from '../lib/api/client';
+import { syncHealthMetricsToGoals } from '../lib/server/utils/dynamicGoalSync';
+import { syncWorkoutsToChallengeGoals } from '../lib/server/utils/workoutGoalSync';
+import {
+  SIDE_QUEST_DAY_BONUS_POINTS,
+  SIDE_QUEST_RUN_BONUS_POINTS,
+  syncSideQuestActionToChallenge,
+} from '../lib/server/utils/questChallengeSync';
+
+describe('module-interaction-sync — cross-module fitness, nutrition, quests & challenge', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    useActiveWorkoutStore.getState().discardWorkout();
+    useChallengeStore.getState().reset();
+    useHealthStore.getState().reset();
+    useQuestStore.getState().reset();
+  });
+
+  it('useActiveWorkoutStore preserves outdoor & indoor environment in buildSubmissionPayload', () => {
+    useActiveWorkoutStore.getState().startCardioWorkout('running', 'Corrida outdoor');
+    const outdoorPayload = useActiveWorkoutStore
+      .getState()
+      .buildSubmissionPayload('2026-12-02');
+    expect(outdoorPayload.environment).toBe('outdoor');
+    expect(outdoorPayload.sport).toBe('running');
+
+    useActiveWorkoutStore
+      .getState()
+      .startFreeWorkout([], 'Fuerza en casa', 'home');
+    const homePayload = useActiveWorkoutStore
+      .getState()
+      .buildSubmissionPayload('2026-12-02');
+    expect(homePayload.environment).toBe('home');
+
+    useActiveWorkoutStore.getState().startFromRoutine({
+      id: 'routine-1',
+      name: 'Rutina Gym',
+      sport: 'strength',
+      environment: 'gym',
+      exercises: [],
+    } as any);
+    const routinePayload = useActiveWorkoutStore
+      .getState()
+      .buildSubmissionPayload('2026-12-02');
+    expect(routinePayload.environment).toBe('gym');
+  });
+
+  it('goalInference counts both walking and running toward steps while keeping walking km filtered', () => {
+    const stepsGoal = inferGoalMeasurement('Alcanzar 8.000 pasos');
+    expect(stepsGoal).toMatchObject({
+      metricSource: 'workout_steps',
+      sportFilter: null,
+      targetValue: 8000,
+    });
+
+    const walkingKm = detectMetricSource('Caminar 5 km', null, 'km');
+    expect(walkingKm).toEqual({
+      metricSource: 'workout_distance_km',
+      sportFilter: 'walking',
+    });
+  });
+
+  it('syncHealthMetricsToGoals completes boolean diet goal under calorie limit and reverts when exceeded', async () => {
+    const mockDailyGoalUpdate = vi.fn().mockResolvedValue({});
+    const mockDailyLogUpdate = vi.fn().mockResolvedValue({});
+    const mockChallengeUpdate = vi.fn().mockResolvedValue({});
+
+    let currentMeals = [{ date: '2026-12-02', calories: 600, proteinG: 40, carbG: 60, fatG: 15, fiberG: 5, sugarG: 5 }];
+    let currentGoalCompleted = false;
+
+    const mockCoreTx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      dailyGoal: { update: mockDailyGoalUpdate },
+      dailyLog: {
+        findUnique: vi.fn().mockImplementation(async () => ({
+          id: 'log-1',
+          challengeId: 'ch-1',
+          date: '2026-12-02',
+          status: 'pending',
+          challenge: { id: 'ch-1', points: 0, streak: 0 },
+          goals: [
+            {
+              id: 'goal-diet',
+              title: 'Dieta Estricta',
+              description: 'Seguir una dieta sin comidas trampa ni alcohol.',
+              icon: 'utensils',
+              measurementType: 'boolean',
+              targetValue: 1,
+              targetUnit: null,
+              currentValue: currentGoalCompleted ? 1 : 0,
+              completed: currentGoalCompleted,
+            },
+          ],
+        })),
+        findMany: vi.fn().mockResolvedValue([{ date: '2026-12-02', status: 'success' }]),
+        update: mockDailyLogUpdate,
+      },
+      challenge: { update: mockChallengeUpdate },
+    };
+
+    vi.spyOn(dbModule, 'getCorePrisma').mockReturnValue({
+      challenge: {
+        findFirst: vi.fn().mockImplementation(async () => ({
+          id: 'ch-1',
+          userId: 'u1',
+          isActive: true,
+          streak: 0,
+          points: 0,
+          dailyLogs: [
+            {
+              id: 'log-1',
+              date: '2026-12-02',
+              status: 'pending',
+              goals: [
+                {
+                  id: 'goal-diet',
+                  title: 'Dieta Estricta',
+                  description: 'Seguir una dieta sin comidas trampa ni alcohol.',
+                  icon: 'utensils',
+                  measurementType: 'boolean',
+                  targetValue: 1,
+                  targetUnit: null,
+                  currentValue: currentGoalCompleted ? 1 : 0,
+                  completed: currentGoalCompleted,
+                },
+              ],
+            },
+          ],
+          periodGoals: [],
+        })),
+      },
+      user: { findUnique: vi.fn().mockResolvedValue({ weight: 75 }) },
+      sideQuest: { findMany: vi.fn().mockResolvedValue([]) },
+      $transaction: vi.fn(async (cb: any) => cb(mockCoreTx)),
+    } as any);
+
+    vi.spyOn(dbModule, 'getHealthPrisma').mockReturnValue({
+      userHealthProfile: {
+        findUnique: vi.fn().mockResolvedValue({ dailyCalorieGoal: 2000 }),
+      },
+      mealEntry: {
+        findMany: vi.fn().mockImplementation(async () => currentMeals),
+      },
+      workoutEntry: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+    } as any);
+
+    const resUnder = await syncHealthMetricsToGoals({
+      userId: 'u1',
+      date: '2026-12-02',
+      sources: ['nutrition'],
+    });
+
+    expect(resUnder.synced).toBe(true);
+    expect(resUnder.updatedDailyGoals).toBe(1);
+    expect(resUnder.updatedLog?.goals[0].completed).toBe(true);
+    expect(resUnder.updatedLog?.status).toBe('success');
+    expect(resUnder.challengePoints).toBe(10);
+
+    // Exceed calorie goal -> should revert diet goal to false
+    currentGoalCompleted = true;
+    currentMeals = [
+      { date: '2026-12-02', calories: 600, proteinG: 40, carbG: 60, fatG: 15, fiberG: 5, sugarG: 5 },
+      { date: '2026-12-02', calories: 1800, proteinG: 80, carbG: 150, fatG: 70, fiberG: 5, sugarG: 40 },
+    ];
+
+    const resOver = await syncHealthMetricsToGoals({
+      userId: 'u1',
+      date: '2026-12-02',
+      sources: ['nutrition'],
+    });
+    expect(resOver.updatedDailyGoals).toBe(1);
+    expect(resOver.updatedLog?.goals[0].completed).toBe(false);
+  });
+
+  it('syncHealthMetricsToGoals scopes weekly SideQuest workouts to the current week and updates outdoor steps quest', async () => {
+    const mockUpsertLog = vi.fn().mockResolvedValue({});
+    const mockTaskUpdate = vi.fn().mockResolvedValue({});
+    const mockRunUpdate = vi.fn().mockResolvedValue({});
+    const mockQuestUpdate = vi.fn().mockResolvedValue({});
+
+    vi.spyOn(dbModule, 'getCorePrisma').mockReturnValue({
+      challenge: { findFirst: vi.fn().mockResolvedValue(null) },
+      user: { findUnique: vi.fn().mockResolvedValue({ weight: 70 }) },
+      sideQuestTaskLog: { upsert: mockUpsertLog, deleteMany: vi.fn() },
+      sideQuestTask: { update: mockTaskUpdate },
+      sideQuestRun: { update: mockRunUpdate },
+      sideQuest: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'sq-1',
+            durationDays: 45,
+            completionCount: 0,
+            runs: [
+              {
+                id: 'run-1',
+                runNumber: 1,
+                startedAt: '2026-11-25T12:00:00.000Z',
+                completed: false,
+                tasks: [
+                  {
+                    id: 'task-steps',
+                    title: 'Alcanzar 8.000 pasos',
+                    description: 'Completa el objetivo antes de la medianoche.',
+                    frequency: 'daily',
+                    measurementType: 'numeric',
+                    targetValue: 8000,
+                    targetUnit: 'pasos',
+                    logs: [],
+                  },
+                  {
+                    id: 'task-weekly-km',
+                    title: 'Correr 15 km por semana',
+                    description: null,
+                    frequency: 'weekly',
+                    measurementType: 'numeric',
+                    targetValue: 15,
+                    targetUnit: 'km',
+                    logs: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ]),
+        update: mockQuestUpdate,
+      },
+    } as any);
+
+    // Date 2026-12-02 is day 8 (week 2, starting 2026-12-02).
+    // Workout on 2026-11-26 (week 1) should NOT count toward week-2 weekly km!
+    vi.spyOn(dbModule, 'getHealthPrisma').mockReturnValue({
+      workoutEntry: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            date: '2026-11-26',
+            sport: 'running',
+            durationMin: 60,
+            distanceKm: 12,
+            caloriesBurned: 650,
+            environment: 'outdoor',
+          },
+          {
+            date: '2026-12-02',
+            sport: 'running',
+            durationMin: 45,
+            distanceKm: 6.5,
+            caloriesBurned: 480,
+            environment: 'outdoor',
+          },
+        ]),
+      },
+    } as any);
+
+    const res = await syncWorkoutsToChallengeGoals({
+      userId: 'u1',
+      date: '2026-12-02',
+      timezoneOffset: 180,
+    });
+
+    expect(res.synced).toBe(false);
+    expect(res.reason).toBe('no_challenge');
+
+    const dynamicRes = await syncHealthMetricsToGoals({
+      userId: 'u1',
+      date: '2026-12-02',
+      timezoneOffset: 180,
+      sources: ['workout'],
+    });
+
+    expect(dynamicRes.synced).toBe(true);
+    expect(dynamicRes.updatedQuestsCount).toBe(1);
+    // 6.5 km running * 1250 = 8125 steps (>= 8000) -> completed today!
+    expect(mockUpsertLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { taskId_periodKey: { taskId: 'task-steps', periodKey: '2026-12-02' } },
+        create: expect.objectContaining({ value: 8125 }),
+      })
+    );
+    // Week 2 km should be 6.5 km (NOT 12 + 6.5 = 18.5 km from week 1)
+    expect(mockUpsertLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { taskId_periodKey: { taskId: 'task-weekly-km', periodKey: 'week-2' } },
+        create: expect.objectContaining({ value: 6.5 }),
+      })
+    );
+  });
+
+  it('useHealthStore propagates goalSync from logMealOptimistic to ChallengeStore and refreshes QuestStore', async () => {
+    useChallengeStore.setState({
+      isActive: true,
+      points: 0,
+      streak: 0,
+      logs: {
+        '2026-12-02': {
+          date: '2026-12-02',
+          status: 'pending',
+          goals: [
+            {
+              id: 'g-diet',
+              title: 'Dieta Estricta',
+              completed: false,
+              currentValue: 0,
+            },
+          ],
+        },
+      },
+    });
+
+    const fetchQuestsSpy = vi
+      .spyOn(useQuestStore.getState(), 'fetchQuests')
+      .mockResolvedValue();
+
+    vi.spyOn(healthService, 'logMeal').mockResolvedValue({
+      id: 'meal-1',
+      goalSync: {
+        synced: true,
+        date: '2026-12-02',
+        updatedQuestsCount: 1,
+        challengePoints: 10,
+        challengeStreak: 1,
+        updatedLog: {
+          id: 'log-1',
+          date: '2026-12-02',
+          status: 'success',
+          goals: [
+            {
+              id: 'g-diet',
+              title: 'Dieta Estricta',
+              completed: true,
+              currentValue: 1,
+            },
+          ],
+        },
+      },
+    });
+
+    await useHealthStore.getState().logMealOptimistic({
+      date: '2026-12-02',
+      mealType: 'lunch',
+      name: 'Pollo con arroz',
+      calories: 550,
+      proteinG: 45,
+      carbG: 50,
+      fatG: 12,
+    });
+
+    const ch = useChallengeStore.getState();
+    expect(ch.logs['2026-12-02'].goals[0].completed).toBe(true);
+    expect(ch.logs['2026-12-02'].status).toBe('success');
+    expect(ch.points).toBe(10);
+    expect(fetchQuestsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('syncSideQuestActionToChallenge awards +5/+25 pts and completes Hard 8000-step outdoor goal', async () => {
+    const mockGoalUpdate = vi.fn().mockResolvedValue({});
+    const mockLogUpdate = vi.fn().mockResolvedValue({});
+    const mockChallengeUpdate = vi.fn().mockResolvedValue({});
+
+    const mockTx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      dailyGoal: { update: mockGoalUpdate },
+      dailyLog: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'log-h1',
+          challengeId: 'ch-hard',
+          date: '2026-12-02',
+          status: 'pending',
+          challenge: { id: 'ch-hard', points: 0, streak: 0 },
+          goals: [
+            {
+              id: 'g-1',
+              title: 'Primer Entrenamiento',
+              description: '45 minutos de actividad física.',
+              icon: 'dumbbell',
+              measurementType: 'boolean',
+              targetValue: 1,
+              targetUnit: null,
+              currentValue: 1,
+              completed: true,
+            },
+            {
+              id: 'g-2',
+              title: 'Segundo Entrenamiento',
+              description: '45 minutos, debe ser al aire libre (O cumplir al menos 8000 pasos).',
+              icon: 'sun',
+              measurementType: 'boolean',
+              targetValue: 1,
+              targetUnit: null,
+              currentValue: 0,
+              completed: false,
+            },
+          ],
+        }),
+        findMany: vi.fn().mockResolvedValue([{ date: '2026-12-02', status: 'success' }]),
+        update: mockLogUpdate,
+      },
+      challenge: { update: mockChallengeUpdate },
+    };
+
+    vi.spyOn(dbModule, 'getCorePrisma').mockReturnValue({
+      challenge: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'ch-hard',
+          userId: 'u1',
+          isActive: true,
+          points: 0,
+          streak: 0,
+          dailyLogs: [
+            {
+              id: 'log-h1',
+              date: '2026-12-02',
+              status: 'pending',
+              goals: [],
+            },
+          ],
+        }),
+      },
+      $transaction: vi.fn(async (cb: any) => cb(mockTx)),
+    } as any);
+
+    const res = await syncSideQuestActionToChallenge({
+      userId: 'u1',
+      date: '2026-12-02',
+      todayStr: '2026-12-02',
+      dayBonusDelta: SIDE_QUEST_DAY_BONUS_POINTS,
+      runBonusDelta: SIDE_QUEST_RUN_BONUS_POINTS,
+      task: {
+        title: 'Alcanzar 8.000 pasos',
+        description: 'Completa el objetivo antes de la medianoche.',
+        targetUnit: 'pasos',
+        value: 8000,
+        completed: true,
+      },
+    });
+
+    expect(res.synced).toBe(true);
+    expect(res.updatedLog?.goals.find((g: any) => g.id === 'g-2')?.completed).toBe(true);
+    expect(res.updatedLog?.status).toBe('success');
+    // +5 day bonus + 25 run bonus + 10 daily log success = 40 pts
+    expect(res.challengePoints).toBe(40);
+  });
+
+  it('useQuestStore.toggleTask applies returned goalSync to ChallengeStore without storing goalSync on quest', async () => {
+    useChallengeStore.setState({
+      isActive: true,
+      points: 0,
+      streak: 0,
+      logs: {
+        '2026-12-02': {
+          date: '2026-12-02',
+          status: 'pending',
+          goals: [
+            { id: 'g-2', title: 'Segundo Entrenamiento', completed: false, currentValue: 0 },
+          ],
+        },
+      },
+    });
+
+    useQuestStore.setState({
+      quests: [
+        {
+          id: 'q-steps',
+          userId: 'u1',
+          title: 'Caminante Constante (8K Steps)',
+          description: null,
+          difficulty: 'Medium',
+          durationDays: 45,
+          icon: 'footprints',
+          startedAt: '2026-12-02T10:00:00.000Z',
+          progress: 0,
+          completed: false,
+          todayCompleted: false,
+          completionCount: 0,
+          currentRun: {
+            id: 'r-1',
+            runNumber: 1,
+            startedAt: '2026-12-02T10:00:00.000Z',
+            completedAt: null,
+            completed: false,
+            tasks: [
+              {
+                id: 't-steps',
+                title: 'Alcanzar 8.000 pasos',
+                description: null,
+                icon: 'footprints',
+                order: 0,
+                frequency: 'daily',
+                measurementType: 'numeric',
+                targetValue: 8000,
+                targetUnit: 'pasos',
+                completed: false,
+                completedAt: null,
+                currentValue: 0,
+                periodTarget: 8000,
+                periodKey: '2026-12-02',
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    vi.spyOn(apiClientMod, 'apiClient').mockResolvedValue({
+      ...useQuestStore.getState().quests[0],
+      progress: 1,
+      todayCompleted: true,
+      goalSync: {
+        synced: true,
+        date: '2026-12-02',
+        challengePoints: 5,
+        challengeStreak: 0,
+        updatedLog: {
+          id: 'log-1',
+          date: '2026-12-02',
+          status: 'pending',
+          goals: [
+            { id: 'g-2', title: 'Segundo Entrenamiento', completed: true, currentValue: 1 },
+          ],
+        },
+      },
+    });
+
+    await useQuestStore.getState().toggleTask('q-steps', 't-steps', 'set', { value: 8000, date: '2026-12-02' });
+
+    const savedQuest = useQuestStore.getState().quests[0] as any;
+    expect(savedQuest.goalSync).toBeUndefined();
+    expect(useChallengeStore.getState().points).toBe(5);
+    expect(useChallengeStore.getState().logs['2026-12-02'].goals[0].completed).toBe(true);
+  });
+
+  it('dynamicGoalSync marks "Registrar el total de pasos" completed when a walking/running workout has steps', async () => {
+    const mockUpsertLog = vi.fn().mockResolvedValue({});
+    const mockTaskUpdate = vi.fn().mockResolvedValue({});
+
+    vi.spyOn(dbModule, 'getCorePrisma').mockReturnValue({
+      challenge: { findFirst: vi.fn().mockResolvedValue(null) },
+      user: { findUnique: vi.fn().mockResolvedValue({ weight: 70 }) },
+      sideQuestTaskLog: { upsert: mockUpsertLog, deleteMany: vi.fn() },
+      sideQuestTask: { update: mockTaskUpdate },
+      sideQuestRun: { update: vi.fn().mockResolvedValue({}) },
+      sideQuest: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'sq-steps',
+            durationDays: 45,
+            completionCount: 0,
+            runs: [
+              {
+                id: 'r1',
+                runNumber: 1,
+                startedAt: '2026-12-02T10:00:00.000Z',
+                completed: false,
+                tasks: [
+                  {
+                    id: 't-log-steps',
+                    title: 'Registrar el total de pasos',
+                    description: 'Usa tu teléfono, reloj o aplicación de actividad.',
+                    frequency: 'daily',
+                    measurementType: 'boolean',
+                    targetValue: null,
+                    targetUnit: 'pasos',
+                    logs: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ]),
+        update: vi.fn().mockResolvedValue({}),
+      },
+    } as any);
+
+    vi.spyOn(dbModule, 'getHealthPrisma').mockReturnValue({
+      workoutEntry: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            date: '2026-12-02',
+            sport: 'walking',
+            durationMin: 20,
+            distanceKm: 1.8,
+            caloriesBurned: 90,
+            environment: 'outdoor',
+          },
+        ]),
+      },
+    } as any);
+
+    const res = await syncHealthMetricsToGoals({
+      userId: 'u1',
+      date: '2026-12-02',
+      timezoneOffset: 180,
+      sources: ['workout'],
+    });
+
+    expect(res.updatedSideQuestTasks).toBe(1);
+    expect(mockTaskUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 't-log-steps' },
+        data: expect.objectContaining({ completed: true }),
+      })
+    );
+  });
+
+  it('dynamicGoalSync preserves manual Caminante Constante steps and bonus points when logging indoor gym strength workout', async () => {
+    const mockDeleteMany = vi.fn().mockResolvedValue({});
+    const mockUpsertLog = vi.fn().mockResolvedValue({});
+    const mockChallengeUpdate = vi.fn().mockResolvedValue({});
+
+    vi.spyOn(dbModule, 'getCorePrisma').mockReturnValue({
+      challenge: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'ch-1',
+          userId: 'u1',
+          points: 5,
+          streak: 0,
+          dailyLogs: [],
+          periodGoals: [],
+        }),
+        update: mockChallengeUpdate,
+      },
+      user: { findUnique: vi.fn().mockResolvedValue({ weight: 70 }) },
+      sideQuestTaskLog: { upsert: mockUpsertLog, deleteMany: mockDeleteMany },
+      sideQuestTask: { update: vi.fn().mockResolvedValue({}) },
+      sideQuestRun: { update: vi.fn().mockResolvedValue({}) },
+      sideQuest: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'sq-steps',
+            durationDays: 45,
+            completionCount: 0,
+            runs: [
+              {
+                id: 'r1',
+                runNumber: 1,
+                startedAt: '2026-12-02T10:00:00.000Z',
+                completed: false,
+                tasks: [
+                  {
+                    id: 't-steps',
+                    title: 'Caminar o correr 8000 pasos',
+                    description: 'Alcanzar 8000 pasos en el día.',
+                    frequency: 'daily',
+                    measurementType: 'numeric',
+                    targetValue: 8000,
+                    targetUnit: 'pasos',
+                    completed: true,
+                    logs: [{ id: 'l1', taskId: 't-steps', periodKey: '2026-12-02', value: 8000 }],
+                  },
+                  {
+                    id: 't-log-steps',
+                    title: 'Registrar el total de pasos',
+                    description: 'Usa tu teléfono, reloj o aplicación de actividad.',
+                    frequency: 'daily',
+                    measurementType: 'boolean',
+                    targetValue: null,
+                    targetUnit: 'pasos',
+                    completed: true,
+                    logs: [{ id: 'l2', taskId: 't-log-steps', periodKey: '2026-12-02', value: 1 }],
+                  },
+                ],
+              },
+            ],
+          },
+        ]),
+        update: vi.fn().mockResolvedValue({}),
+      },
+    } as any);
+
+    vi.spyOn(dbModule, 'getHealthPrisma').mockReturnValue({
+      workoutEntry: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            date: '2026-12-02',
+            sport: 'strength',
+            durationMin: 45,
+            distanceKm: null,
+            caloriesBurned: 210,
+            environment: 'gym',
+          },
+        ]),
+      },
+    } as any);
+
+    const res = await syncHealthMetricsToGoals({
+      userId: 'u1',
+      date: '2026-12-02',
+      timezoneOffset: 180,
+      sources: ['workout'],
+    });
+
+    expect(res.updatedSideQuestTasks).toBe(0);
+    expect(res.updatedQuestsCount).toBe(0);
+    expect(mockDeleteMany).not.toHaveBeenCalled();
+    expect(mockUpsertLog).not.toHaveBeenCalled();
+    expect(mockChallengeUpdate).not.toHaveBeenCalled();
+  });
+});

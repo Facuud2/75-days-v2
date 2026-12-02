@@ -124,6 +124,7 @@ interface ActiveWorkoutStoreState {
     sport: string;
     durationMin: number;
     intensity: 'low' | 'medium' | 'high';
+    environment: WorkoutEnvironment | null;
     distanceKm?: number;
     notes?: string;
     routineId?: string;
@@ -262,7 +263,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
           isMinimized: false,
           isPreStartPickerOpen: false,
           sessionMode: 'strength',
-          environment: null,
+          environment:
+            (routine as { environment?: WorkoutEnvironment | null }).environment === 'home' ||
+            (routine as { environment?: WorkoutEnvironment | null }).environment === 'gym' ||
+            (routine as { environment?: WorkoutEnvironment | null }).environment === 'outdoor'
+              ? ((routine as { environment?: WorkoutEnvironment | null }).environment ?? null)
+              : null,
           startedAt: Date.now(),
           pausedAt: null,
           accumulatedPausedMs: 0,
@@ -537,6 +543,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
           sport: state.sport || 'strength',
           durationMin: elapsedMin,
           intensity: computedIntensity,
+          environment: state.environment ?? null,
           ...(parsedDistance !== undefined ? { distanceKm: parsedDistance } : {}),
           notes: state.notes.trim() || undefined,
           routineId: state.routineId || undefined,
@@ -551,6 +558,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
         isActive: state.isActive,
         isMinimized: state.isMinimized,
         sessionMode: state.sessionMode,
+        environment: state.environment,
         startedAt: state.startedAt,
         pausedAt: state.pausedAt,
         accumulatedPausedMs: state.accumulatedPausedMs,

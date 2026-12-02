@@ -1,9 +1,14 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { syncHealthMetricsToGoals } from '../../utils/dynamicGoalSync';
+import { isSafeImageUrl, isValidCalendarDate } from '../../utils/validation';
 
 const MealEntrySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD')
+    .refine(isValidCalendarDate, 'Invalid calendar date'),
   mealType: z.enum(['breakfast', 'lunch', 'dinner', 'snack']),
   name: z.string().trim().min(1).max(200),
   calories: z.number().positive().max(25000),
@@ -15,12 +20,7 @@ const MealEntrySchema = z.object({
   photoUrl: z
     .string()
     .max(500_000)
-    .refine(
-      (val) =>
-        /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(val) ||
-        /^https?:\/\//i.test(val),
-      'Invalid photoUrl format'
-    )
+    .refine(isSafeImageUrl, 'Invalid photoUrl format')
     .nullable()
     .optional(),
   routineItemId: z.string().max(120).nullable().optional(),
@@ -70,18 +70,19 @@ export const logMeal = async (req: ControllerRequest, res: ControllerResponse) =
     },
   });
 
-  void import('../../utils/dynamicGoalSync')
-    .then(({ syncHealthMetricsToGoals }) =>
-      syncHealthMetricsToGoals({
-        userId,
-        date: meal.date,
-        timezoneOffset: req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset,
-        sources: ['nutrition'],
-      })
-    )
-    .catch((err) => console.warn('[nutritionController.logMeal] dynamic sync skipped:', err));
+  let goalSync = null;
+  try {
+    goalSync = await syncHealthMetricsToGoals({
+      userId,
+      date: meal.date,
+      timezoneOffset: req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset,
+      sources: ['nutrition'],
+    });
+  } catch (err) {
+    console.warn('[nutritionController.logMeal] dynamic sync skipped:', err);
+  }
 
-  return res.status(201).json(meal);
+  return res.status(201).json({ ...meal, goalSync });
 };
 
 export const getMealsForDay = async (
@@ -92,7 +93,7 @@ export const getMealsForDay = async (
   const userId = req.user!.id;
   const date = String(req.params.date ?? req.params.param ?? '');
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!isValidCalendarDate(date)) {
     return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
   }
 
@@ -136,18 +137,19 @@ export const deleteMeal = async (
 
   await prisma.mealEntry.delete({ where: { id } });
 
-  void import('../../utils/dynamicGoalSync')
-    .then(({ syncHealthMetricsToGoals }) =>
-      syncHealthMetricsToGoals({
-        userId,
-        date: meal.date,
-        timezoneOffset: req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset,
-        sources: ['nutrition'],
-      })
-    )
-    .catch((err) => console.warn('[nutritionController.deleteMeal] dynamic sync skipped:', err));
+  let goalSync = null;
+  try {
+    goalSync = await syncHealthMetricsToGoals({
+      userId,
+      date: meal.date,
+      timezoneOffset: req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset,
+      sources: ['nutrition'],
+    });
+  } catch (err) {
+    console.warn('[nutritionController.deleteMeal] dynamic sync skipped:', err);
+  }
 
-  return res.json({ message: 'Meal deleted successfully' });
+  return res.json({ message: 'Meal deleted successfully', goalSync });
 };
 
 export const editMeal = async (req: ControllerRequest, res: ControllerResponse) => {
@@ -174,18 +176,19 @@ export const editMeal = async (req: ControllerRequest, res: ControllerResponse) 
     },
   });
 
-  void import('../../utils/dynamicGoalSync')
-    .then(({ syncHealthMetricsToGoals }) =>
-      syncHealthMetricsToGoals({
-        userId,
-        date: updated.date,
-        timezoneOffset: req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset,
-        sources: ['nutrition'],
-      })
-    )
-    .catch((err) => console.warn('[nutritionController.editMeal] dynamic sync skipped:', err));
+  let goalSync = null;
+  try {
+    goalSync = await syncHealthMetricsToGoals({
+      userId,
+      date: updated.date,
+      timezoneOffset: req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset,
+      sources: ['nutrition'],
+    });
+  } catch (err) {
+    console.warn('[nutritionController.editMeal] dynamic sync skipped:', err);
+  }
 
-  return res.json(updated);
+  return res.json({ ...updated, goalSync });
 };
 
 export const upsertGoals = async (

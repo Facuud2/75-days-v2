@@ -311,6 +311,10 @@ export interface HealthSyncBundle {
   systemIngredients?: Ingredient[];
 }
 
+const tzHeaders = () => ({
+  'x-timezone-offset': String(new Date().getTimezoneOffset()),
+});
+
 export const healthService = {
   getSyncBundle: (date: string, includeCatalog = true) =>
     healthClient<HealthSyncBundle>(
@@ -330,18 +334,21 @@ export const healthService = {
       body: JSON.stringify(payload),
     }),
   logMeal: (payload: LogMealPayload) =>
-    healthClient<{ id: string }>('/nutrition/meals', {
+    healthClient<{ id: string; createdAt?: string; goalSync?: any }>('/nutrition/meals', {
       method: 'POST',
+      headers: tzHeaders(),
       body: JSON.stringify(payload),
     }),
   updateLoggedMeal: (id: string, payload: LogMealPayload) =>
-    healthClient<{ id: string }>(`/nutrition/meals/${id}`, {
+    healthClient<{ id: string; goalSync?: any }>(`/nutrition/meals/${id}`, {
       method: 'PUT',
+      headers: tzHeaders(),
       body: JSON.stringify(payload),
     }),
   deleteLoggedMeal: (id: string) =>
-    healthClient<void>(`/nutrition/meals/${id}`, {
+    healthClient<{ message?: string; goalSync?: any } | void>(`/nutrition/meals/${id}`, {
       method: 'DELETE',
+      headers: tzHeaders(),
     }),
   // Custom Foods CRUD
   getSystemIngredients: () =>
@@ -377,11 +384,13 @@ export const healthService = {
   logWorkout: (payload: any) =>
     healthClient<WorkoutEntryRecord>('/workouts', {
       method: 'POST',
+      headers: tzHeaders(),
       body: JSON.stringify(payload),
     }),
   updateWorkout: (id: string, payload: any) =>
     healthClient<WorkoutEntryRecord>(`/workouts/${id}`, {
       method: 'PUT',
+      headers: tzHeaders(),
       body: JSON.stringify(payload),
     }),
   deleteWorkout: (id: string, timezoneOffset?: number) =>
@@ -391,6 +400,7 @@ export const healthService = {
         : `/workouts/${id}`,
       {
         method: 'DELETE',
+        headers: tzHeaders(),
       }
     ),
   getRecentWorkouts: (limit = 20) =>
@@ -470,10 +480,11 @@ export const healthService = {
       method: 'DELETE',
     }),
   applyMealRoutineToDate: (id: string, date: string) =>
-    healthClient<{ created: Meal[]; skippedCount: number }>(
+    healthClient<{ created: Meal[]; skippedCount: number; goalSync?: any }>(
       `/nutrition/routines/${id}/apply`,
       {
         method: 'POST',
+        headers: tzHeaders(),
         body: JSON.stringify({ date }),
       }
     ),

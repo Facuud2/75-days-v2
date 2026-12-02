@@ -7,7 +7,10 @@ import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import {
   AlertCircle,
+  ChevronRight,
+  Crown,
   LogOut,
+  Pencil,
 } from 'lucide-react';
 
 import { useAuthStore } from '@/store/useAuthStore';
@@ -28,7 +31,13 @@ import {
 } from '@/lib/utils/display';
 
 import ProfileHeader from '@/components/profile/ProfileHeader';
-import ProfileSection from '@/components/profile/ProfileSection';
+import ProfileVisualBoard, { type ProfileBoardSection } from '@/components/profile/ProfileVisualBoard';
+import BottomSheet from '@/components/profile/BottomSheet';
+import MembershipSheet, {
+  MEMBERSHIP_STORAGE_KEY,
+  membershipLabel,
+  type MembershipTier,
+} from '@/components/profile/MembershipSheet';
 import ProfileChallenges from '@/components/profile/ProfileChallenges';
 import ProfileHealth from '@/components/profile/ProfileHealth';
 import ProfileAchievements from '@/components/profile/ProfileAchievements';
@@ -144,6 +153,21 @@ export default function Profile() {
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const [isSideQuestsModalOpen, setIsSideQuestsModalOpen] = useState(false);
   const [isShareProfileOpen, setIsShareProfileOpen] = useState(false);
+  const [activeDetailSheet, setActiveDetailSheet] = useState<ProfileBoardSection | null>(null);
+  const [isMembershipSheetOpen, setIsMembershipSheetOpen] = useState(false);
+  const [tier, setTier] = useState<MembershipTier>(() => {
+    if (typeof window === 'undefined') return 'basico';
+    const saved = window.localStorage.getItem(MEMBERSHIP_STORAGE_KEY);
+    return saved === 'pro' || saved === 'elite' || saved === 'basico' ? saved : 'basico';
+  });
+
+  const handleSelectTier = useCallback((nextTier: MembershipTier) => {
+    setTier(nextTier);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(MEMBERSHIP_STORAGE_KEY, nextTier);
+    }
+    toast.success(`Plan actualizado a ${membershipLabel(nextTier)}.`);
+  }, []);
 
   const [isLogMealModalOpen, setIsLogMealModalOpen] = useState(false);
   const [isLogWorkoutModalOpen, setIsLogWorkoutModalOpen] = useState(false);
@@ -225,6 +249,7 @@ export default function Profile() {
 
   const handleOpenQuest = (quest: QuestSummary) => {
     const fullQuest = quests.find((item) => item.id === quest.id);
+    setActiveDetailSheet(null);
     setIsActivitiesSheetOpen(false);
     if (fullQuest) setSelectedSideQuest(fullQuest);
   };
@@ -390,24 +415,21 @@ export default function Profile() {
   const displayName = isDevDataset && devDataset === 'worst' ? DEV_PROFILE_NAME : user?.name ?? '';
 
   const handleEditMeal = (meal: MealSummary) => {
+    setActiveDetailSheet(null);
     setEditingMeal(meal as Meal);
   };
 
   const handleEditWorkout = (workout: WorkoutSummary) => {
+    setActiveDetailSheet(null);
     setEditingWorkout(workout);
     setIsLogWorkoutModalOpen(true);
   };
 
-  const retosSummary = activeChallenge.isActive
-    ? `Día ${formatNumber(activeChallenge.currentDay)}/75`
-    : 'Sin reto activo';
-  const saludSummary = [
-    activeHealth.currentWeight !== null ? `${formatDecimal(activeHealth.currentWeight)} kg` : null,
-    dailyStats ? `${formatNumber(activeHealth.nutrition?.consumed ?? dailyStats.consumed)} kcal` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  const logrosSummary = `${formatNumber(unlockedCount)}/${formatNumber(activeAchievements.length)}`;
+  const headerStats = {
+    challengeValue: activeChallenge.isActive ? `${formatNumber(activeChallenge.currentDay)}/75` : '0/75',
+    weightValue: activeHealth.currentWeight !== null ? `${formatDecimal(activeHealth.currentWeight)} kg` : '—',
+    caloriesValue: dailyStats ? `${formatNumber(activeHealth.nutrition?.consumed ?? dailyStats.consumed)}` : '0',
+  };
 
   const headerLoading = !hasLoadedProfile && !profileData;
   // Hydrate immediately from useAuthStore once user is available instead of blocking on secondary stats fetch
@@ -416,8 +438,8 @@ export default function Profile() {
   if (isInitialLoading) return <ProfileSkeleton />;
 
   return (
-    <div className="pv2-page mx-auto w-full max-w-6xl pb-6">
-      <div className="lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-10">
+    <div className="pv2-page mx-auto w-full max-w-5xl pb-6">
+      <div className="lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-8">
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <ProfileHeader
             name={displayName}
@@ -426,15 +448,19 @@ export default function Profile() {
             level={level}
             memberSince={memberSince}
             quote={user.profileQuote}
+            tier={tier}
+            stats={headerStats}
             onEdit={() => setIsEditMenuOpen(true)}
             onShare={() => setIsShareProfileOpen(true)}
             onAvatar={() => setProfileEditMode('avatar')}
             onBanner={() => setProfileEditMode('banner')}
+            onOpenMembership={() => setIsMembershipSheetOpen(true)}
+            onStatClick={(section) => setActiveDetailSheet(section)}
             loading={headerLoading}
           />
         </aside>
 
-        <div className="mt-3 space-y-3 lg:mt-0">
+        <div className="mt-5 space-y-5 lg:mt-0">
           {profileError && !profileData ? (
             <div className="pv2-card p-4" role="alert">
               <div className="flex items-start gap-3">
@@ -460,63 +486,41 @@ export default function Profile() {
             </div>
           ) : null}
 
-          <ProfileSection
-            id="retos"
-            index="01"
-            title="Retos"
-            summary={retosSummary}
-            defaultOpen
-          >
-            <ProfileChallenges
-              data={activeChallenge}
-              loading={!challengeReady}
-              onContinue={() => router.push('/dashboard')}
-              onStartChallenge={openPlansModal}
-              onDiscoverActivities={() => setIsActivitiesSheetOpen(true)}
-              onOpenQuest={handleOpenQuest}
-            />
-          </ProfileSection>
+          <ProfileVisualBoard
+            challenge={activeChallenge}
+            health={activeHealth}
+            achievements={activeAchievements}
+            loadingChallenge={!challengeReady}
+            loadingHealth={headerLoading}
+            loadingNutrition={!hasLoadedStats}
+            onOpenSection={(section) => setActiveDetailSheet(section)}
+          />
 
-          <ProfileSection
-            id="salud"
-            index="02"
-            title="Salud"
-            summary={saludSummary || 'Sin datos'}
-          >
-            <ProfileHealth
-              data={activeHealth}
-              loading={headerLoading}
-              loadingNutrition={!hasLoadedStats}
-              onLogWeight={openLogWeightModal}
-              onLogMeal={() => setIsLogMealModalOpen(true)}
-              onEditMeal={handleEditMeal}
-              onLogWorkout={() => {
-                setEditingWorkout(null);
-                setIsLogWorkoutModalOpen(true);
-              }}
-              onEditWorkout={handleEditWorkout}
-              onConnectStrava={handleConnectStrava}
-              onSyncStrava={handleSyncStrava}
-              syncingStrava={syncingStrava}
-              stravaError={stravaError}
-            />
-          </ProfileSection>
-
-          <ProfileSection
-            id="logros"
-            index="03"
-            title="Logros"
-            summary={activeAchievements.length > 0 ? `${logrosSummary} desbloqueados` : 'Sin logros'}
-          >
-            <ProfileAchievements
-              achievements={activeAchievements}
-              loading={headerLoading}
-              onOpenAll={() => setIsAchievementsSheetOpen(true)}
-            />
-          </ProfileSection>
-
-          <footer className="pt-2">
+          <footer className="pt-1">
             <div className="pv2-card overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setIsEditMenuOpen(true)}
+                className="pv2-row pv2-row--interactive border-b"
+                style={{ borderColor: 'var(--divider)', color: 'var(--text-primary)' }}
+              >
+                <Pencil size={18} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+                <span className="min-w-0 flex-1 text-sm font-medium">Editar perfil</span>
+                <ChevronRight size={16} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsMembershipSheetOpen(true)}
+                className="pv2-row pv2-row--interactive border-b"
+                style={{ borderColor: 'var(--divider)', color: 'var(--text-primary)' }}
+              >
+                <Crown size={18} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
+                <span className="min-w-0 flex-1 text-sm font-medium">Membresía</span>
+                <span className="pv2-chip mr-1">{membershipLabel(tier)}</span>
+                <ChevronRight size={16} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+              </button>
+
               <button
                 type="button"
                 onClick={() => setIsLogoutConfirmOpen(true)}
@@ -530,6 +534,87 @@ export default function Profile() {
           </footer>
         </div>
       </div>
+
+      {/* Hojas de detalle al tocar tarjetas del tablero */}
+      <BottomSheet
+        open={activeDetailSheet === 'retos'}
+        onClose={() => setActiveDetailSheet(null)}
+        title="Retos y actividades"
+        description="Tu avance en el desafío de 75 días y misiones activas."
+      >
+        <ProfileChallenges
+          data={activeChallenge}
+          loading={!challengeReady}
+          onContinue={() => {
+            setActiveDetailSheet(null);
+            router.push('/dashboard');
+          }}
+          onStartChallenge={() => {
+            setActiveDetailSheet(null);
+            openPlansModal();
+          }}
+          onDiscoverActivities={() => {
+            setActiveDetailSheet(null);
+            setIsActivitiesSheetOpen(true);
+          }}
+          onOpenQuest={handleOpenQuest}
+        />
+      </BottomSheet>
+
+      <BottomSheet
+        open={activeDetailSheet === 'salud'}
+        onClose={() => setActiveDetailSheet(null)}
+        title="Salud y nutrición"
+        description="Evolución de peso, macronutrientes y entrenamientos."
+      >
+        <ProfileHealth
+          data={activeHealth}
+          loading={headerLoading}
+          loadingNutrition={!hasLoadedStats}
+          onLogWeight={() => {
+            setActiveDetailSheet(null);
+            openLogWeightModal();
+          }}
+          onLogMeal={() => {
+            setActiveDetailSheet(null);
+            setIsLogMealModalOpen(true);
+          }}
+          onEditMeal={handleEditMeal}
+          onLogWorkout={() => {
+            setActiveDetailSheet(null);
+            setEditingWorkout(null);
+            setIsLogWorkoutModalOpen(true);
+          }}
+          onEditWorkout={handleEditWorkout}
+          onConnectStrava={handleConnectStrava}
+          onSyncStrava={handleSyncStrava}
+          syncingStrava={syncingStrava}
+          stravaError={stravaError}
+        />
+      </BottomSheet>
+
+      <BottomSheet
+        open={activeDetailSheet === 'logros'}
+        onClose={() => setActiveDetailSheet(null)}
+        title="Logros"
+        description="Hitos desbloqueados y próximo objetivo."
+      >
+        <ProfileAchievements
+          achievements={activeAchievements}
+          loading={headerLoading}
+          onOpenAll={() => {
+            setActiveDetailSheet(null);
+            setIsAchievementsSheetOpen(true);
+          }}
+        />
+      </BottomSheet>
+
+      <MembershipSheet
+        open={isMembershipSheetOpen}
+        onClose={() => setIsMembershipSheetOpen(false)}
+        currentTier={tier}
+        onSelectTier={handleSelectTier}
+      />
 
       {/* break-ui · selector de datasets (sólo dev) */}
       {IS_DEV_BUILD && (

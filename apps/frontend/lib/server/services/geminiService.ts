@@ -5,6 +5,11 @@ import { DEFAULT_GOALS } from '../constants/defaultGoals';
 import { computeMealTotals } from '@/lib/utils/mealMath';
 import { inferGoalMeasurement, roundDynamicValue } from '@/lib/utils/goalInference';
 import { withTimeout } from '../utils/validation';
+import {
+  AI_MAX_OUTPUT_TOKENS,
+  AI_SECURITY_GUARDRAIL_PROMPT,
+  wrapUntrustedUserBlock,
+} from '../utils/aiSecurity';
 
 const GEMINI_TIMEOUT_MS = 28_000;
 
@@ -70,7 +75,7 @@ export const aiTaskSchema = z.object({
   targetValue: z.number().positive().optional().default(1),
   targetUnit: optionalBoundedString(30),
   changeType: z.enum(['kept', 'modified', 'added']).optional(),
-});
+}).strict();
 
 export const aiSideQuestSuggestionSchema = z.object({
   title: boundedString(120),
@@ -117,7 +122,7 @@ export const aiSideQuestTaskSchema = z.object({
     ),
   targetUnit: optionalBoundedString(40),
   changeType: z.enum(['kept', 'modified', 'added']).optional(),
-});
+}).strict();
 
 export const aiSideQuestDraftSchema = z.object({
   title: boundedString(100),
@@ -132,7 +137,7 @@ export const aiSideQuestDraftSchema = z.object({
     .array(aiSideQuestTaskSchema)
     .min(1)
     .transform((arr) => arr.slice(0, 15)),
-});
+}).strict();
 
 export const aiSideQuestResponseSchema = z.object({
   status: z.enum(['needs_clarification', 'ready']),
@@ -168,7 +173,7 @@ export const aiUserContextSchema = z.object({
         durationDays: z.number().int().positive().optional(),
         description: z.string().max(600).nullable().optional(),
         tasks: z.array(z.string().max(200)).max(20).optional(),
-      })
+      }).strict()
     )
     .max(15)
     .optional(),
@@ -177,11 +182,11 @@ export const aiUserContextSchema = z.object({
       z.object({
         title: z.string().max(100),
         description: z.string().max(300).optional(),
-      })
+      }).strict()
     )
     .max(15)
     .optional(),
-});
+}).strict();
 
 export type AiTask = z.infer<typeof aiTaskSchema>;
 export type AiTaskInput = z.input<typeof aiTaskSchema>;
@@ -711,22 +716,33 @@ export async function processCustomPlanTurn(
 
   const userContextBlock = formatUserContextBlock(input.userContext);
   if (userContextBlock) {
-    contextLines.push(`Contexto ya conocido del usuario (no volver a preguntar):\n${userContextBlock}`);
+    contextLines.push(
+      `Contexto ya conocido del usuario (no volver a preguntar):\n${wrapUntrustedUserBlock('user_context', userContextBlock, 6000)}`
+    );
   }
 
   if (input.understoodFacts && input.understoodFacts.length > 0) {
     contextLines.push(
       'Hechos ya aclarados en esta charla:\n' +
-        input.understoodFacts.map((fact) => `- ${fact}`).join('\n')
+        wrapUntrustedUserBlock(
+          'user_context',
+          input.understoodFacts.map((fact) => `- ${fact}`).join('\n'),
+          4000
+        )
     );
   }
 
   if (input.history && input.history.length > 0) {
     contextLines.push(
       'Historial de conversación previo:\n' +
-        input.history
-          .map((turn) => `${turn.role === 'user' ? 'Usuario' : 'Asistente'}: ${turn.text}`)
-          .join('\n')
+        wrapUntrustedUserBlock(
+          'conversation_history',
+          input.history
+            .slice(-12)
+            .map((turn) => `${turn.role === 'user' ? 'Usuario' : 'Asistente'}: ${turn.text}`)
+            .join('\n'),
+          15_000
+        )
     );
   }
 
@@ -748,7 +764,7 @@ export async function processCustomPlanTurn(
 
     contextLines.push(
       'Plan actual en revisión (respetá el orden y las tareas no seleccionadas salvo pedido explícito):\n' +
-        JSON.stringify(formattedTasks, null, 2)
+        wrapUntrustedUserBlock('draft_data', JSON.stringify(formattedTasks, null, 2), 15_000)
     );
   }
 
@@ -759,7 +775,9 @@ export async function processCustomPlanTurn(
   }
 
   if (input.textInput?.trim()) {
-    contextLines.push(`Mensaje actual del usuario (texto): ${input.textInput.trim()}`);
+    contextLines.push(
+      `Mensaje actual del usuario (texto):\n${wrapUntrustedUserBlock('user_input', input.textInput.trim(), 2500)}`
+    );
   } else if (input.audioBase64) {
     contextLines.push(
       'Escuchá el audio adjunto del usuario, transcribilo fielmente en userTranscript y respondé con el JSON estructurado.'
@@ -784,7 +802,10 @@ export async function processCustomPlanTurn(
   const interaction = await withTimeout(
     ai.interactions.create({
       model: 'gemini-4-hydrogen',
-      system_instruction: buildCustomPlanSystemInstruction(forceProposal),
+      system_instruction: `${buildCustomPlanSystemInstruction(forceProposal)}${AI_SECURITY_GUARDRAIL_PROMPT}`,
+      generation_config: {
+        max_output_tokens: AI_MAX_OUTPUT_TOKENS.customPlan,
+      },
       input: [{ type: 'user_input', content: parts }],
       response_format: {
         type: 'text',
@@ -843,22 +864,33 @@ export async function processSideQuestTurn(
 
   const userContextBlock = formatUserContextBlock(input.userContext);
   if (userContextBlock) {
-    contextLines.push(`Contexto del usuario y su plan principal:\n${userContextBlock}`);
+    contextLines.push(
+      `Contexto del usuario y su plan principal:\n${wrapUntrustedUserBlock('user_context', userContextBlock, 6000)}`
+    );
   }
 
   if (input.understoodFacts && input.understoodFacts.length > 0) {
     contextLines.push(
       'Hechos ya aclarados sobre esta misión:\n' +
-        input.understoodFacts.map((fact) => `- ${fact}`).join('\n')
+        wrapUntrustedUserBlock(
+          'user_context',
+          input.understoodFacts.map((fact) => `- ${fact}`).join('\n'),
+          4000
+        )
     );
   }
 
   if (input.history && input.history.length > 0) {
     contextLines.push(
       'Historial de conversación previo:\n' +
-        input.history
-          .map((turn) => `${turn.role === 'user' ? 'Usuario' : 'Asistente'}: ${turn.text}`)
-          .join('\n')
+        wrapUntrustedUserBlock(
+          'conversation_history',
+          input.history
+            .slice(-12)
+            .map((turn) => `${turn.role === 'user' ? 'Usuario' : 'Asistente'}: ${turn.text}`)
+            .join('\n'),
+          15_000
+        )
     );
   }
 
@@ -884,7 +916,8 @@ export async function processSideQuestTurn(
       }),
     };
     contextLines.push(
-      'Misión secundaria actual en revisión:\n' + JSON.stringify(formattedQuest, null, 2)
+      'Misión secundaria actual en revisión:\n' +
+        wrapUntrustedUserBlock('draft_data', JSON.stringify(formattedQuest, null, 2), 18_000)
     );
   }
 
@@ -895,7 +928,9 @@ export async function processSideQuestTurn(
   }
 
   if (input.textInput?.trim()) {
-    contextLines.push(`Mensaje actual del usuario (texto): ${input.textInput.trim()}`);
+    contextLines.push(
+      `Mensaje actual del usuario (texto):\n${wrapUntrustedUserBlock('user_input', input.textInput.trim(), 2500)}`
+    );
   } else if (input.audioBase64) {
     contextLines.push(
       'Escuchá el audio adjunto del usuario, transcribilo fielmente en userTranscript y respondé con el JSON estructurado.'
@@ -920,7 +955,10 @@ export async function processSideQuestTurn(
   const interaction = await withTimeout(
     ai.interactions.create({
       model: 'gemini-4-hydrogen',
-      system_instruction: buildSideQuestSystemInstruction(forceProposal),
+      system_instruction: `${buildSideQuestSystemInstruction(forceProposal)}${AI_SECURITY_GUARDRAIL_PROMPT}`,
+      generation_config: {
+        max_output_tokens: AI_MAX_OUTPUT_TOKENS.sideQuest,
+      },
       input: [{ type: 'user_input', content: parts }],
       response_format: {
         type: 'text',
@@ -1000,7 +1038,10 @@ export async function transcribeUserAudio(
     ai.interactions.create({
       model: 'gemini-4-hydrogen',
       system_instruction:
-        'Sos un transcriptor de voz exacto en español para la app "75 Days". Transcribí fielmente lo que dice el usuario con puntuación limpia. Si el audio solo contiene silencio o ruido sin palabras inteligibles, devolvé hasSpeech: false y transcript: "". Nunca inventes texto.',
+        `Sos un transcriptor de voz exacto en español para la app "75 Days". Transcribí fielmente lo que dice el usuario con puntuación limpia. Si el audio solo contiene silencio o ruido sin palabras inteligibles, devolvé hasSpeech: false y transcript: "". Nunca inventes texto.${AI_SECURITY_GUARDRAIL_PROMPT}`,
+      generation_config: {
+        max_output_tokens: AI_MAX_OUTPUT_TOKENS.transcribe,
+      },
       input: [
         {
           type: 'user_input',
@@ -1323,24 +1364,36 @@ export async function analyzeMealInput(
 
   if (input.currentItems && input.currentItems.length > 0) {
     promptLines.push(
-      `Plato actual en pantalla: "${input.currentDishName || 'Comida'}"\n` +
-        `Elementos actuales en pantalla:\n${JSON.stringify(input.currentItems, null, 2)}`
+      `Plato actual en pantalla:\n${wrapUntrustedUserBlock(
+        'draft_data',
+        JSON.stringify(
+          {
+            dishName: input.currentDishName || 'Comida',
+            items: input.currentItems,
+          },
+          null,
+          2
+        ),
+        12_000
+      )}`
     );
   }
 
   if (input.textDescription?.trim()) {
     promptLines.push(
-      `Descripción escrita por el usuario de lo que comió o bebió:\n"${input.textDescription.trim()}"`
+      `Descripción escrita por el usuario de lo que comió o bebió:\n${wrapUntrustedUserBlock('user_input', input.textDescription.trim(), 1500)}`
     );
   }
 
   if (input.note?.trim()) {
-    promptLines.push(`Nota aclaratoria del usuario sobre el plato: "${input.note.trim()}"`);
+    promptLines.push(
+      `Nota aclaratoria del usuario sobre el plato:\n${wrapUntrustedUserBlock('user_input', input.note.trim(), 400)}`
+    );
   }
 
   if (input.correctionPrompt?.trim()) {
     promptLines.push(
-      `Pedido de corrección del usuario sobre el análisis actual: "${input.correctionPrompt.trim()}"`
+      `Pedido de corrección del usuario sobre el análisis actual:\n${wrapUntrustedUserBlock('user_input', input.correctionPrompt.trim(), 800)}`
     );
   }
 
@@ -1372,7 +1425,10 @@ export async function analyzeMealInput(
   const interaction = await withTimeout(
     ai.interactions.create({
       model: 'gemini-4-hydrogen',
-      system_instruction: MEAL_ANALYSIS_SYSTEM_INSTRUCTION,
+      system_instruction: `${MEAL_ANALYSIS_SYSTEM_INSTRUCTION}${AI_SECURITY_GUARDRAIL_PROMPT}`,
+      generation_config: {
+        max_output_tokens: AI_MAX_OUTPUT_TOKENS.analyzeMeal,
+      },
       input: [
         {
           type: 'user_input',

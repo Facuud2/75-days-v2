@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
     X,
     Utensils,
@@ -26,11 +27,11 @@ interface LogMealModalProps {
     onClose: () => void;
     onSaved: () => void;
     date: string; // YYYY-MM-DD
-    initialTab?: 'AI' | 'CUSTOM';
+    initialTab?: 'AI' | 'MANUAL' | 'CUSTOM';
     initialMealType?: 'breakfast' | 'lunch' | 'dinner' | 'snack';
 }
 
-type Tab = 'AI' | 'CUSTOM';
+type Tab = 'AI' | 'MANUAL' | 'CUSTOM';
 type Step = 'MAIN' | 'CREATE_CUSTOM';
 type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
@@ -94,6 +95,16 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
     const [updatingFoodId, setUpdatingFoodId] = useState<string | null>(null);
     const [deletingFoodId, setDeletingFoodId] = useState<string | null>(null);
     const isLoggingCustomRef = useRef(false);
+
+    // Direct manual meal entry state
+    const [manualMeal, setManualMeal] = useState({
+        name: '',
+        calories: '',
+        proteinG: '',
+        carbG: '',
+        fatG: '',
+    });
+    const [manualError, setManualError] = useState<string | null>(null);
 
     useEffect(() => {
         void fetchCatalogIfNeeded();
@@ -251,10 +262,81 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
             createdAt: buildMealTimestamp(date, mealTime),
         };
         // 0ms Optimistic UI: actualiza el store y cierra el modal al instante
-        onSaved();
         onClose();
         toast.success(`"${food.name}" registrada`);
         void logMealOptimistic(payload)
+            .then(() => {
+                onSaved();
+            })
+            .catch(() => {
+                toast.error('No se pudo registrar la comida.');
+            })
+            .finally(() => {
+                isLoggingCustomRef.current = false;
+            });
+    };
+
+    const handleSaveManualMeal = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (isLoggingCustomRef.current) return;
+        setManualError(null);
+
+        const trimmedName = manualMeal.name.trim();
+        const rawCalories = manualMeal.calories.replace(',', '.').trim();
+        const parsedCalories = Math.round(Number(rawCalories));
+        if (!trimmedName) {
+            setManualError('Ingresá el nombre de la comida.');
+            return;
+        }
+        if (!rawCalories || !Number.isFinite(parsedCalories) || parsedCalories <= 0) {
+            setManualError('Ingresá las calorías (mayor a 0).');
+            return;
+        }
+        if (parsedCalories > 25000) {
+            setManualError('Las calorías no pueden superar 25.000 kcal por comida.');
+            return;
+        }
+
+        const parseMacro = (raw: string, label: string): { value: number; error?: string } => {
+            const cleaned = raw.replace(',', '.').trim();
+            if (!cleaned) return { value: 0 };
+            const val = Number(cleaned);
+            if (!Number.isFinite(val) || val < 0) {
+                return { value: 0, error: `${label} no puede ser negativo.` };
+            }
+            if (val > 2000) {
+                return { value: 0, error: `${label} no puede superar 2.000 g.` };
+            }
+            return { value: Math.round(val * 10) / 10 };
+        };
+
+        const p = parseMacro(manualMeal.proteinG, 'Proteínas');
+        const c = parseMacro(manualMeal.carbG, 'Carbohidratos');
+        const f = parseMacro(manualMeal.fatG, 'Grasas');
+        const macroErr = p.error || c.error || f.error;
+        if (macroErr) {
+            setManualError(macroErr);
+            return;
+        }
+
+        isLoggingCustomRef.current = true;
+        const payload = {
+            date,
+            mealType,
+            name: trimmedName,
+            calories: parsedCalories,
+            proteinG: p.value,
+            carbG: c.value,
+            fatG: f.value,
+            createdAt: buildMealTimestamp(date, mealTime),
+        };
+
+        onClose();
+        toast.success(`"${trimmedName}" registrada`);
+        void logMealOptimistic(payload)
+            .then(() => {
+                onSaved();
+            })
             .catch(() => {
                 toast.error('No se pudo registrar la comida.');
             })
@@ -364,7 +446,7 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
         .filter((ing) => !ingredientSearch.trim() || ing.name.toLowerCase().includes(ingredientSearch.trim().toLowerCase()))
         .slice(0, 20);
 
-    return (
+    const modalContent = (
         <div
             className={isAiFullscreen ? 'fixed inset-0 z-[100]' : 'mobile-sheet-root fixed inset-0 z-[100] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4'}
             role="dialog"
@@ -380,7 +462,7 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
                 {!isAiFullscreen && (
                     <div className="flex items-center justify-between px-4 py-2.5 sm:px-5 sm:py-3 border-b border-[var(--border-subtle)] shrink-0">
                         <div className="flex items-center gap-2 min-w-0">
-                            {(step !== 'MAIN' || (activeTab === 'CUSTOM' && (initialTab ?? 'AI') === 'AI')) && (
+                            {(step !== 'MAIN' || ((activeTab === 'CUSTOM' || activeTab === 'MANUAL') && (initialTab ?? 'AI') === 'AI')) && (
                                 <button
                                     type="button"
                                     aria-label="Volver"
@@ -408,11 +490,13 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
                                     {step === 'MAIN'
                                         ? activeTab === 'CUSTOM'
                                             ? 'Mis Comidas'
-                                            : aiStage === 'REVIEW'
-                                                ? 'Editar comida'
-                                                : aiStage === 'TEXT_INPUT'
-                                                    ? 'Describir comida'
-                                                    : 'Registrar Comida'
+                                            : activeTab === 'MANUAL'
+                                                ? 'Registrar manualmente'
+                                                : aiStage === 'REVIEW'
+                                                    ? 'Editar comida'
+                                                    : aiStage === 'TEXT_INPUT'
+                                                        ? 'Describir comida'
+                                                        : 'Registrar Comida'
                                         : editingCustomFoodId
                                             ? 'Editar Plato Personalizado'
                                             : 'Crear Plato Personalizado'}
@@ -434,7 +518,7 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
                 <div className={isAiFullscreen ? undefined : 'flex-1 overflow-y-auto overscroll-contain px-3.5 py-2.5 sm:px-5 sm:py-4 scrollbar-thin scrollbar-thumb-zinc-700 scrollbar-track-transparent'}>
                     {step === 'MAIN' && (
                         <div className={isAiFullscreen ? undefined : activeTab === 'AI' ? 'space-y-3' : 'space-y-4'}>
-                            {activeTab === 'CUSTOM' && mealTypeSelector}
+                            {(activeTab === 'CUSTOM' || activeTab === 'MANUAL') && mealTypeSelector}
 
                             {activeTab === 'AI' && (
                                 <MealPhotoAnalyzer
@@ -443,8 +527,115 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
                                     onStageChange={setAiStage}
                                     onClose={onClose}
                                     onOpenCustomMeals={() => setActiveTab('CUSTOM')}
+                                    onOpenManualMeal={() => setActiveTab('MANUAL')}
                                     onConfirmMeal={handleConfirmAiMeal}
                                 />
+                            )}
+
+                            {activeTab === 'MANUAL' && (
+                                <form id="manual-meal-form" onSubmit={handleSaveManualMeal} className="space-y-3.5">
+                                    {manualError && (
+                                        <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-400">
+                                            {manualError}
+                                        </div>
+                                    )}
+
+                                    <div>
+                                        <label htmlFor="manual-meal-name" className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
+                                            Nombre de la comida
+                                        </label>
+                                        <input
+                                            id="manual-meal-name"
+                                            type="text"
+                                            required
+                                            maxLength={200}
+                                            placeholder="Ej: Ensalada proteica con pollo"
+                                            value={manualMeal.name}
+                                            onChange={(e) => setManualMeal((prev) => ({ ...prev, name: e.target.value }))}
+                                            className="min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--focus-ring)] focus:outline-none"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label htmlFor="manual-meal-calories" className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
+                                            Calorías (kcal)
+                                        </label>
+                                        <input
+                                            id="manual-meal-calories"
+                                            type="number"
+                                            inputMode="numeric"
+                                            min="1"
+                                            max="25000"
+                                            required
+                                            placeholder="Ej: 600"
+                                            value={manualMeal.calories}
+                                            onChange={(e) => setManualMeal((prev) => ({ ...prev, calories: e.target.value }))}
+                                            className="min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 text-base font-bold text-[var(--text-primary)] tabular-nums placeholder:font-normal placeholder:text-[var(--text-muted)] focus:border-[var(--focus-ring)] focus:outline-none"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-3 gap-2">
+                                        <div>
+                                            <label htmlFor="manual-meal-prot" className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                                                Proteínas (g)
+                                            </label>
+                                            <input
+                                                id="manual-meal-prot"
+                                                type="number"
+                                                inputMode="decimal"
+                                                min="0"
+                                                max="2000"
+                                                step="0.1"
+                                                placeholder="0"
+                                                value={manualMeal.proteinG}
+                                                onChange={(e) => setManualMeal((prev) => ({ ...prev, proteinG: e.target.value }))}
+                                                className="min-h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 text-base text-[var(--text-primary)] tabular-nums focus:border-[var(--focus-ring)] focus:outline-none"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label htmlFor="manual-meal-carb" className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                                                Carbos (g)
+                                            </label>
+                                            <input
+                                                id="manual-meal-carb"
+                                                type="number"
+                                                inputMode="decimal"
+                                                min="0"
+                                                max="2000"
+                                                step="0.1"
+                                                placeholder="0"
+                                                value={manualMeal.carbG}
+                                                onChange={(e) => setManualMeal((prev) => ({ ...prev, carbG: e.target.value }))}
+                                                className="min-h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 text-base text-[var(--text-primary)] tabular-nums focus:border-[var(--focus-ring)] focus:outline-none"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label htmlFor="manual-meal-fat" className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                                                Grasas (g)
+                                            </label>
+                                            <input
+                                                id="manual-meal-fat"
+                                                type="number"
+                                                inputMode="decimal"
+                                                min="0"
+                                                max="2000"
+                                                step="0.1"
+                                                placeholder="0"
+                                                value={manualMeal.fatG}
+                                                onChange={(e) => setManualMeal((prev) => ({ ...prev, fatG: e.target.value }))}
+                                                className="min-h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 text-base text-[var(--text-primary)] tabular-nums focus:border-[var(--focus-ring)] focus:outline-none"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <button
+                                        type="submit"
+                                        className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[var(--accent-fill)] px-4 text-[15px] font-semibold text-[var(--on-accent)] transition-transform duration-100 active:scale-[0.98]"
+                                    >
+                                        <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                        Guardar comida
+                                    </button>
+                                </form>
                             )}
 
                             {activeTab === 'CUSTOM' && (
@@ -771,4 +962,7 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
             </div>
         </div>
     );
+
+    if (typeof document === 'undefined') return modalContent;
+    return createPortal(modalContent, document.body);
 }

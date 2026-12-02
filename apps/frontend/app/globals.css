@@ -2897,3 +2897,22 @@ html[data-appearance="light"] {
     --context-menu-border: rgba(15, 23, 42, 0.14);
   }
 }
+
+@keyframes liquid-wave-spin {
+  0% {
+    transform: translate3d(-50%, 0, 0) rotate(0deg);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0) rotate(360deg);
+  }
+}
+
+.liquid-upload-wave {
+  animation: liquid-wave-spin 2.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-upload-wave {
+    animation: none !important;
+  }
+}

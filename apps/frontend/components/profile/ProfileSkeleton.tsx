@@ -2,19 +2,14 @@
 
 import ProfileHeader from './ProfileHeader';
 
-const SKELETON_SECTIONS = [
-  { id: 'retos', defaultOpen: true, titleWidth: 'w-16', summaryWidth: 'w-24' },
-  { id: 'salud', defaultOpen: false, titleWidth: 'w-14', summaryWidth: 'w-28' },
-  { id: 'logros', defaultOpen: false, titleWidth: 'w-16', summaryWidth: 'w-20' },
-] as const;
-
-const FOOTER_ROW_WIDTHS = ['w-24', 'w-16', 'w-28'] as const;
+const BENTO_SKELETON_KEYS = ['retos', 'peso', 'nutricion', 'logros'] as const;
+const FOOTER_ROW_WIDTHS = ['w-28', 'w-24', 'w-28'] as const;
 
 export default function ProfileSkeleton() {
   return (
-    <div className="pv2-page mx-auto w-full max-w-6xl pb-6" aria-busy="true" aria-label="Cargando perfil">
+    <div className="pv2-page mx-auto w-full max-w-5xl pb-6" aria-busy="true" aria-label="Cargando perfil">
       <span className="pv2-sr-only">Cargando perfil…</span>
-      <div className="lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-10">
+      <div className="lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-8">
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <ProfileHeader
             name=""
@@ -26,43 +21,29 @@ export default function ProfileSkeleton() {
           />
         </aside>
 
-        <div className="mt-3 space-y-3 lg:mt-0">
-          {SKELETON_SECTIONS.map((section) => (
-            <section key={section.id} className="pv2-section">
-              <div className="pv2-trigger lg:hidden" aria-hidden="true">
-                <div className="pv2-skeleton h-3 w-7 shrink-0" />
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className={`pv2-skeleton h-4 ${section.titleWidth}`} />
-                  <div className={`pv2-skeleton h-3.5 ${section.summaryWidth}`} />
+        <div className="mt-5 space-y-5 lg:mt-0">
+          <div>
+            <div className="mb-3 flex items-center justify-between px-0.5">
+              <div className="pv2-skeleton h-5 w-36" />
+              <div className="pv2-skeleton h-3.5 w-32" />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {BENTO_SKELETON_KEYS.map((key) => (
+                <div key={key} className="pv2-card flex min-h-[152px] flex-col justify-between p-4">
+                  <div className="flex items-center justify-between">
+                    <div className="pv2-skeleton h-4 w-20" />
+                    <div className="pv2-skeleton h-4 w-10" />
+                  </div>
+                  <div className="space-y-2.5">
+                    <div className="pv2-skeleton h-7 w-24" />
+                    <div className="pv2-skeleton h-2.5 w-full" />
+                  </div>
                 </div>
-                <div className="pv2-skeleton h-4 w-4 shrink-0 rounded" />
-              </div>
+              ))}
+            </div>
+          </div>
 
-              <div className="hidden items-baseline gap-3 px-6 pb-3 pt-5 lg:flex" aria-hidden="true">
-                <div className="pv2-skeleton h-3 w-7 shrink-0" />
-                <div className={`pv2-skeleton h-5 ${section.titleWidth}`} />
-                <div className={`pv2-skeleton ml-auto h-3.5 ${section.summaryWidth}`} />
-              </div>
-
-              {section.defaultOpen ? (
-                <div className="space-y-4 px-4 pb-4 lg:px-6 lg:pb-6">
-                  <div className="pv2-skeleton h-4 w-28" />
-                  <div className="pv2-skeleton h-9 w-44" />
-                  <div className="pv2-skeleton h-1 w-full" />
-                  <div className="pv2-skeleton h-11 w-full" />
-                  <div className="pv2-skeleton h-14 w-full" />
-                </div>
-              ) : (
-                <div className="hidden space-y-4 px-6 pb-6 lg:block">
-                  <div className="pv2-skeleton h-5 w-32" />
-                  <div className="pv2-skeleton h-16 w-full" />
-                  <div className="pv2-skeleton h-14 w-full" />
-                </div>
-              )}
-            </section>
-          ))}
-
-          <footer className="pt-2">
+          <footer className="pt-1">
             <div className="pv2-card overflow-hidden">
               {FOOTER_ROW_WIDTHS.map((widthClass, idx) => (
                 <div

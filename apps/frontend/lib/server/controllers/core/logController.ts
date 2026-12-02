@@ -9,7 +9,8 @@ import {
   getPeriodPoints,
   sortDailyGoals,
 } from '../../utils/periodRules';
-import { safeImageUrlSchema } from '../../utils/validation';
+import { isSafeImageUrl } from '../../utils/validation';
+import { MAX_DAILY_PROGRESS_PHOTOS } from '../../../utils/progressPhotos';
 
 function getTodayStrFromRequest(req: ControllerRequest): string {
   const rawTz =
@@ -180,7 +181,6 @@ export const updateGoalStatus = async (
   res: ControllerResponse
 ) => {
   try {
-    const prisma = getCorePrisma();
     const date = req.params.date as string;
     const rawGoalId = req.params.goalId as string;
     if (!DATE_PARAM_REGEX.test(date)) {
@@ -189,6 +189,12 @@ export const updateGoalStatus = async (
     const payload = goalUpdateSchema.parse(req.body);
     const userId = req.user!.id;
     const todayStr = getTodayStrFromRequest(req);
+
+    if (date > todayStr) {
+      return res.status(400).json({ error: 'Cannot modify goals for future dates' });
+    }
+
+    const prisma = getCorePrisma();
 
     let goal = await prisma.dailyGoal.findFirst({
       where: {
@@ -494,9 +500,41 @@ export const updatePeriodGoalProgress = async (
   }
 };
 
+const dailyPhotoUrlSchema = z
+  .string()
+  .max(6_000_000)
+  .refine(
+    (value) => {
+      const trimmed = value.trim();
+      if (!trimmed) return true;
+      if (trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (!Array.isArray(parsed) || parsed.length > MAX_DAILY_PROGRESS_PHOTOS) {
+            return false;
+          }
+          return parsed.every(
+            (item) =>
+              typeof item === 'string' &&
+              item.trim().length > 0 &&
+              item.length <= 2_000_000 &&
+              isSafeImageUrl(item)
+          );
+        } catch {
+          return false;
+        }
+      }
+      return trimmed.length <= 2_000_000 && isSafeImageUrl(trimmed);
+    },
+    {
+      message:
+        'photoUrl must be a valid image URL/data URI or a JSON array of up to 3 valid images',
+    }
+  );
+
 const metricsSchema = z.object({
   weight: z.number().positive().max(500).nullable().optional(),
-  photoUrl: safeImageUrlSchema.nullable().optional(),
+  photoUrl: dailyPhotoUrlSchema.nullable().optional(),
   notes: z.string().max(2_000).nullable().optional(),
 }).strict();
 
@@ -505,7 +543,6 @@ export const updateMetrics = async (
   res: ControllerResponse
 ) => {
   try {
-    const prisma = getCorePrisma();
     const date = req.params.date as string;
     if (!DATE_PARAM_REGEX.test(date)) {
       return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
@@ -513,6 +550,12 @@ export const updateMetrics = async (
     const { weight, photoUrl, notes } = metricsSchema.parse(req.body);
     const userId = req.user!.id;
     const todayStr = getTodayStrFromRequest(req);
+
+    if (date > todayStr) {
+      return res.status(400).json({ error: 'Cannot log metrics for future dates' });
+    }
+
+    const prisma = getCorePrisma();
 
     const challenge = await prisma.challenge.findFirst({
       where: { userId, isActive: true },

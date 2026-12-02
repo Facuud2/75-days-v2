@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { getHealthPrisma } from '../../db';
+import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 
 export const SlotExerciseSchema = z
@@ -123,6 +123,29 @@ export const createTrainingPlan = async (
   }
 
   const { name, goalSummary, challengeId, scheduleType, environment, slots } = parsed.data;
+
+  if (challengeId) {
+    const ownedChallenge = await getCorePrisma().challenge.findFirst({
+      where: { id: challengeId, userId },
+      select: { id: true },
+    });
+    if (!ownedChallenge) {
+      return res.status(403).json({ error: 'No autorizado para vincular ese reto' });
+    }
+  }
+
+  const slotRoutineIds = [
+    ...new Set(slots.map((s) => s.routineId).filter((rid): rid is string => Boolean(rid))),
+  ];
+  if (slotRoutineIds.length > 0) {
+    const ownedCount = await prisma.workoutRoutine.count({
+      where: { id: { in: slotRoutineIds }, userId },
+    });
+    if (ownedCount !== slotRoutineIds.length) {
+      return res.status(403).json({ error: 'Rutina no encontrada o no autorizada' });
+    }
+  }
+
   const existingCount = await prisma.trainingPlan.count({ where: { userId } });
   const shouldActivate = parsed.data.isActive ?? existingCount === 0;
 
@@ -194,6 +217,21 @@ export const updateTrainingPlan = async (
   }
 
   const { name, goalSummary, scheduleType, environment, isActive, slots } = parsed.data;
+
+  if (slots && slots.length > 0) {
+    const slotRoutineIds = [
+      ...new Set(slots.map((s) => s.routineId).filter((rid): rid is string => Boolean(rid))),
+    ];
+    if (slotRoutineIds.length > 0) {
+      const ownedCount = await prisma.workoutRoutine.count({
+        where: { id: { in: slotRoutineIds }, userId },
+      });
+      if (ownedCount !== slotRoutineIds.length) {
+        return res.status(403).json({ error: 'Rutina no encontrada o no autorizada' });
+      }
+    }
+  }
+
   const nextScheduleType = scheduleType ?? existing.scheduleType;
 
   const updated = await prisma.$transaction(async (tx) => {

@@ -16,7 +16,10 @@ export async function GET(req: Request, context: any) {
 
 export async function PUT(req: Request, context: any) {
   try {
-    return await handleRoute(req, context, editMeal, { auth: true });
+    return await handleRoute(req, context, editMeal, {
+      auth: true,
+      maxBodyBytes: 5 * 1024 * 1024,
+    });
   } catch (error) {
     console.error('[/api/nutrition/meals/[param] PUT]', error);
     return Response.json({ error: 'Internal server error' }, { status: 500 });

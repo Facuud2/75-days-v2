@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { GeminiClientLike, getGeminiClient } from './geminiService';
+import {
+  AI_MAX_OUTPUT_TOKENS,
+  AI_SECURITY_GUARDRAIL_PROMPT,
+  wrapUntrustedUserBlock,
+} from '../utils/aiSecurity';
 
 export const aiMealProposalItemSchema = z.object({
   id: z.string().max(80),
@@ -12,7 +17,7 @@ export const aiMealProposalItemSchema = z.object({
   fatG: z.number().min(0).max(500),
   prepTimeMin: z.number().int().min(1).max(240),
   reason: z.string().max(240),
-});
+}).strict();
 
 export const aiMealRecommendationResponseSchema = z.object({
   assistantMessage: z.string().min(1).max(600),
@@ -150,28 +155,37 @@ export async function recommendMealsForGoal(
   if (input.history && input.history.length > 0) {
     contextParts.push(
       'Historial reciente:\n' +
-        input.history
-          .slice(-8)
-          .map((h) => `${h.role === 'user' ? 'Usuario' : 'Asistente'}: ${h.text}`)
-          .join('\n')
+        wrapUntrustedUserBlock(
+          'conversation_history',
+          input.history
+            .slice(-8)
+            .map((h) => `${h.role === 'user' ? 'Usuario' : 'Asistente'}: ${h.text}`)
+            .join('\n'),
+          12_000
+        )
     );
   }
 
   if (input.currentDraft && input.currentDraft.items.length > 0) {
     contextParts.push(
       'Borrador actual a conservar/modificar según el pedido:\n' +
-        JSON.stringify(input.currentDraft)
+        wrapUntrustedUserBlock('draft_data', JSON.stringify(input.currentDraft), 20_000)
     );
   }
 
-  contextParts.push(`Pedido del usuario: ${input.textInput.trim()}`);
+  contextParts.push(
+    `Pedido del usuario:\n${wrapUntrustedUserBlock('user_input', input.textInput.trim(), 2000)}`
+  );
 
   const MEAL_AI_TIMEOUT_MS = 25_000;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const interaction = await Promise.race([
     ai.interactions.create({
       model: 'gemini-4-hydrogen',
-      system_instruction: SYSTEM_INSTRUCTION,
+      system_instruction: `${SYSTEM_INSTRUCTION}${AI_SECURITY_GUARDRAIL_PROMPT}`,
+      generation_config: {
+        max_output_tokens: AI_MAX_OUTPUT_TOKENS.mealRecommendations,
+      },
       input: [
         {
           type: 'user_input',

@@ -10,10 +10,11 @@ const CustomFoodSchema = z.object({
     .array(
       z.object({
         ingredientId: z.string().uuid(),
-        weightGrams: z.number().min(1),
+        weightGrams: z.number().min(1).max(50_000),
       }).strict()
     )
-    .min(1, 'Debe tener al menos un ingrediente'),
+    .min(1, 'Debe tener al menos un ingrediente')
+    .max(50),
 }).strict();
 
 const INGREDIENTS_TTL_MS = 5 * 60 * 1000;
@@ -124,6 +125,7 @@ export const getCustomFoods = async (
   const foods = await prisma.customFood.findMany({
     where: { userId },
     orderBy: { createdAt: 'desc' },
+    take: 200,
     include: {
       ingredients: { include: { ingredient: true } },
     },

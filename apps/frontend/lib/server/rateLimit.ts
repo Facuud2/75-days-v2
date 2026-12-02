@@ -6,11 +6,19 @@ export type RateLimitKind = 'auth' | 'ai' | 'sensitive' | 'external';
 let redisClient: Redis | null = null;
 const limiters: Partial<Record<RateLimitKind, Ratelimit>> = {};
 let aiDailyQuotaLimiter: Ratelimit | null = null;
+let aiBurstLimiter: Ratelimit | null = null;
 let upstashDisabledReason: string | null = null;
 
 // Bounded fallback window tracker when Upstash is not configured or token lacks EVALSHA permission
 const MAX_LOCAL_WINDOW_ENTRIES = 10_000;
 const localWindows = new Map<string, { count: number; resetAt: number }>();
+const aiInFlightByUser = new Map<string, number>();
+
+export function resetLocalRateLimitersForTest(): void {
+  if (process.env.NODE_ENV !== 'test') return;
+  localWindows.clear();
+  aiInFlightByUser.clear();
+}
 
 function pruneLocalWindows(now: number): void {
   if (localWindows.size < 1_000) return;
@@ -47,7 +55,21 @@ function getDailyAiUserQuota(): number {
   return isProd ? 60 : 500;
 }
 
+function getUserAiBurstLimit(): number {
+  const isProd = process.env.NODE_ENV === 'production';
+  const configured = Number(process.env.AI_USER_BURST_PER_MIN);
+  if (Number.isInteger(configured) && configured > 0) return configured;
+  return isProd ? 8 : 100;
+}
+
+function getMaxConcurrentAiPerUser(): number {
+  const configured = Number(process.env.AI_MAX_CONCURRENT_PER_USER);
+  if (Number.isInteger(configured) && configured > 0) return configured;
+  return 2;
+}
+
 const WINDOW_MS = 15 * 60 * 1000;
+const AI_BURST_WINDOW_MS = 60 * 1000;
 const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 function checkLocalWindow(
@@ -121,6 +143,20 @@ function getAiDailyQuotaLimiter(): Ratelimit | null {
   return aiDailyQuotaLimiter;
 }
 
+function getAiBurstLimiter(): Ratelimit | null {
+  const redis = getRedisClient();
+  if (!redis) return null;
+
+  if (!aiBurstLimiter) {
+    aiBurstLimiter = new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(getUserAiBurstLimit(), '1 m'),
+      prefix: 'rl:75days:ai-burst-user',
+    });
+  }
+  return aiBurstLimiter;
+}
+
 export function extractClientIdentifier(req: Request): string {
   // Prefer platform-set trusted headers before falling back to x-forwarded-for
   const vercelForwarded = req.headers.get('x-vercel-forwarded-for');
@@ -136,6 +172,96 @@ export function extractClientIdentifier(req: Request): string {
     return forwardedFor.split(',')[0].trim();
   }
   return 'anonymous-local';
+}
+
+export function acquireUserAiConcurrencySlot(
+  userId: string
+): { allowed: true; release: () => void } | { allowed: false; response: Response } {
+  const maxConcurrent = getMaxConcurrentAiPerUser();
+  const current = aiInFlightByUser.get(userId) ?? 0;
+  if (current >= maxConcurrent) {
+    return {
+      allowed: false,
+      response: Response.json(
+        { error: 'Ya tenés solicitudes de IA en curso. Esperá a que terminen.' },
+        { status: 429, headers: { 'Retry-After': '5' } }
+      ),
+    };
+  }
+
+  if (aiInFlightByUser.size >= MAX_LOCAL_WINDOW_ENTRIES) {
+    const oldest = aiInFlightByUser.keys().next().value;
+    if (oldest) aiInFlightByUser.delete(oldest);
+  }
+
+  aiInFlightByUser.set(userId, current + 1);
+  let released = false;
+  return {
+    allowed: true,
+    release: () => {
+      if (released) return;
+      released = true;
+      const latest = aiInFlightByUser.get(userId) ?? 0;
+      if (latest <= 1) {
+        aiInFlightByUser.delete(userId);
+      } else {
+        aiInFlightByUser.set(userId, latest - 1);
+      }
+    },
+  };
+}
+
+export async function enforceUserAiBurst(userId: string): Promise<Response | null> {
+  const identifier = `ai-burst:${userId}`;
+  const burstLimit = getUserAiBurstLimit();
+
+  let result: {
+    success: boolean;
+    limit: number;
+    remaining: number;
+    reset: number;
+  };
+
+  try {
+    const limiter = getAiBurstLimiter();
+    if (limiter) {
+      result = await limiter.limit(identifier);
+    } else {
+      result = checkLocalWindow(identifier, burstLimit, AI_BURST_WINDOW_MS);
+    }
+  } catch (error: any) {
+    const msg = String(error?.message || error);
+    if (msg.includes('NOPERM') && !upstashDisabledReason) {
+      upstashDisabledReason = msg;
+      console.warn(
+        '[rateLimit] Upstash token lacks EVALSHA write permissions (Read-Only token?). Falling back to in-memory limiter.'
+      );
+    }
+    result = checkLocalWindow(identifier, burstLimit, AI_BURST_WINDOW_MS);
+  }
+
+  if (!result.success) {
+    const retryAfterSec = String(
+      Math.max(1, Math.ceil((result.reset - Date.now()) / 1000))
+    );
+    return Response.json(
+      {
+        error:
+          'Demasiadas solicitudes a la IA en poco tiempo. Esperá un momento antes de reintentar.',
+      },
+      {
+        status: 429,
+        headers: {
+          'X-RateLimit-Limit': String(result.limit),
+          'X-RateLimit-Remaining': String(result.remaining),
+          'X-RateLimit-Reset': String(result.reset),
+          'Retry-After': retryAfterSec,
+        },
+      }
+    );
+  }
+
+  return null;
 }
 
 export async function enforceUserAiQuota(userId: string): Promise<Response | null> {
@@ -168,6 +294,9 @@ export async function enforceUserAiQuota(userId: string): Promise<Response | nul
   }
 
   if (!result.success) {
+    const retryAfterSec = String(
+      Math.max(1, Math.ceil((result.reset - Date.now()) / 1000))
+    );
     return Response.json(
       {
         error:
@@ -179,6 +308,7 @@ export async function enforceUserAiQuota(userId: string): Promise<Response | nul
           'X-RateLimit-Limit': String(result.limit),
           'X-RateLimit-Remaining': String(result.remaining),
           'X-RateLimit-Reset': String(result.reset),
+          'Retry-After': retryAfterSec,
         },
       }
     );
@@ -221,6 +351,9 @@ export async function enforceRateLimit(
   }
 
   if (!result.success) {
+    const retryAfterSec = String(
+      Math.max(1, Math.ceil((result.reset - Date.now()) / 1000))
+    );
     const errorMsg =
       kind === 'auth'
         ? 'Too many authentication attempts. Try again later.'
@@ -238,6 +371,7 @@ export async function enforceRateLimit(
           'X-RateLimit-Limit': String(result.limit),
           'X-RateLimit-Remaining': String(result.remaining),
           'X-RateLimit-Reset': String(result.reset),
+          'Retry-After': retryAfterSec,
         },
       }
     );

@@ -76,6 +76,7 @@ interface MealPhotoAnalyzerProps {
   onStageChange?: (stage: AnalyzerStage) => void;
   onClose?: () => void;
   onOpenCustomMeals?: () => void;
+  onOpenManualMeal?: () => void;
   onConfirmMeal: (meal: {
     name: string;
     calories: number;
@@ -147,6 +148,7 @@ export default function MealPhotoAnalyzer({
   onStageChange,
   onClose,
   onOpenCustomMeals,
+  onOpenManualMeal,
   onConfirmMeal,
 }: MealPhotoAnalyzerProps) {
   const [stage, setStageInternal] = useState<AnalyzerStage>('CAMERA');
@@ -854,15 +856,29 @@ export default function MealPhotoAnalyzer({
                 </div>
               ) : null}
 
-              {onOpenCustomMeals ? (
-                <button
-                  type="button"
-                  onClick={onOpenCustomMeals}
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-[#ffffff]/15 bg-black/45 px-5 py-2.5 text-[14px] font-semibold text-[#ffffff] backdrop-blur-md transition-transform duration-100 active:scale-95"
-                >
-                  <Bookmark className="h-4 w-4 fill-current" aria-hidden="true" />
-                  Mis comidas
-                </button>
+              {(onOpenCustomMeals || onOpenManualMeal) ? (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {onOpenCustomMeals ? (
+                    <button
+                      type="button"
+                      onClick={onOpenCustomMeals}
+                      className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-[#ffffff]/15 bg-black/45 px-5 py-2.5 text-[14px] font-semibold text-[#ffffff] backdrop-blur-md transition-transform duration-100 active:scale-95"
+                    >
+                      <Bookmark className="h-4 w-4 fill-current" aria-hidden="true" />
+                      Mis comidas
+                    </button>
+                  ) : null}
+                  {onOpenManualMeal ? (
+                    <button
+                      type="button"
+                      onClick={onOpenManualMeal}
+                      className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-[#ffffff]/15 bg-black/45 px-5 py-2.5 text-[14px] font-semibold text-[#ffffff] backdrop-blur-md transition-transform duration-100 active:scale-95"
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                      Manual
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           </div>
@@ -984,6 +1000,17 @@ export default function MealPhotoAnalyzer({
             <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
             Calcular calorías con IA
           </button>
+
+          {onOpenManualMeal ? (
+            <button
+              type="button"
+              onClick={onOpenManualMeal}
+              className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 text-[14px] font-semibold text-[var(--text-primary)] transition-transform duration-100 hover:bg-[var(--surface-raised)] active:scale-[0.98]"
+            >
+              <Pencil className="h-4 w-4 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
+              Ingresar calorías manualmente
+            </button>
+          ) : null}
         </form>
       ) : null}
 
