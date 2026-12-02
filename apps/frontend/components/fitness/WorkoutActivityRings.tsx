@@ -232,8 +232,8 @@ export function LiveWorkoutActivityRings({
           </div>
 
           {/* Inner Ring Legend: Current Exercise */}
-          <div className="flex items-baseline justify-between gap-2">
-            <div className="min-w-0">
+          <div className="flex items-baseline justify-between gap-3">
+            <div className="shrink-0">
               <div className="flex items-center gap-1.5">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-hidden="true" />
                 <span className="text-[10px] font-bold uppercase tracking-[0.06em] text-sky-600 dark:text-[#00E5FF]">
@@ -245,14 +245,14 @@ export function LiveWorkoutActivityRings({
                 <span className="text-[12px] font-semibold text-zinc-400">/{currentExerciseTotalSets}</span>
               </p>
             </div>
-            <span className="inline-flex max-w-[120px] items-center gap-1 truncate text-[11px] font-semibold text-zinc-400">
+            <span className="min-w-0 flex-1 text-right text-[11px] font-semibold text-zinc-400">
               {currentExClosed ? (
-                <>
+                <span className="inline-flex items-center justify-end gap-1">
                   <span>Listo</span>
                   <Check className="h-3 w-3 shrink-0 text-emerald-400" strokeWidth={2.5} aria-hidden="true" />
-                </>
+                </span>
               ) : (
-                <span className="truncate">{currentExerciseName}</span>
+                <span className="block truncate">{currentExerciseName}</span>
               )}
             </span>
           </div>

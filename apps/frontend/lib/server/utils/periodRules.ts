@@ -225,3 +225,53 @@ export function computeNextGoalProgress(
     completed: rounded + 1e-9 >= safeTarget,
   };
 }
+
+/**
+ * Ordena de forma determinista las metas diarias según el `order` del GoalTemplate
+ * (coincidiendo primero por `templateId` y luego por título normalizado), con
+ * desempate estable por `id`. Evita que PostgreSQL MVCC mueva al final de la lista
+ * las filas recién actualizadas cuando no existe ORDER BY.
+ */
+export function sortDailyGoals<
+  T extends { id: string; templateId?: string | null; title?: string | null }
+>(
+  goals: ReadonlyArray<T>,
+  templates?: ReadonlyArray<{ id?: string | null; title?: string | null; order?: number | null }>
+): T[] {
+  if (!Array.isArray(goals) || goals.length <= 1) {
+    return Array.isArray(goals) ? [...goals] : [];
+  }
+
+  const orderByTemplateId = new Map<string, number>();
+  const orderByTitle = new Map<string, number>();
+
+  if (Array.isArray(templates)) {
+    templates.forEach((tpl, idx) => {
+      const ord = typeof tpl.order === 'number' ? tpl.order : idx;
+      if (tpl.id && !orderByTemplateId.has(tpl.id)) {
+        orderByTemplateId.set(tpl.id, ord);
+      }
+      const normTitle = tpl.title?.trim().toLowerCase();
+      if (normTitle && !orderByTitle.has(normTitle)) {
+        orderByTitle.set(normTitle, ord);
+      }
+    });
+  }
+
+  const getRank = (g: T): number => {
+    if (g.templateId && orderByTemplateId.has(g.templateId)) {
+      return orderByTemplateId.get(g.templateId)!;
+    }
+    const normTitle = g.title?.trim().toLowerCase();
+    if (normTitle && orderByTitle.has(normTitle)) {
+      return orderByTitle.get(normTitle)!;
+    }
+    return Number.MAX_SAFE_INTEGER;
+  };
+
+  return [...goals].sort((a, b) => {
+    const rankDiff = getRank(a) - getRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    return String(a.id).localeCompare(String(b.id));
+  });
+}

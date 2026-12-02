@@ -46,31 +46,6 @@ export interface DailyStats {
   meals: Meal[];
 }
 
-export interface FatSecretFoodItem {
-  id: string;
-  name: string;
-  description: string;
-  brand: string | null;
-}
-
-export interface FatSecretFoodServing {
-  id: string;
-  description: string;
-  metricAmount: string;
-  metricUnit: string;
-  calories: number;
-  carbohydrates: number;
-  protein: number;
-  fat: number;
-}
-
-export interface FatSecretFoodDetails {
-  id: string;
-  name: string;
-  brand: string | null;
-  servings: FatSecretFoodServing[];
-}
-
 export interface Ingredient {
   id: string;
   name: string;
@@ -354,14 +329,6 @@ export const healthService = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
-  searchFood: (query: string, page: number = 0) =>
-    healthClient<{ results: FatSecretFoodItem[]; page: number; total_results: number }>(
-      `/fatsecret/search?query=${encodeURIComponent(query)}&page=${page}`
-    ),
-  getFoodDetails: (id: string) =>
-    healthClient<FatSecretFoodDetails>(`/fatsecret/food/${id}`),
-  importFatSecretFood: (id: string) =>
-    healthClient<Ingredient>(`/fatsecret/import/${id}`, { method: 'POST' }),
   logMeal: (payload: LogMealPayload) =>
     healthClient<{ id: string }>('/nutrition/meals', {
       method: 'POST',

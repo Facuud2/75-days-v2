@@ -134,18 +134,18 @@ function RoutineBuilderSheetContent({
 
   return (
     <div
-      className="fixed inset-0 z-[125] flex items-end justify-center bg-black/80 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-[120] flex items-end justify-center bg-black/60 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="routine-builder-title"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border border-zinc-800 bg-zinc-950 shadow-2xl sm:rounded-2xl"
+        className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[20px] border border-[var(--border-subtle)] bg-[var(--surface-card)] sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-zinc-900 px-5 py-4">
-          <h2 id="routine-builder-title" className="text-base font-bold text-white">
+        <div className="flex items-center justify-between border-b border-[var(--divider)] px-4 py-3.5">
+          <h2 id="routine-builder-title" className="text-base font-bold tracking-[-0.015em] text-[var(--text-primary)]">
             {showPicker
               ? 'Elegir ejercicios del catálogo'
               : isEditingExisting
@@ -156,9 +156,9 @@ function RoutineBuilderSheetContent({
             type="button"
             onClick={showPicker ? () => setShowPicker(false) : onClose}
             aria-label="Cerrar"
-            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-900 hover:text-white"
+            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-inset)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] active:scale-95"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
@@ -360,11 +360,11 @@ function RoutineBuilderSheetContent({
         </div>
 
         {!showPicker && (
-          <div className="flex gap-2.5 border-t border-zinc-900 bg-zinc-950 p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+          <div className="flex gap-2.5 border-t border-[var(--divider)] bg-[var(--surface-card)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-12 flex-1 cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900 text-sm font-semibold text-zinc-300 hover:bg-zinc-800"
+              className="min-h-11 flex-1 cursor-pointer rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)]"
             >
               Cancelar
             </button>
@@ -372,7 +372,7 @@ function RoutineBuilderSheetContent({
               type="submit"
               form="routine-builder-form"
               disabled={saving}
-              className="flex min-h-12 flex-[2] cursor-pointer items-center justify-center gap-2 rounded-xl bg-rose-600 text-sm font-bold text-[#ffffff] shadow-lg shadow-rose-600/20 transition-transform active:scale-[0.98] hover:bg-rose-700 disabled:opacity-50"
+              className="flex min-h-11 flex-[2] cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--accent-fill)] text-sm font-semibold text-[var(--on-accent)] transition-colors hover:bg-[var(--accent-fill-hover)] active:scale-[0.985] disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
               {saving ? 'Guardando...' : 'Guardar rutina'}

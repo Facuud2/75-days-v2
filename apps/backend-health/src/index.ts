@@ -6,7 +6,6 @@ import nutritionRoutes from './routes/nutrition';
 import workoutRoutes from './routes/workouts';
 import statsRoutes from './routes/stats';
 import internalRoutes from './routes/internal';
-import fatsecretRoutes from './routes/fatsecret';
 import customFoodsRoutes from './routes/customFoods';
 import stravaRoutes from './routes/strava';
 import syncRoutes from './routes/sync';
@@ -76,7 +75,6 @@ app.use('/api/nutrition/custom-foods', customFoodsRoutes);
 app.use('/api/nutrition', nutritionRoutes);
 app.use('/api/workouts', workoutRoutes);
 app.use('/api/stats', statsRoutes);
-app.use('/api/fatsecret', fatsecretRoutes);
 app.use('/api/strava', stravaRoutes);
 app.use('/api/sync', syncRoutes);
 

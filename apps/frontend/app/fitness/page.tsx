@@ -4,15 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Activity,
-  ArrowLeft,
   Award,
-  BarChart3,
-  CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   Dumbbell,
   Flame,
-  History,
   Play,
   Plus,
   Sparkles,
@@ -37,11 +34,18 @@ import {
   SPORT_LABELS_ES,
   STARTER_ROUTINES,
 } from '@/lib/constants/fitness';
+import FitnessBalanceHero, {
+  type DailyActivityPoint,
+} from '@/components/fitness/FitnessBalanceHero';
+import WeeklyActivityChartCard from '@/components/fitness/WeeklyActivityChartCard';
 import TodayPlanHeroCard from '@/components/fitness/TodayPlanHeroCard';
 import RoutinePreviewSheet, {
   estimateRoutineDurationMin,
 } from '@/components/fitness/RoutinePreviewSheet';
 import FitnessSkeleton from '@/components/fitness/FitnessSkeleton';
+import { readDevDataset } from '@/components/dev/DevDatasetPicker';
+import type { DevDataset } from '@/components/dev/DevDatasetPicker';
+import { buildDevFitnessData } from '@/components/dev/fitnessFixtures';
 
 const RoutineBuilderSheet = dynamic(
   () => import('@/components/fitness/RoutineBuilderSheet'),
@@ -59,6 +63,48 @@ const TrainingPlanBuilderSheet = dynamic(
   () => import('@/components/fitness/TrainingPlanBuilderSheet'),
   { ssr: false }
 );
+const DevDatasetPicker = dynamic(() => import('@/components/dev/DevDatasetPicker'), { ssr: false });
+
+const IS_DEV_BUILD = process.env.NODE_ENV === 'development';
+
+const WEEKDAY_SHORT_ES = ['D', 'L', 'M', 'X', 'J', 'V', 'S'] as const;
+const WEEKDAY_FULL_ES = [
+  'Domingo',
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+] as const;
+
+function getRoutineCategoryBadge(routine: WorkoutRoutineRecord): {
+  label: string;
+  className: string;
+  iconBg: string;
+} {
+  const sport = (routine.sport || 'strength').toLowerCase();
+  if (sport === 'running' || sport === 'cycling' || sport === 'walking' || sport === 'cardio') {
+    return {
+      label: SPORT_LABELS_ES[sport] || 'Cardio',
+      className: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+      iconBg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+    };
+  }
+  const firstMuscle = routine.exercises.find((e) => e.primaryMuscle)?.primaryMuscle;
+  if (firstMuscle) {
+    return {
+      label: formatMuscleLabel(firstMuscle),
+      className: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
+      iconBg: 'bg-[var(--accent-fill)]/12 text-[var(--accent-text)]',
+    };
+  }
+  return {
+    label: 'Fuerza',
+    className: 'bg-violet-500/15 text-violet-600 dark:text-violet-400',
+    iconBg: 'bg-[var(--accent-fill)]/12 text-[var(--accent-text)]',
+  };
+}
 
 function getRoutineSummaryLine(routine: WorkoutRoutineRecord): string {
   const estMin = estimateRoutineDurationMin(routine);
@@ -88,13 +134,60 @@ function formatShortDate(dateStr: string): string {
   }
 }
 
+function buildLast7DaysSeries(
+  todayStr: string,
+  workouts: WorkoutEntryRecord[],
+  todayMinutes: number,
+  todayCalories: number
+): DailyActivityPoint[] {
+  const [y, m, d] = todayStr.split('-').map(Number);
+  const anchor = y && m && d ? new Date(y, m - 1, d) : new Date();
+
+  const byDate = new Map<string, { minutes: number; calories: number; workouts: number }>();
+  for (const w of workouts) {
+    const prev = byDate.get(w.date) ?? { minutes: 0, calories: 0, workouts: 0 };
+    byDate.set(w.date, {
+      minutes: prev.minutes + (w.durationMin || 0),
+      calories: prev.calories + (w.caloriesBurned || 0),
+      workouts: prev.workouts + 1,
+    });
+  }
+
+  const series: DailyActivityPoint[] = [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const dt = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - offset);
+    const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+      dt.getDate()
+    ).padStart(2, '0')}`;
+    const isToday = offset === 0;
+    const agg = byDate.get(iso) ?? { minutes: 0, calories: 0, workouts: 0 };
+    const dayOfWeek = dt.getDay();
+
+    series.push({
+      date: iso,
+      shortLabel: WEEKDAY_SHORT_ES[dayOfWeek],
+      fullLabel: WEEKDAY_FULL_ES[dayOfWeek],
+      minutes: isToday ? Math.max(agg.minutes, todayMinutes) : agg.minutes,
+      calories: isToday ? Math.max(agg.calories, todayCalories) : agg.calories,
+      workouts: agg.workouts,
+      isToday,
+    });
+  }
+
+  return series;
+}
+
 export default function FitnessPage() {
-  const [showHistory, setShowHistory] = useState(false);
   const [overview, setOverview] = useState<FitnessOverviewResponse | null>(null);
   const [routines, setRoutines] = useState<WorkoutRoutineRecord[]>([]);
   const [trainingPlans, setTrainingPlans] = useState<TrainingPlanRecord[]>([]);
   const [historyWorkouts, setHistoryWorkouts] = useState<WorkoutEntryRecord[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const [showTemplates, setShowTemplates] = useState<boolean | null>(null);
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(5);
+  const [devDataset, setDevDataset] = useState<DevDataset>(() => readDevDataset());
+  const isDevDataset = IS_DEV_BUILD && devDataset !== 'demo';
 
   const [builderOpen, setBuilderOpen] = useState(false);
   const [editingRoutine, setEditingRoutine] = useState<WorkoutRoutineRecord | null>(null);
@@ -114,6 +207,8 @@ export default function FitnessPage() {
   const [manualDraft, setManualDraft] = useState<TrainingPlanPayload | null>(null);
   const [manualExistingPlanId, setManualExistingPlanId] = useState<string | undefined>(undefined);
 
+  const historySectionRef = useRef<HTMLElement | null>(null);
+
   const {
     isActive: hasActiveWorkout,
     openPreStartPicker,
@@ -128,6 +223,24 @@ export default function FitnessPage() {
   const storeTodayStats = useHealthStore((s) => s.dailyStatsByDate[today]);
   const storeTodayWorkoutMin = storeTodayStats?.totalWorkoutMin;
   const recentWorkoutsInStore = useHealthStore((s) => s.recentWorkouts);
+
+  const devData = useMemo(
+    () =>
+      IS_DEV_BUILD
+        ? buildDevFitnessData(devDataset, today, {
+            overview,
+            routines,
+            trainingPlans,
+            historyWorkouts,
+          })
+        : { overview, routines, trainingPlans, historyWorkouts },
+    [devDataset, today, overview, routines, trainingPlans, historyWorkouts]
+  );
+
+  const effectiveOverview = devData.overview;
+  const effectiveRoutines = devData.routines;
+  const effectivePlans = devData.trainingPlans;
+  const effectiveHistory = devData.historyWorkouts;
 
   const loadFitnessData = useCallback(async () => {
     try {
@@ -152,6 +265,25 @@ export default function FitnessPage() {
     void loadFitnessData();
   }, [loadFitnessData]);
 
+  // Deep link support from global LogWorkoutMenu (?ai=1)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('ai') === '1') {
+      params.delete('ai');
+      const nextUrl = params.toString()
+        ? `${window.location.pathname}?${params.toString()}`
+        : window.location.pathname;
+      window.history.replaceState({}, '', nextUrl);
+      const timer = window.setTimeout(() => {
+        setAiInitialPrompt(undefined);
+        setAiEditingPlan(null);
+        setAiPlannerOpen(true);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, []);
+
   useEffect(() => {
     if (!didInitialMountRef.current) {
       didInitialMountRef.current = true;
@@ -165,9 +297,13 @@ export default function FitnessPage() {
   }, [recentWorkoutsInStore, storeTodayWorkoutMin, loadFitnessData]);
 
   const activePlan = useMemo(
-    () => trainingPlans.find((p) => p.isActive) ?? trainingPlans[0] ?? null,
-    [trainingPlans]
+    () => effectivePlans.find((p) => p.isActive) ?? effectivePlans[0] ?? null,
+    [effectivePlans]
   );
+
+  const handleOpenHistory = useCallback(() => {
+    historySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
 
   const handlePlanSaved = useCallback((saved: TrainingPlanRecord) => {
     setTrainingPlans((prev) => {
@@ -249,6 +385,19 @@ export default function FitnessPage() {
     startFromRoutine(routine);
   };
 
+  const handleAdaptRoutineWithAi = (routine: WorkoutRoutineRecord) => {
+    const exerciseNames = routine.exercises
+      .slice(0, 6)
+      .map((ex) => ex.exerciseName)
+      .join(', ');
+    const prompt = exerciseNames
+      ? `Tomá como base la rutina "${routine.name}" (${exerciseNames}) y adaptala a mi semana para cumplir ${requiredMin} min por día.`
+      : `Tomá como base la rutina "${routine.name}" y adaptala a mi plan semanal.`;
+    setAiInitialPrompt(prompt);
+    setAiEditingPlan(activePlan);
+    setAiPlannerOpen(true);
+  };
+
   const handleStartFree = () => {
     if (hasActiveWorkout) {
       setMinimized(false);
@@ -302,155 +451,145 @@ export default function FitnessPage() {
     });
   };
 
-  const todayMinutes = Math.max(
-    overview?.todayMinutes ?? 0,
-    storeTodayStats?.totalWorkoutMin ?? 0
-  );
-  const requiredMin = overview?.requiredWorkoutMin ?? 45;
-  const progressPct = Math.min(100, Math.round((todayMinutes / requiredMin) * 100));
-  const dailyDone = todayMinutes >= requiredMin;
+  const handleOptimizeFromProgress = () => {
+    const trainedMuscles = (effectiveOverview?.muscleDistribution ?? [])
+      .slice(0, 4)
+      .map((m) => `${formatMuscleLabel(m.muscle)} (${m.sets} series)`)
+      .join(', ');
+    const weeklyWorkouts = effectiveOverview?.weekly.workouts ?? 0;
+    const weeklyMinutes = effectiveOverview?.weekly.minutes ?? 0;
 
-  const ringRadius = 30;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringDashOffset = ringCircumference * (1 - progressPct / 100);
+    const prompt = trainedMuscles
+      ? `Esta semana llevo ${weeklyWorkouts} sesiones (${weeklyMinutes} min) con foco en ${trainedMuscles}. Revisá mi plan y equilibralo para cubrir los grupos musculares que menos trabajé.`
+      : `Esta semana llevo ${weeklyWorkouts} sesiones (${weeklyMinutes} min). Armame o ajustá un plan progresivo para llegar cómodo a ${requiredMin} min diarios.`;
+
+    setAiInitialPrompt(prompt);
+    setAiEditingPlan(activePlan);
+    setAiPlannerOpen(true);
+  };
+
+  const todayMinutes = isDevDataset
+    ? (effectiveOverview?.todayMinutes ?? 0)
+    : Math.max(effectiveOverview?.todayMinutes ?? 0, storeTodayStats?.totalWorkoutMin ?? 0);
+  const requiredMin = effectiveOverview?.requiredWorkoutMin ?? 45;
+
+  const todayCalories = useMemo(() => {
+    const fromHistory = effectiveHistory
+      .filter((w) => w.date === today)
+      .reduce((acc, w) => acc + (w.caloriesBurned || 0), 0);
+    return isDevDataset ? fromHistory : Math.max(fromHistory, storeTodayStats?.burned ?? 0);
+  }, [effectiveHistory, today, storeTodayStats?.burned, isDevDataset]);
+
+  const dailySeries = useMemo(
+    () => buildLast7DaysSeries(today, effectiveHistory, todayMinutes, todayCalories),
+    [today, effectiveHistory, todayMinutes, todayCalories]
+  );
+
+  const weeklyWorkouts = effectiveOverview?.weekly.workouts ?? 0;
+  const weeklyMinutes = effectiveOverview?.weekly.minutes ?? 0;
+  const weeklyVolumeKg = effectiveOverview?.weekly.volumeKg ?? 0;
+  const weeklyCalories = effectiveOverview?.weekly.caloriesBurned ?? 0;
+  const avgKcalPerSession =
+    weeklyWorkouts > 0 ? Math.round(weeklyCalories / weeklyWorkouts) : 0;
 
   const maxMuscleSets = useMemo(() => {
-    if (!overview?.muscleDistribution?.length) return 1;
-    return Math.max(1, ...overview.muscleDistribution.map((m) => m.sets));
-  }, [overview]);
+    if (!effectiveOverview?.muscleDistribution?.length) return 1;
+    return Math.max(1, ...effectiveOverview.muscleDistribution.map((m) => m.sets));
+  }, [effectiveOverview]);
 
-  const hasSavedRoutines = routines.length > 0;
-  const recentPreview = historyWorkouts.slice(0, 3);
+  const hasSavedRoutines = effectiveRoutines.length > 0;
+  const templatesExpanded = showTemplates ?? !hasSavedRoutines;
+  const visibleHistory = effectiveHistory.slice(0, visibleHistoryCount);
 
-  if (loading && !overview && routines.length === 0 && !storeTodayStats) {
-    return <FitnessSkeleton />;
+  const devToggle = IS_DEV_BUILD ? (
+    <DevDatasetPicker
+      selected={devDataset}
+      onSelect={setDevDataset}
+      positionClassName="bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6"
+    />
+  ) : null;
+
+  if (!isDevDataset && loading && !overview && routines.length === 0 && !storeTodayStats) {
+    return (
+      <>
+        <FitnessSkeleton />
+        {devToggle}
+      </>
+    );
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4 pb-6">
-      {/* Compact Header */}
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--accent-text)]">
-            {showHistory ? 'Progreso' : 'Entrenamiento'}
-          </p>
-          <h1 className="mt-0.5 text-[28px] font-bold leading-[1.15] tracking-[-0.02em] text-[var(--text-primary)]">
-            {showHistory ? 'Historial' : 'Fitness'}
-          </h1>
-        </div>
+    <div className="mx-auto w-full max-w-3xl space-y-6 pb-8">
+      {devToggle}
+      {/* Clean Minimalist Header (no forced tab chrome) */}
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-[28px] font-extrabold leading-[1.1] tracking-[-0.03em] text-[var(--text-primary)]">
+          Fitness
+        </h1>
 
-        {showHistory && (
-          <button
-            type="button"
-            onClick={() => setShowHistory(false)}
-            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-xs font-bold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Volver
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            setEditingRoutine(null);
+            setBuilderOpen(true);
+          }}
+          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+        >
+          <Plus className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
+          Nueva rutina
+        </button>
       </div>
 
-      {/* MAIN VIEW */}
-      {!showHistory && (
-        <div className="space-y-5">
-          {/* Hero Daily Balance Card (Progress Ring + Single Focused Primary CTA) */}
-          <section
-            aria-label="Meta diaria de entrenamiento"
-            className="rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5"
-          >
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-[var(--text-muted)]">Meta de hoy</p>
-                <div className="mt-0.5 flex items-baseline gap-1.5 tabular-nums">
-                  <span className="text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-                    {todayMinutes}
-                  </span>
-                  <span className="text-sm font-medium text-[var(--text-muted)]">
-                    / {requiredMin} min
-                  </span>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                      dailyDone
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-[var(--accent-fill)]/15 text-[var(--accent-text)]'
-                    }`}
-                  >
-                    {dailyDone ? (
-                      <>
-                        <CheckCircle2 className="h-3 w-3" />
-                        Cumplido
-                      </>
-                    ) : (
-                      `Faltan ${requiredMin - todayMinutes} min`
-                    )}
-                  </span>
-                  {overview?.weekly && (
-                    <span className="text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
-                      {overview.weekly.workouts} ses. · {overview.weekly.minutes}m (7d)
-                    </span>
-                  )}
-                </div>
-              </div>
+      {/* 1. HERO: Bento Balance & Concentric Rings + 2-Col Bento Strip */}
+      <FitnessBalanceHero
+        todayMinutes={todayMinutes}
+        requiredMin={requiredMin}
+        todayCalories={todayCalories}
+        weeklyWorkouts={weeklyWorkouts}
+        weeklyMinutes={weeklyMinutes}
+        dailySeries={dailySeries}
+        hasActiveWorkout={hasActiveWorkout}
+        onStartPrimary={handleStartFree}
+        onOpenLogModal={() => openLogWorkoutModal(true)}
+        onOpenHistory={handleOpenHistory}
+      />
 
-              {/* Clean Circular Progress Ring */}
-              <div className="relative flex h-[74px] w-[74px] shrink-0 items-center justify-center">
-                <svg className="h-[74px] w-[74px] -rotate-90" viewBox="0 0 74 74" aria-hidden="true">
-                  <circle
-                    cx="37"
-                    cy="37"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="6"
-                    className="text-[var(--progress-track)]"
-                  />
-                  <circle
-                    cx="37"
-                    cy="37"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="6"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={ringDashOffset}
-                    className={`transition-[stroke-dashoffset] duration-500 ease-out ${
-                      dailyDone ? 'text-emerald-500' : 'text-[var(--accent-fill)]'
-                    }`}
-                  />
-                </svg>
-                <span className="absolute text-sm font-bold text-[var(--text-primary)] tabular-nums">
-                  {progressPct}%
-                </span>
-              </div>
-            </div>
+      {/* 2. ACTIVE PLAN & AI COACH */}
+      <TodayPlanHeroCard
+        plans={effectivePlans}
+        activePlan={activePlan}
+        todayMinutes={todayMinutes}
+        requiredMin={requiredMin}
+        onOpenAiPlanner={(opts) => {
+          setAiInitialPrompt(opts?.initialPrompt);
+          setAiEditingPlan(opts?.editActivePlan ? activePlan : null);
+          setAiPlannerOpen(true);
+        }}
+        onOpenManualBuilder={(plan) => {
+          setManualEditingPlan(plan ?? null);
+          setManualDraft(null);
+          setManualExistingPlanId(plan?.id);
+          setManualPlanOpen(true);
+        }}
+        onSelectActivePlan={handleSelectActivePlan}
+        onStartSlot={handleStartSlot}
+      />
 
-            <button
-              type="button"
-              onClick={handleStartFree}
-              className="mt-4 flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[var(--accent-fill)] px-4 text-sm font-bold text-[var(--on-accent)] shadow-sm transition-transform active:scale-[0.98] hover:bg-[var(--accent-fill-hover)]"
-            >
-              <Play className="h-4 w-4 fill-current" />
-              <span>{hasActiveWorkout ? 'Seguir sesión en vivo' : 'Entrenar ahora'}</span>
-            </button>
-          </section>
-
-          {/* 3-Column Quick Actions Row */}
-          <section aria-label="Acciones rápidas" className="grid grid-cols-3 gap-2.5">
-            <button
-              type="button"
-              onClick={() => openLogWorkoutModal(true)}
-              className="flex min-h-[74px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2 transition-colors hover:bg-[var(--surface-inset)] active:scale-95"
-            >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500 dark:text-amber-400">
-                <History className="h-4 w-4" />
+      {/* 3. RUTINAS (Saved + Collapsible Starter Templates) */}
+      <section className="space-y-3" aria-label="Rutinas de entrenamiento">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[16px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+              Mis rutinas
+            </h2>
+            {hasSavedRoutines ? (
+              <span className="rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-muted)] tabular-nums">
+                {effectiveRoutines.length}
               </span>
-              <span className="text-[11px] font-semibold text-[var(--text-primary)]">Registrar</span>
-            </button>
+            ) : null}
+          </div>
 
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -458,404 +597,420 @@ export default function FitnessPage() {
                 setAiEditingPlan(activePlan);
                 setAiPlannerOpen(true);
               }}
-              className="flex min-h-[74px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2 transition-colors hover:bg-[var(--surface-inset)] active:scale-95"
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-[var(--accent-fill)]/12 px-3 text-xs font-semibold text-[var(--accent-text)] transition-colors hover:bg-[var(--accent-fill)]/20 active:scale-95"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-500/15 text-rose-500 dark:text-rose-400">
-                <Sparkles className="h-4 w-4" />
-              </span>
-              <span className="text-[11px] font-semibold text-[var(--text-primary)]">Plan IA</span>
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              Crear con IA
             </button>
-
             <button
               type="button"
-              onClick={() => setShowHistory(true)}
-              className="flex min-h-[74px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2 transition-colors hover:bg-[var(--surface-inset)] active:scale-95"
+              onClick={() => setShowTemplates(!templatesExpanded)}
+              aria-expanded={templatesExpanded}
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--surface-inset)] text-[var(--text-secondary)]">
-                <BarChart3 className="h-4 w-4" />
-              </span>
-              <span className="text-[11px] font-semibold text-[var(--text-primary)]">Historial</span>
+              <span>Plantillas</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                  templatesExpanded ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
             </button>
-          </section>
+          </div>
+        </div>
 
-          {/* Dynamic AI-First / Manual Training Plan Hero */}
-          <TodayPlanHeroCard
-            plans={trainingPlans}
-            activePlan={activePlan}
-            onOpenAiPlanner={(opts) => {
-              setAiInitialPrompt(opts?.initialPrompt);
-              setAiEditingPlan(opts?.editActivePlan ? activePlan : null);
-              setAiPlannerOpen(true);
-            }}
-            onOpenManualBuilder={(plan) => {
-              setManualEditingPlan(plan ?? null);
-              setManualDraft(null);
-              setManualExistingPlanId(plan?.id);
-              setManualPlanOpen(true);
-            }}
-            onSelectActivePlan={handleSelectActivePlan}
-            onStartSlot={handleStartSlot}
-          />
-
-          {/* Saved Routines (Compact Rows — tap for preview, Play for instant start) */}
-          {hasSavedRoutines && (
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between px-0.5">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  Mis rutinas
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingRoutine(null);
-                    setBuilderOpen(true);
-                  }}
-                  className="inline-flex min-h-8 cursor-pointer items-center gap-1 text-xs font-bold text-[var(--accent-text)]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Nueva
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {routines.map((routine) => (
-                  <article
-                    key={routine.id}
-                    className="flex items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2 pl-3 transition-colors hover:border-[var(--border-control)]/50"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setPreviewRoutine({ routine, isSaved: true })}
-                      className="flex min-h-[48px] min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
-                    >
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-fill)]/12 text-[var(--accent-text)]">
-                        <Dumbbell className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="truncate text-sm font-bold text-[var(--text-primary)]">
-                          {routine.name}
-                        </h3>
-                        <p className="mt-0.5 truncate text-xs text-[var(--text-muted)] tabular-nums">
-                          {getRoutineSummaryLine(routine)}
-                        </p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleStartRoutine(routine)}
-                      aria-label={`Empezar ${routine.name}`}
-                      className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[var(--accent-fill)]/15 text-[var(--accent-text)] transition-all hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] active:scale-95"
-                    >
-                      <Play className="h-4 w-4 fill-current" />
-                    </button>
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Starter / Quick Routines (Compact Rows) */}
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between px-0.5">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                {hasSavedRoutines ? 'Plantillas sugeridas' : 'Rutinas rápidas'}
-              </h2>
-              {!hasSavedRoutines && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingRoutine(null);
-                    setBuilderOpen(true);
-                  }}
-                  className="inline-flex min-h-8 cursor-pointer items-center gap-1 text-xs font-bold text-[var(--accent-text)]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Crear manual
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {STARTER_ROUTINES.map((tpl) => (
+        {hasSavedRoutines && (
+          <div className="divide-y divide-[var(--divider)] overflow-hidden rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+            {effectiveRoutines.map((routine) => {
+              const badge = getRoutineCategoryBadge(routine);
+              return (
                 <article
-                  key={tpl.id}
-                  className="flex items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2 pl-3 transition-colors hover:border-[var(--border-control)]/50"
+                  key={routine.id}
+                  className="flex items-center gap-3 px-3.5 py-3 transition-colors hover:bg-[var(--surface-inset)]/60 sm:px-4"
                 >
                   <button
                     type="button"
-                    onClick={() => setPreviewRoutine({ routine: tpl, isSaved: false })}
-                    className="flex min-h-[48px] min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                    onClick={() => setPreviewRoutine({ routine, isSaved: true })}
+                    className="flex min-h-[48px] min-w-0 flex-1 cursor-pointer items-center gap-3.5 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                   >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-inset)] text-[var(--accent-text)]">
-                      <Dumbbell className="h-4 w-4" />
+                    <span
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${badge.iconBg}`}
+                    >
+                      <Dumbbell className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <h3 className="truncate text-sm font-bold text-[var(--text-primary)]">
-                        {tpl.name}
-                      </h3>
+                      <div className="flex items-center gap-2">
+                        <h3 className="truncate text-sm font-bold text-[var(--text-primary)]">
+                          {routine.name}
+                        </h3>
+                        <span
+                          className={`hidden shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold sm:inline-block ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
                       <p className="mt-0.5 truncate text-xs text-[var(--text-muted)] tabular-nums">
-                        {getRoutineSummaryLine(tpl)}
+                        {getRoutineSummaryLine(routine)}
                       </p>
                     </div>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => handleStartRoutine(tpl)}
-                    aria-label={`Empezar ${tpl.name}`}
-                    className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[var(--accent-fill)]/15 text-[var(--accent-text)] transition-all hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] active:scale-95"
+                    onClick={() => handleStartRoutine(routine)}
+                    aria-label={`Empezar ${routine.name}`}
+                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                   >
-                    <Play className="h-4 w-4 fill-current" />
+                    <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {templatesExpanded && (
+          <div className="space-y-2">
+            {hasSavedRoutines && (
+              <p className="px-1 text-xs font-semibold text-[var(--text-muted)]">
+                Plantillas sugeridas
+              </p>
+            )}
+            <div className="divide-y divide-[var(--divider)] overflow-hidden rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+              {STARTER_ROUTINES.map((tpl) => {
+                const badge = getRoutineCategoryBadge(tpl);
+                return (
+                  <article
+                    key={tpl.id}
+                    className="flex items-center gap-3 px-3.5 py-3 transition-colors hover:bg-[var(--surface-inset)]/60 sm:px-4"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPreviewRoutine({ routine: tpl, isSaved: false })}
+                      className="flex min-h-[48px] min-w-0 flex-1 cursor-pointer items-center gap-3.5 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                    >
+                      <span
+                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${badge.iconBg}`}
+                      >
+                        <Dumbbell className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <h3 className="truncate text-sm font-bold text-[var(--text-primary)]">
+                            {tpl.name}
+                          </h3>
+                          <span
+                            className={`hidden shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold sm:inline-block ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-[var(--text-muted)] tabular-nums">
+                          {getRoutineSummaryLine(tpl)}
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleStartRoutine(tpl)}
+                      aria-label={`Empezar ${tpl.name}`}
+                      className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                    >
+                      <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 4. PROGRESO SEMANAL (7-Day Chart + Energy/Volume + Muscles/PRs) */}
+      <div className="space-y-3">
+        <WeeklyActivityChartCard
+          dailySeries={dailySeries}
+          requiredMin={requiredMin}
+          weeklyMinutes={weeklyMinutes}
+          weeklyWorkouts={weeklyWorkouts}
+        />
+
+        <section
+          aria-label="Resumen de energía y volumen semanal"
+          className="grid grid-cols-2 gap-3"
+        >
+          <div className="min-w-0 overflow-hidden rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4">
+            <div className="flex items-center gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+              <p className="truncate text-xs font-semibold text-[var(--text-secondary)]">
+                Energía (7d)
+              </p>
+            </div>
+            <p className="mt-2.5 truncate text-2xl font-extrabold tracking-[-0.025em] text-[var(--text-primary)] tabular-nums">
+              {Math.round(weeklyCalories).toLocaleString('es-AR')}
+              <span className="ml-1 text-xs font-semibold text-[var(--text-muted)]">kcal</span>
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--text-muted)] tabular-nums">
+              {avgKcalPerSession > 0
+                ? `~${avgKcalPerSession.toLocaleString('es-AR')} kcal por sesión`
+                : 'Sin sesiones esta semana'}
+            </p>
+          </div>
+
+          <div className="min-w-0 overflow-hidden rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4">
+            <div className="flex items-center gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <Dumbbell className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+              <p className="truncate text-xs font-semibold text-[var(--text-secondary)]">
+                Volumen (7d)
+              </p>
+            </div>
+            <p className="mt-2.5 truncate text-2xl font-extrabold tracking-[-0.025em] text-[var(--text-primary)] tabular-nums">
+              {new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 }).format(weeklyVolumeKg)}
+              <span className="ml-1 text-xs font-semibold text-[var(--text-muted)]">kg</span>
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+              {weeklyVolumeKg > 0 ? 'Carga total en fuerza' : 'Registrá series con peso'}
+            </p>
+          </div>
+        </section>
+
+        {effectiveOverview &&
+          (effectiveOverview.muscleDistribution.length > 0 || effectiveOverview.topLifts.length > 0) && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {effectiveOverview.muscleDistribution.length > 0 && (
+                <section className="min-w-0 overflow-hidden rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                      <Activity className="h-4 w-4 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
+                      Músculos (7d)
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={handleOptimizeFromProgress}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[var(--accent-fill)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-text)] transition-colors hover:bg-[var(--accent-fill)]/20"
+                    >
+                      <Sparkles className="h-3 w-3" aria-hidden="true" />
+                      Equilibrar IA
+                    </button>
+                  </div>
+                  <div className="mt-3.5 space-y-3">
+                    {effectiveOverview.muscleDistribution.map((item) => (
+                      <div key={item.muscle}>
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="min-w-0 truncate font-semibold text-[var(--text-primary)]">
+                            {formatMuscleLabel(item.muscle)}
+                          </span>
+                          <span className="shrink-0 font-semibold text-[var(--text-muted)] tabular-nums">
+                            {item.sets.toLocaleString('es-AR')}{' '}
+                            {item.sets === 1 ? 'serie' : 'series'}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[var(--progress-track)]">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent-fill)]"
+                            style={{
+                              width: `${Math.round((item.sets / maxMuscleSets) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {effectiveOverview.topLifts.length > 0 && (
+                <section className="min-w-0 overflow-hidden rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5">
+                  <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                    <Award className="h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+                    Mejores marcas (30d)
+                  </h2>
+                  <ul className="mt-3.5 divide-y divide-[var(--divider)]">
+                    {effectiveOverview.topLifts.map((lift) => (
+                      <li
+                        key={lift.exerciseId}
+                        className="flex items-center justify-between gap-2 py-2.5 text-xs first:pt-0 last:pb-0"
+                      >
+                        <span
+                          dir="auto"
+                          className="min-w-0 flex-1 truncate font-semibold text-[var(--text-primary)]"
+                        >
+                          {lift.exerciseName}
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/15 px-2.5 py-0.5 font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                          {new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 }).format(
+                            lift.maxWeightKg
+                          )}{' '}
+                          kg
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )}
+      </div>
+
+      {/* 5. HISTORIAL DE SESIONES (Anchor for Balance de hoy Clock icon) */}
+      <section
+        id="historial-sesiones"
+        ref={historySectionRef}
+        className="scroll-mt-4 space-y-3"
+      >
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[16px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+              Historial de sesiones
+            </h2>
+            {effectiveHistory.length > 0 ? (
+              <span className="rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-muted)] tabular-nums">
+                {effectiveHistory.length}
+              </span>
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => openLogWorkoutModal(true)}
+            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)]"
+          >
+            <Plus className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+            Registrar
+          </button>
+        </div>
+
+        {!isDevDataset && loading ? (
+          <div className="h-24 animate-pulse rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)]" />
+        ) : effectiveHistory.length === 0 ? (
+          <div className="rounded-[24px] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 text-center">
+            <p className="text-sm font-bold text-[var(--text-primary)]">
+              Aún no tenés entrenamientos registrados
+            </p>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Empezá tu primera sesión desde arriba o registrá una actividad pasada.
+            </p>
+            <button
+              type="button"
+              onClick={() => openLogWorkoutModal(true)}
+              className="mt-3.5 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--accent-fill)] px-4 text-xs font-bold text-[var(--on-accent)] transition-colors hover:bg-[var(--accent-fill-hover)]"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Registrar entrenamiento
+            </button>
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+            <div className="divide-y divide-[var(--divider)]">
+              {visibleHistory.map((workout) => (
+                <article
+                  key={workout.id}
+                  className="flex items-center gap-1 px-2 py-1.5"
+                >
+                  <button
+                    type="button"
+                    data-session-trigger
+                    onClick={() => setSelectedWorkout(workout)}
+                    className="flex min-h-[56px] min-w-0 flex-1 cursor-pointer items-center justify-between gap-2.5 rounded-2xl px-3 py-2 text-left touch-manipulation select-none transition-colors hover:bg-[var(--surface-inset)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3
+                          dir="auto"
+                          className="truncate text-sm font-bold text-[var(--text-primary)]"
+                        >
+                          {workout.title || SPORT_LABELS_ES[workout.sport] || workout.sport}
+                        </h3>
+                        {workout.date === today && (
+                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                            Hoy
+                          </span>
+                        )}
+                        {workout.source === 'strava' && (
+                          <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold text-orange-600 dark:text-orange-400">
+                            Strava
+                          </span>
+                        )}
+                        {workout.source === 'tracker' && (
+                          <span className="rounded-full bg-[var(--accent-fill)]/12 px-2 py-0.5 text-[10px] font-bold text-[var(--accent-text)]">
+                            En vivo
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)] tabular-nums">
+                        <span>{formatShortDate(workout.date)}</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                          {workout.durationMin.toLocaleString('es-AR')} min
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Flame className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400" aria-hidden="true" />
+                          {Math.round(workout.caloriesBurned).toLocaleString('es-AR')} kcal
+                        </span>
+                        {workout.loadVolumeKg ? (
+                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                            <Dumbbell className="h-3.5 w-3.5" aria-hidden="true" />
+                            {Math.round(workout.loadVolumeKg).toLocaleString('es-AR')} kg
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteWorkout(workout.id)}
+                    aria-label="Eliminar entrenamiento"
+                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] transition-colors active:scale-95 hover:bg-red-500/10 hover:text-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </article>
               ))}
             </div>
-          </section>
 
-          {/* Compact Recent Sessions Preview */}
-          {recentPreview.length > 0 && (
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between px-0.5">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  Recientes
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setShowHistory(true)}
-                  className="inline-flex min-h-8 cursor-pointer items-center gap-0.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                >
-                  Ver todo
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              <div className="divide-y divide-[var(--divider)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-                {recentPreview.map((workout) => (
+            {effectiveHistory.length > 5 && (
+              <div className="flex items-center justify-center gap-3 border-t border-[var(--divider)] bg-[var(--surface-inset)]/60 px-4 py-2">
+                {visibleHistoryCount < effectiveHistory.length && (
                   <button
-                    key={workout.id}
                     type="button"
-                    onClick={() => setSelectedWorkout(workout)}
-                    className="flex min-h-[56px] w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--surface-inset)]"
+                    onClick={() => setVisibleHistoryCount((c) => c + 20)}
+                    className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 text-xs font-bold text-[var(--accent-text)] transition-colors hover:underline"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-inset)] text-[var(--accent-text)]">
-                        <Flame className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                          {workout.title || SPORT_LABELS_ES[workout.sport] || workout.sport}
-                        </p>
-                        <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                          {formatShortDate(workout.date)} · {Math.round(workout.caloriesBurned)} kcal
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-1.5 text-xs font-bold text-[var(--text-primary)] tabular-nums">
-                      <span>{workout.durationMin} min</span>
-                      <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
-                    </div>
+                    Ver más sesiones (
+                    {(effectiveHistory.length - visibleHistoryCount).toLocaleString('es-AR')}{' '}
+                    restantes)
                   </button>
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
-      )}
-
-      {/* HISTORY & PROGRESS VIEW */}
-      {showHistory && (
-        <div className="space-y-4">
-          <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5">
-              <p className="text-[11px] font-medium text-[var(--text-muted)]">Sesiones (7d)</p>
-              <p className="mt-1 text-2xl font-bold text-[var(--text-primary)] tabular-nums">
-                {overview?.weekly.workouts ?? 0}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5">
-              <p className="text-[11px] font-medium text-[var(--text-muted)]">Minutos (7d)</p>
-              <p className="mt-1 text-2xl font-bold text-[var(--accent-text)] tabular-nums">
-                {overview?.weekly.minutes ?? 0}m
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5">
-              <p className="text-[11px] font-medium text-[var(--text-muted)]">Peso movido</p>
-              <p className="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {overview?.weekly.volumeKg ?? 0}{' '}
-                <span className="text-xs font-medium">kg</span>
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5">
-              <p className="text-[11px] font-medium text-[var(--text-muted)]">Calorías est.</p>
-              <p className="mt-1 text-2xl font-bold text-amber-500 dark:text-amber-400 tabular-nums">
-                {overview?.weekly.caloriesBurned ?? 0}
-              </p>
-            </div>
-          </section>
-
-          {overview &&
-            (overview.muscleDistribution.length > 0 || overview.topLifts.length > 0) && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {overview.muscleDistribution.length > 0 && (
-                  <section className="rounded-[20px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4">
-                    <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                      <Activity className="h-4 w-4 text-[var(--accent-text)]" />
-                      Series por músculo (7 días)
-                    </h2>
-                    <div className="mt-3 space-y-2.5">
-                      {overview.muscleDistribution.map((item) => (
-                        <div key={item.muscle}>
-                          <div className="flex justify-between text-xs">
-                            <span className="font-medium text-[var(--text-primary)]">
-                              {formatMuscleLabel(item.muscle)}
-                            </span>
-                            <span className="font-bold text-[var(--text-muted)] tabular-nums">
-                              {item.sets} {item.sets === 1 ? 'serie' : 'series'}
-                            </span>
-                          </div>
-                          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--progress-track)]">
-                            <div
-                              className="h-full rounded-full bg-[var(--accent-fill)]"
-                              style={{
-                                width: `${Math.round((item.sets / maxMuscleSets) * 100)}%`,
-                              }}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
                 )}
-
-                {overview.topLifts.length > 0 && (
-                  <section className="rounded-[20px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4">
-                    <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                      <Award className="h-4 w-4 text-amber-500 dark:text-amber-400" />
-                      Tus mejores pesos (30 días)
-                    </h2>
-                    <ul className="mt-3 space-y-2">
-                      {overview.topLifts.map((lift) => (
-                        <li
-                          key={lift.exerciseId}
-                          className="flex items-center justify-between gap-2 rounded-xl bg-[var(--surface-inset)] px-3 py-2 text-xs"
-                        >
-                          <span className="truncate font-semibold text-[var(--text-primary)]">
-                            {lift.exerciseName}
-                          </span>
-                          <span className="shrink-0 font-bold text-amber-500 dark:text-amber-400 tabular-nums">
-                            Máx. {lift.maxWeightKg} kg
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-              </div>
-            )}
-
-          <section className="space-y-3">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              Sesiones recientes
-            </h2>
-            {loading ? (
-              <div className="h-24 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]" />
-            ) : historyWorkouts.length === 0 ? (
-              <div className="rounded-[20px] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-8 text-center">
-                <p className="text-sm font-semibold text-[var(--text-primary)]">
-                  Aún no tenés entrenamientos registrados
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  Empezá tu primera sesión desde Fitness o armá tu plan con IA.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowHistory(false);
-                    setAiInitialPrompt(undefined);
-                    setAiEditingPlan(null);
-                    setAiPlannerOpen(true);
-                  }}
-                  className="mt-3 inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--accent-fill)] px-4 text-xs font-bold text-[var(--on-accent)]"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Crear plan con IA
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {historyWorkouts.map((workout) => (
-                  <article
-                    key={workout.id}
-                    className="flex items-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1.5 transition-transform duration-100 ease-out has-[button[data-session-trigger]:active]:scale-[0.985]"
+                {visibleHistoryCount > 5 && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleHistoryCount(5)}
+                    className="flex min-h-10 cursor-pointer items-center justify-center px-2 text-xs font-semibold text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
                   >
-                    <button
-                      type="button"
-                      data-session-trigger
-                      onClick={() => setSelectedWorkout(workout)}
-                      className="flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left touch-manipulation select-none sm:hover:bg-[var(--surface-inset)]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="truncate text-sm font-bold text-[var(--text-primary)]">
-                            {workout.title || SPORT_LABELS_ES[workout.sport] || workout.sport}
-                          </h3>
-                          {workout.source === 'strava' && (
-                            <span className="rounded-md bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold text-orange-500 dark:text-orange-400">
-                              Strava
-                            </span>
-                          )}
-                          {workout.source === 'tracker' && (
-                            <span className="rounded-md bg-[var(--accent-fill)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--accent-text)]">
-                              En vivo
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)] tabular-nums">
-                          <span>{formatShortDate(workout.date)}</span>
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3.5 w-3.5" />
-                            {workout.durationMin} min
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Flame className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                            {Math.round(workout.caloriesBurned)} kcal
-                          </span>
-                          {workout.loadVolumeKg ? (
-                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                              <Dumbbell className="h-3.5 w-3.5" />
-                              {Math.round(workout.loadVolumeKg)} kg
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteWorkout(workout.id)}
-                      aria-label="Eliminar entrenamiento"
-                      className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-[var(--text-muted)] transition-transform duration-100 ease-out active:scale-95 touch-manipulation select-none sm:hover:bg-red-500/10 sm:hover:text-red-500"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </article>
-                ))}
+                    Mostrar menos
+                  </button>
+                )}
               </div>
             )}
-          </section>
-        </div>
-      )}
+          </div>
+        )}
+      </section>
 
-      {/* Routine Preview Sheet (Workout Details) */}
+      {/* Routine Preview Sheet (Workout Details + Adaptar con IA) */}
       <RoutinePreviewSheet
         routine={previewRoutine?.routine ?? null}
         isSavedRoutine={previewRoutine?.isSaved ?? false}
         onClose={() => setPreviewRoutine(null)}
         onStart={handleStartRoutine}
+        onAdaptWithAi={handleAdaptRoutineWithAi}
         onEdit={(routine) => {
           setEditingRoutine(routine);
           setBuilderOpen(true);

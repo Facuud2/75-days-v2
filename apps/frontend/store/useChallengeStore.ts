@@ -109,7 +109,7 @@ export interface ChallengeState {
   logDailyMetrics: (date: string, metrics: UpdateMetricsData) => Promise<void>;
 
   checkDailyReset: () => Promise<void>;
-  hydrateFromSync: (challengeData: any | null) => void;
+  hydrateFromSync: (challengeData: any | null, expectedSeq?: number) => void;
   applyWorkoutGoalSync: (goalSync: {
     synced?: boolean;
     date?: string;
@@ -130,6 +130,10 @@ let challengeSyncSeq = 0;
 let inFlightChallengePromise: Promise<void> | null = null;
 let lastReconciledDate: string | null = null;
 
+export function getChallengeSyncSeq(): number {
+  return challengeSyncSeq;
+}
+
 interface GoalSyncEntry {
   latestPayload: boolean | GoalProgressUpdatePayload;
   baselineCompleted: boolean;
@@ -139,7 +143,50 @@ interface GoalSyncEntry {
 }
 
 const goalSyncQueue = new Map<string, GoalSyncEntry>();
+const latestDateMutationSeq = new Map<string, number>();
 let goalSyncSeqCounter = 0;
+
+function sortGoalsByTemplates(
+  goals: Goal[],
+  templates?: ReadonlyArray<GoalTemplate>
+): Goal[] {
+  if (!Array.isArray(goals) || goals.length <= 1) {
+    return Array.isArray(goals) ? [...goals] : [];
+  }
+  if (!Array.isArray(templates) || templates.length === 0) {
+    return [...goals];
+  }
+
+  const orderByTemplateId = new Map<string, number>();
+  const orderByTitle = new Map<string, number>();
+  templates.forEach((tpl, idx) => {
+    const ord = typeof tpl.order === 'number' ? tpl.order : idx;
+    if (tpl.id && !orderByTemplateId.has(tpl.id)) {
+      orderByTemplateId.set(tpl.id, ord);
+    }
+    const normTitle = tpl.title?.trim().toLowerCase();
+    if (normTitle && !orderByTitle.has(normTitle)) {
+      orderByTitle.set(normTitle, ord);
+    }
+  });
+
+  const getRank = (g: Goal): number => {
+    if (g.templateId && orderByTemplateId.has(g.templateId)) {
+      return orderByTemplateId.get(g.templateId)!;
+    }
+    const normTitle = g.title?.trim().toLowerCase();
+    if (normTitle && orderByTitle.has(normTitle)) {
+      return orderByTitle.get(normTitle)!;
+    }
+    return Number.MAX_SAFE_INTEGER;
+  };
+
+  return [...goals].sort((a, b) => {
+    const rankDiff = getRank(a) - getRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    return String(a.id).localeCompare(String(b.id));
+  });
+}
 
 function roundMetric(val: number): number {
   return Math.round(val * 100) / 100;
@@ -242,12 +289,18 @@ const INITIAL_CHALLENGE_STATE = {
 };
 
 /** Normaliza las fechas ISO de Prisma ("2026-03-03T00:00:00.000Z") a "YYYY-MM-DD". */
-function normalizeLogs(dailyLogs: unknown): Record<string, DailyLog> {
+function normalizeLogs(
+  dailyLogs: unknown,
+  templates?: ReadonlyArray<GoalTemplate>
+): Record<string, DailyLog> {
   if (!Array.isArray(dailyLogs)) return {};
   return dailyLogs.reduce((acc: Record<string, DailyLog>, log: any) => {
     const dateKey =
       typeof log.date === 'string' ? log.date.slice(0, 10) : log.date;
-    acc[dateKey] = { ...log, date: dateKey, goals: log.goals ?? [] };
+    const goals = Array.isArray(log.goals)
+      ? sortGoalsByTemplates(log.goals, templates)
+      : [];
+    acc[dateKey] = { ...log, date: dateKey, goals };
     return acc;
   }, {});
 }
@@ -283,7 +336,12 @@ export const useChallengeStore = create<ChallengeState>()(
             if (seq !== challengeSyncSeq) return;
             if (restData && Object.keys(restData).length > 0) {
               const parsedLogs = Array.isArray(dailyLogs)
-                ? normalizeLogs(dailyLogs)
+                ? normalizeLogs(
+                    dailyLogs,
+                    Array.isArray(restData.customGoalsTemplate)
+                      ? restData.customGoalsTemplate
+                      : get().customGoalsTemplate
+                  )
                 : get().logs;
               const safeCurrentDay = restData.startDate
                 ? calculateCurrentDay(restData.startDate)
@@ -350,7 +408,12 @@ export const useChallengeStore = create<ChallengeState>()(
           }
           const { dailyLogs, periodGoals, ...restData } = response;
           const parsedLogs = Array.isArray(dailyLogs)
-            ? normalizeLogs(dailyLogs)
+            ? normalizeLogs(
+                dailyLogs,
+                Array.isArray(restData.customGoalsTemplate)
+                  ? restData.customGoalsTemplate
+                  : get().customGoalsTemplate
+              )
             : get().logs;
           set({
             ...restData,
@@ -403,7 +466,12 @@ export const useChallengeStore = create<ChallengeState>()(
           if (seq !== challengeSyncSeq) return;
           const { dailyLogs, periodGoals, ...restData } = response;
           const parsedLogs = Array.isArray(dailyLogs)
-            ? normalizeLogs(dailyLogs)
+            ? normalizeLogs(
+                dailyLogs,
+                Array.isArray(restData.customGoalsTemplate)
+                  ? restData.customGoalsTemplate
+                  : get().customGoalsTemplate
+              )
             : get().logs;
           set({
             ...restData,
@@ -513,6 +581,7 @@ export const useChallengeStore = create<ChallengeState>()(
         if (existingEntry) {
           existingEntry.latestPayload = normalizedPayload;
           existingEntry.seq = ++goalSyncSeqCounter;
+          latestDateMutationSeq.set(date, existingEntry.seq);
           return new Promise<void>((resolve, reject) => {
             existingEntry.waiters.push({ resolve, reject });
           });
@@ -525,6 +594,7 @@ export const useChallengeStore = create<ChallengeState>()(
           seq: ++goalSyncSeqCounter,
           waiters: [],
         };
+        latestDateMutationSeq.set(date, entry.seq);
         goalSyncQueue.set(syncKey, entry);
 
         try {
@@ -557,26 +627,76 @@ export const useChallengeStore = create<ChallengeState>()(
               continue;
             }
 
-            if (goalSyncQueue.size <= 1) {
-              set((state) => {
-                const log = state.logs[date];
-                if (!log) return state;
-                return {
-                  logs: {
-                    ...state.logs,
-                    [date]: {
-                      ...log,
-                      status: (response as any).status ?? log.status,
-                      goals: Array.isArray((response as any).goals) && (response as any).goals.length > 0
-                        ? (response as any).goals
-                        : log.goals,
-                    },
+            const hasOtherInFlightForDate = Array.from(goalSyncQueue.keys()).some(
+              (k) => k !== syncKey && k.startsWith(`${date}:`)
+            );
+            const isLatestForDate =
+              targetSeq >= (latestDateMutationSeq.get(date) ?? 0);
+
+            set((state) => {
+              const log = state.logs[date];
+              if (!log) return state;
+
+              const serverGoals: Goal[] | null =
+                Array.isArray((response as any).goals) &&
+                (response as any).goals.length > 0
+                  ? (response as any).goals
+                  : null;
+
+              let nextGoals = log.goals;
+              if (serverGoals) {
+                if (String(goalId).startsWith('template-')) {
+                  // Reemplazar placeholders de plantilla con IDs reales preservando el orden
+                  nextGoals = sortGoalsByTemplates(
+                    serverGoals,
+                    state.customGoalsTemplate
+                  );
+                } else {
+                  // Actualizar SOLO la meta recién confirmada en su posición actual:
+                  // evita que respuestas concurrentes fuera de orden pisen otras metas
+                  // o reordenen la lista.
+                  const matchedServerGoal = serverGoals.find(
+                    (g) => g.id === goalId
+                  );
+                  if (matchedServerGoal) {
+                    nextGoals = log.goals.map((g) =>
+                      g.id === goalId
+                        ? {
+                            ...g,
+                            completed: matchedServerGoal.completed,
+                            currentValue:
+                              typeof matchedServerGoal.currentValue === 'number'
+                                ? matchedServerGoal.currentValue
+                                : g.currentValue,
+                          }
+                        : g
+                    );
+                  }
+                }
+              }
+
+              const canTrustDaySummary =
+                !hasOtherInFlightForDate && isLatestForDate;
+
+              return {
+                logs: {
+                  ...state.logs,
+                  [date]: {
+                    ...log,
+                    status: canTrustDaySummary
+                      ? (response as any).status ?? log.status
+                      : log.status,
+                    goals: nextGoals,
                   },
-                  streak: (response as any).challengeStreak ?? state.streak,
-                  points: (response as any).challengePoints ?? state.points,
-                };
-              });
-            }
+                },
+                streak: canTrustDaySummary
+                  ? (response as any).challengeStreak ?? state.streak
+                  : state.streak,
+                points: canTrustDaySummary
+                  ? (response as any).challengePoints ?? state.points
+                  : state.points,
+              };
+            });
             break;
           }
 
@@ -785,7 +905,10 @@ export const useChallengeStore = create<ChallengeState>()(
             return;
           }
 
-          const logsRecord = normalizeLogs(response.logs);
+          const logsRecord = normalizeLogs(
+            response.logs,
+            get().customGoalsTemplate
+          );
           if (logsRecord[todayKey]) {
             lastReconciledDate = todayKey;
           }
@@ -809,7 +932,15 @@ export const useChallengeStore = create<ChallengeState>()(
         }
       },
 
-      hydrateFromSync: (challengeData: any | null) => {
+      hydrateFromSync: (challengeData: any | null, expectedSeq?: number) => {
+        // Descartar snapshots de /api/sync si hubo mutaciones optimistas mientras
+        // el sync estaba en vuelo o si todavía hay mutaciones de metas pendientes.
+        if (
+          (expectedSeq !== undefined && expectedSeq !== challengeSyncSeq) ||
+          goalSyncQueue.size > 0
+        ) {
+          return;
+        }
         ++challengeSyncSeq;
         if (!challengeData || Object.keys(challengeData).length === 0) {
           set({ ...INITIAL_CHALLENGE_STATE });
@@ -817,7 +948,12 @@ export const useChallengeStore = create<ChallengeState>()(
         }
         const { dailyLogs, periodGoals, ...restData } = challengeData;
         const parsedLogs = Array.isArray(dailyLogs)
-          ? normalizeLogs(dailyLogs)
+          ? normalizeLogs(
+              dailyLogs,
+              Array.isArray(restData.customGoalsTemplate)
+                ? restData.customGoalsTemplate
+                : get().customGoalsTemplate
+            )
           : get().logs;
         const safeCurrentDay = restData.startDate
           ? calculateCurrentDay(restData.startDate)
@@ -887,6 +1023,7 @@ export const useChallengeStore = create<ChallengeState>()(
         inFlightChallengePromise = null;
         lastReconciledDate = null;
         goalSyncQueue.clear();
+        latestDateMutationSeq.clear();
         set({ ...INITIAL_CHALLENGE_STATE });
       },
     }),

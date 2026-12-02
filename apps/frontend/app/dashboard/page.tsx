@@ -223,6 +223,7 @@ export default function Dashboard() {
 
   const handleDismissTutorial = useCallback(() => {
     markTutorialSeen(user?.id);
+    setActiveTab('plan');
     closeTutorial();
   }, [user?.id, closeTutorial]);
 
@@ -1348,7 +1349,7 @@ export default function Dashboard() {
           onStepChange={(stepId) => {
             if (stepId === 'missions-create') {
               setActiveTab('missions');
-            } else if (stepId === 'daily-tasks' || stepId === 'daily-summary') {
+            } else {
               setActiveTab('plan');
             }
           }}

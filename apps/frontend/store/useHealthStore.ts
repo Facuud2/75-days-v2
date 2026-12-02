@@ -104,6 +104,12 @@ interface HealthStoreState {
     payload: CreateCustomFoodPayload,
     computedMacros: { calories: number; proteinG: number; carbG: number; fatG: number }
   ) => Promise<void>;
+  updateCustomFoodOptimistic: (
+    id: string,
+    payload: CreateCustomFoodPayload,
+    computedMacros: { calories: number; proteinG: number; carbG: number; fatG: number }
+  ) => Promise<void>;
+  deleteCustomFoodOptimistic: (id: string) => Promise<void>;
 
   applyOptimisticProfilePatch: (patch: UpdateProfilePayload) => void;
   setStravaConnected: (connected: boolean) => void;
@@ -684,7 +690,14 @@ export const useHealthStore = create<HealthStoreState>()(
 
       createCustomFoodOptimistic: async (payload, computedMacros) => {
         const prevCustomFoods = get().customFoods;
+        const sysIngs = get().systemIngredients;
         const tempId = `temp_food_${Date.now()}`;
+        const optimisticIngredients = payload.ingredients.map((i, idx) => ({
+          id: `${tempId}_ing_${idx}`,
+          ingredientId: i.ingredientId,
+          weightGrams: i.weightGrams,
+          ingredient: sysIngs.find((s) => s.id === i.ingredientId),
+        }));
         const optimisticFood: CustomFood = {
           id: tempId,
           userId: '',
@@ -695,6 +708,7 @@ export const useHealthStore = create<HealthStoreState>()(
           proteinG: Math.round(computedMacros.proteinG * 10) / 10,
           carbG: Math.round(computedMacros.carbG * 10) / 10,
           fatG: Math.round(computedMacros.fatG * 10) / 10,
+          ingredients: optimisticIngredients,
         };
 
         set({ customFoods: [optimisticFood, ...prevCustomFoods] });
@@ -704,6 +718,56 @@ export const useHealthStore = create<HealthStoreState>()(
           set((state) => ({
             customFoods: state.customFoods.map((f) => (f.id === tempId ? created : f)),
           }));
+        } catch (error) {
+          set({ customFoods: prevCustomFoods });
+          throw error;
+        }
+      },
+
+      updateCustomFoodOptimistic: async (id, payload, computedMacros) => {
+        const prevCustomFoods = get().customFoods;
+        const sysIngs = get().systemIngredients;
+        const optimisticIngredients = payload.ingredients.map((i, idx) => ({
+          id: `${id}_ing_${idx}`,
+          ingredientId: i.ingredientId,
+          weightGrams: i.weightGrams,
+          ingredient: sysIngs.find((s) => s.id === i.ingredientId),
+        }));
+        set((state) => ({
+          customFoods: state.customFoods.map((f) =>
+            f.id === id
+              ? {
+                  ...f,
+                  name: payload.name,
+                  description: payload.description ?? null,
+                  servingSize: payload.servingSize ?? null,
+                  calories: Math.round(computedMacros.calories * 10) / 10,
+                  proteinG: Math.round(computedMacros.proteinG * 10) / 10,
+                  carbG: Math.round(computedMacros.carbG * 10) / 10,
+                  fatG: Math.round(computedMacros.fatG * 10) / 10,
+                  ingredients: optimisticIngredients,
+                }
+              : f
+          ),
+        }));
+
+        try {
+          const updated = await healthService.updateCustomFood(id, payload);
+          set((state) => ({
+            customFoods: state.customFoods.map((f) => (f.id === id ? updated : f)),
+          }));
+        } catch (error) {
+          set({ customFoods: prevCustomFoods });
+          throw error;
+        }
+      },
+
+      deleteCustomFoodOptimistic: async (id) => {
+        const prevCustomFoods = get().customFoods;
+        set({ customFoods: prevCustomFoods.filter((f) => f.id !== id) });
+
+        try {
+          await healthService.deleteCustomFood(id);
         } catch (error) {
           set({ customFoods: prevCustomFoods });
           throw error;

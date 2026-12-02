@@ -8,7 +8,7 @@ interface WindowEntry {
 
 /**
  * Lightweight sliding-window in-memory rate limiter for external API proxy routes
- * (Strava sync/auth, FatSecret search/import). Fails closed with 429 + Retry-After.
+ * (Strava sync/auth). Fails closed with 429 + Retry-After.
  */
 export function createRateLimiter(options: {
     windowMs: number;

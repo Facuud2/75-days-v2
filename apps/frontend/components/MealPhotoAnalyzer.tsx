@@ -34,7 +34,7 @@ import {
 import toast from 'react-hot-toast';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { aiService, AiMealItem, blobToBase64 } from '@/lib/api/ai';
-import { FatSecretFoodItem, healthService, Ingredient } from '@/lib/api/health';
+import { healthService, Ingredient } from '@/lib/api/health';
 import {
   captureVideoFrameForAI,
   CompressedAiImage,
@@ -188,9 +188,6 @@ export default function MealPhotoAnalyzer({
   });
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogGrams, setCatalogGrams] = useState('100');
-  const [onlineResults, setOnlineResults] = useState<FatSecretFoodItem[]>([]);
-  const [isSearchingOnline, setIsSearchingOnline] = useState(false);
-  const [isImportingOnline, setIsImportingOnline] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -651,33 +648,7 @@ export default function MealPhotoAnalyzer({
     });
     setItems((prev) => [...prev, newItem]);
     setCatalogQuery('');
-    setOnlineResults([]);
     setIsAddingItem(false);
-  };
-
-  const handleSearchOnlineIngredient = async () => {
-    if (!catalogQuery.trim()) return;
-    setIsSearchingOnline(true);
-    try {
-      const res = await healthService.searchFood(catalogQuery.trim());
-      setOnlineResults(res.results || []);
-    } catch {
-      toast.error('No se pudo buscar online.');
-    } finally {
-      setIsSearchingOnline(false);
-    }
-  };
-
-  const handleImportOnlineIngredient = async (food: FatSecretFoodItem) => {
-    setIsImportingOnline(true);
-    try {
-      const ing = await healthService.importFatSecretFood(food.id);
-      handleAddCatalogIngredient(ing);
-    } catch {
-      toast.error('No se pudo importar el alimento.');
-    } finally {
-      setIsImportingOnline(false);
-    }
   };
 
   const handleResetToCamera = () => {
@@ -776,7 +747,7 @@ export default function MealPhotoAnalyzer({
 
       {/* STAGE 1: FULL-SCREEN BITEPAL CAMERA VIEWFINDER */}
       {stage === 'CAMERA' ? (
-        <div className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-[#18181b] text-white select-none">
+        <div className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-[#18181b] text-[#ffffff] select-none">
           {/* Live Camera Viewport with rounded bottom corners */}
           <div className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-b-[26px] bg-black">
             {/* Full-screen live camera feed */}
@@ -806,7 +777,7 @@ export default function MealPhotoAnalyzer({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar cámara"
-                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md transition-transform duration-100 active:scale-95"
+                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/40 text-[#ffffff] backdrop-blur-md transition-transform duration-100 active:scale-95"
               >
                 <X className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
               </button>
@@ -819,7 +790,7 @@ export default function MealPhotoAnalyzer({
                 className={`flex h-11 w-11 cursor-pointer items-center justify-center rounded-full backdrop-blur-md transition-all duration-100 active:scale-95 ${
                   flashOn
                     ? 'bg-amber-400 text-black shadow-lg'
-                    : 'bg-black/40 text-white'
+                    : 'bg-black/40 text-[#ffffff]'
                 } ${!flashSupported && cameraStatus === 'ready' ? 'opacity-65' : ''}`}
               >
                 {flashOn ? (
@@ -833,7 +804,7 @@ export default function MealPhotoAnalyzer({
             {/* Instruction Pill + Center Focus Frame (BitePal corner brackets) */}
             <div className="pointer-events-none relative z-10 flex flex-1 flex-col items-center justify-center px-6">
               <div className="mb-6 max-w-[310px] rounded-2xl bg-black/45 px-4 py-2.5 text-center backdrop-blur-md">
-                <p className="text-[13.5px] font-medium leading-snug text-white">
+                <p className="text-[13.5px] font-medium leading-snug text-[#ffffff]">
                   Escanea una comida o una etiqueta nutricional
                 </p>
               </div>
@@ -846,15 +817,15 @@ export default function MealPhotoAnalyzer({
 
                 {cameraStatus !== 'ready' ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
-                    <div className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 text-white backdrop-blur-md">
+                    <div className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#ffffff]/15 text-[#ffffff] backdrop-blur-md">
                       <Camera className="h-6 w-6" strokeWidth={2} aria-hidden="true" />
                     </div>
-                    <p className="text-[15px] font-semibold text-white">
+                    <p className="text-[15px] font-semibold text-[#ffffff]">
                       {cameraStatus === 'starting'
                         ? 'Iniciando cámara...'
                         : 'Sacá o subí una foto'}
                     </p>
-                    <p className="mt-1 text-[12px] leading-snug text-white/75">
+                    <p className="mt-1 text-[12px] leading-snug text-[#ffffff]/75">
                       Tocá el botón central o usá Galería / Teclado.
                     </p>
                   </div>
@@ -876,7 +847,7 @@ export default function MealPhotoAnalyzer({
                     type="button"
                     onClick={() => setAnalysisError(null)}
                     aria-label="Cerrar aviso"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/70 active:scale-95"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#ffffff]/70 active:scale-95"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -887,7 +858,7 @@ export default function MealPhotoAnalyzer({
                 <button
                   type="button"
                   onClick={onOpenCustomMeals}
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-black/45 px-5 py-2.5 text-[14px] font-semibold text-white backdrop-blur-md transition-transform duration-100 active:scale-95"
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-[#ffffff]/15 bg-black/45 px-5 py-2.5 text-[14px] font-semibold text-[#ffffff] backdrop-blur-md transition-transform duration-100 active:scale-95"
                 >
                   <Bookmark className="h-4 w-4 fill-current" aria-hidden="true" />
                   Mis comidas
@@ -904,7 +875,7 @@ export default function MealPhotoAnalyzer({
                   type="button"
                   onClick={() => galleryInputRef.current?.click()}
                   aria-label="Seleccionar foto de la galería"
-                  className="flex h-12 w-12 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-white/20 bg-white/12 text-white transition-transform duration-100 active:scale-95"
+                  className="flex h-12 w-12 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[#ffffff]/20 bg-[#ffffff]/12 text-[#ffffff] transition-transform duration-100 active:scale-95"
                 >
                   {thumbnailUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -939,7 +910,7 @@ export default function MealPhotoAnalyzer({
                     setStage('TEXT_INPUT');
                   }}
                   aria-label="Describir comida con teclado"
-                  className="flex h-12 w-12 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white transition-transform duration-100 active:scale-95"
+                  className="flex h-12 w-12 cursor-pointer items-center justify-center rounded-full bg-[#ffffff]/15 text-[#ffffff] transition-transform duration-100 active:scale-95"
                 >
                   <Keyboard className="h-5 w-5" aria-hidden="true" />
                 </button>
@@ -1019,7 +990,7 @@ export default function MealPhotoAnalyzer({
       {/* STAGE 3: FULL-SCREEN GOLDEN HALFTONE SCANNER ANALYZING STATE */}
       {stage === 'ANALYZING' ? (
         <div
-          className="fixed inset-0 z-[100] flex flex-col justify-end overflow-hidden bg-black text-white select-none"
+          className="fixed inset-0 z-[100] flex flex-col justify-end overflow-hidden bg-black text-[#ffffff] select-none"
           role="status"
           aria-live="polite"
         >
@@ -1166,7 +1137,7 @@ export default function MealPhotoAnalyzer({
                   type="button"
                   onClick={onClose}
                   aria-label="Cerrar resumen de comida guardada"
-                  className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition-transform duration-100 active:scale-95"
+                  className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/50 text-[#ffffff] backdrop-blur-md transition-transform duration-100 active:scale-95"
                 >
                   <X className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
                 </button>
@@ -1845,31 +1816,14 @@ export default function MealPhotoAnalyzer({
                       <div className="space-y-2">
                         <div className="flex items-center gap-2">
                           <div className="relative min-w-0 flex-1">
+                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                             <input
                               type="text"
                               value={catalogQuery}
                               onChange={(e) => setCatalogQuery(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  void handleSearchOnlineIngredient();
-                                }
-                              }}
-                              placeholder="Buscar alimento..."
-                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] py-1.5 pl-3 pr-9 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                              placeholder="Filtrar ingredientes base..."
+                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] py-1.5 pl-9 pr-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                             />
-                            <button
-                              type="button"
-                              onClick={() => void handleSearchOnlineIngredient()}
-                              aria-label="Buscar alimento online"
-                              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[var(--text-muted)]"
-                            >
-                              {isSearchingOnline ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <Search className="h-4 w-4" />
-                              )}
-                            </button>
                           </div>
                           <input
                             type="number"
@@ -1885,43 +1839,26 @@ export default function MealPhotoAnalyzer({
                         </div>
 
                         <div className="max-h-36 divide-y divide-[var(--divider)] overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-                          {isImportingOnline ? (
-                            <div className="flex justify-center py-4">
-                              <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-text)]" />
-                            </div>
+                          {filteredLocalIngredients.length === 0 ? (
+                            <p className="px-3 py-3 text-center text-xs text-[var(--text-muted)]">
+                              Sin coincidencias en ingredientes base. Usá la opción manual arriba.
+                            </p>
                           ) : (
-                            <>
-                              {filteredLocalIngredients.map((ing) => (
-                                <button
-                                  key={ing.id}
-                                  type="button"
-                                  onClick={() => handleAddCatalogIngredient(ing)}
-                                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left active:bg-[var(--surface-inset)]"
-                                >
-                                  <span className="min-w-0 truncate text-[13.5px] text-[var(--text-primary)]">
-                                    {ing.name}
-                                  </span>
-                                  <span className="shrink-0 text-xs text-[var(--text-muted)] tabular-nums">
-                                    {ing.caloriesPer100g} kcal/100g
-                                  </span>
-                                </button>
-                              ))}
-                              {onlineResults.map((food) => (
-                                <button
-                                  key={food.id}
-                                  type="button"
-                                  onClick={() => void handleImportOnlineIngredient(food)}
-                                  className="flex w-full cursor-pointer flex-col px-3 py-2 text-left active:bg-[var(--surface-inset)]"
-                                >
-                                  <span className="w-full truncate text-[13.5px] text-[var(--text-primary)]">
-                                    {food.name}
-                                  </span>
-                                  <span className="w-full truncate text-xs text-[var(--text-muted)]">
-                                    {food.description}
-                                  </span>
-                                </button>
-                              ))}
-                            </>
+                            filteredLocalIngredients.map((ing) => (
+                              <button
+                                key={ing.id}
+                                type="button"
+                                onClick={() => handleAddCatalogIngredient(ing)}
+                                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left active:bg-[var(--surface-inset)]"
+                              >
+                                <span className="min-w-0 truncate text-[13.5px] text-[var(--text-primary)]">
+                                  {ing.name}
+                                </span>
+                                <span className="shrink-0 text-xs text-[var(--text-muted)] tabular-nums">
+                                  {ing.caloriesPer100g} kcal/100g
+                                </span>
+                              </button>
+                            ))
                           )}
                         </div>
                       </div>

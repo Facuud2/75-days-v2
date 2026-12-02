@@ -5,36 +5,64 @@ import { Plus, Footprints, CheckCircle2 } from 'lucide-react';
 interface CaloriesBurnedCardProps {
   caloriesBurned: number;
   goalReached: number;
-  steps: number;
+  steps?: number;
+  workoutsCount?: number;
   onPressAdd: () => void;
   className?: string;
 }
 
 /**
- * Tarjeta "Calorías por quemar" estilo Bitepal.
- * Muestra calorías quemadas, pasos y meta alcanzada con ícono de zapatilla verde.
+ * Tarjeta compacta de actividad / calorías quemadas estilo BitePal.
  */
 export default function CaloriesBurnedCard({
   caloriesBurned,
   goalReached,
-  steps,
+  steps = 0,
+  workoutsCount = 0,
   onPressAdd,
   className,
 }: CaloriesBurnedCardProps) {
   const metaAlcanzada = goalReached > 0;
+  const activitySubtitle =
+    steps > 0
+      ? `${steps.toLocaleString('es-AR')} pasos`
+      : workoutsCount > 0
+        ? `${workoutsCount} ${workoutsCount === 1 ? 'entrenamiento' : 'entrenamientos'}`
+        : 'Sin actividad registrada';
 
   return (
     <section
       aria-label="Calorías por quemar"
-      className={`rounded-[20px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3.5 ${className ?? ''}`}
+      className={`rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none ${className ?? ''}`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="tabular-nums">
-          <p className="text-[12px] font-medium text-[var(--text-muted)]">Calorías por quemar</p>
-          <div className="mt-0.5 flex items-baseline gap-1.5 whitespace-nowrap">
-            <span className="text-[28px] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-              {caloriesBurned}
-            </span>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <div
+            aria-hidden="true"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--status-success)]/15 text-[var(--status-success)] ring-1 ring-[var(--status-success)]/30"
+          >
+            <Footprints className="h-5 w-5" />
+          </div>
+
+          <div className="min-w-0 tabular-nums">
+            <div className="flex flex-wrap items-baseline gap-1.5">
+              <span className="text-[18px] font-extrabold leading-tight tracking-[-0.02em] text-[var(--text-primary)]">
+                {caloriesBurned.toLocaleString('es-AR')}
+              </span>
+              <span className="text-[13px] font-semibold text-[var(--text-secondary)]">
+                kcal quemadas
+              </span>
+            </div>
+
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--text-muted)]">
+              <span>{activitySubtitle}</span>
+              {metaAlcanzada ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-[var(--status-success)]">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  Meta alcanzada
+                </span>
+              ) : null}
+            </div>
           </div>
         </div>
 
@@ -42,35 +70,11 @@ export default function CaloriesBurnedCard({
           type="button"
           onClick={onPressAdd}
           aria-label="Agregar actividad"
-          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-secondary)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+          className="flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
-
-      <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[var(--surface-inset)] border border-[var(--divider)]">
-        <div>
-          <p className="text-[11px] font-medium text-[var(--text-muted)] uppercase tracking-[0.04em]">Pasos</p>
-          <span className="text-[18px] font-bold text-[var(--text-primary)] tabular-nums">{steps.toLocaleString()}</span>
-        </div>
-        <div
-          aria-hidden="true"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--status-success)] text-white shadow-[0_4px_12px_rgba(34,197,94,0.35)]"
-        >
-          <Footprints className="h-5 w-5" />
-        </div>
-      </div>
-
-      {metaAlcanzada ? (
-        <div className="flex items-center justify-between px-3 py-2 rounded-xl border border-[var(--divider)] bg-[var(--surface-inset)]">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-[var(--status-success)]" aria-hidden="true" />
-            <span className="text-[12px] font-semibold text-[var(--status-success)]">
-              Meta alcanzada: {goalReached} kcal
-            </span>
-          </div>
-        </div>
-      ) : null}
     </section>
   );
 }

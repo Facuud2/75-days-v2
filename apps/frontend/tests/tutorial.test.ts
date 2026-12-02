@@ -156,7 +156,7 @@ describe('buildTutorialSteps', () => {
     expect(tasksStep?.description).toContain('plan Custom');
   });
 
-  it('includes interactive dashboard, missions, theme toggle, and nav section targets', () => {
+  it('keeps the first-run tour concise (5 steps) with interactive dashboard, missions, and quick-actions targets', () => {
     const steps = buildTutorialSteps({ planDifficulty: 'Medium' });
     const ids = steps.map((s) => s.id);
 
@@ -166,17 +166,11 @@ describe('buildTutorialSteps', () => {
       'daily-tasks',
       'missions-create',
       'quick-actions',
-      'nav-calendar',
-      'nav-profile',
-      'theme-toggle',
-      'nav-settings',
     ]);
 
     expect(steps.find((s) => s.id === 'missions-create')?.targetSelector).toBe(
       '[data-tour="new-mission-btn"]',
     );
-    expect(steps.find((s) => s.id === 'theme-toggle')?.targetSelector).toBe(
-      '[data-tour="theme-toggle"]',
-    );
+    expect(steps.find((s) => s.id === 'quick-actions')?.exploreLinks?.length).toBe(3);
   });
 });

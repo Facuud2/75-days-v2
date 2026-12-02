@@ -37,6 +37,7 @@ import CustomExerciseSheet from './CustomExerciseSheet';
 interface ExerciseCatalogBrowserProps {
   mode?: 'browse' | 'picker';
   environment?: ExerciseEnvironment;
+  initialSelectedIds?: string[];
   onConfirmSelection?: (exercises: CatalogExercise[]) => void;
   onAddSingle?: (exercise: CatalogExercise) => void;
   hasActiveWorkout?: boolean;
@@ -117,6 +118,7 @@ function customToCatalogExercise(item: CustomExerciseRecord): CatalogExercise {
 export default function ExerciseCatalogBrowser({
   mode = 'browse',
   environment: controlledEnvironment,
+  initialSelectedIds,
   onConfirmSelection,
   onAddSingle,
   hasActiveWorkout = false,
@@ -160,7 +162,9 @@ export default function ExerciseCatalogBrowser({
   const [pagination, setPagination] = useState({ key: filterKey, count: PAGE_SIZE });
   const visibleCount = pagination.key === filterKey ? pagination.count : PAGE_SIZE;
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+    () => new Set(initialSelectedIds ?? [])
+  );
   const [detailExercise, setDetailExercise] = useState<CatalogExercise | null>(null);
   const [isCreateCustomOpen, setIsCreateCustomOpen] = useState(false);
   const prefersReducedMotion = useReducedMotion();
@@ -258,9 +262,9 @@ export default function ExerciseCatalogBrowser({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar ejercicio o músculo..."
+            placeholder="Buscar ejercicio..."
             aria-label="Buscar ejercicios por nombre, músculo o equipamiento"
-            className="min-h-11 w-full rounded-2xl border border-zinc-800 bg-zinc-900/90 pl-10 pr-9 text-sm text-white placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/30"
+            className="min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-10 pr-9 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-fill)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]/25"
           />
           {query && (
             <button
@@ -423,66 +427,39 @@ export default function ExerciseCatalogBrowser({
         )}
       </div>
 
-      {/* Catalog Grid / List — strictly non-nested interactive controls */}
-      <AnimatePresence mode="wait">
-        {loading ? (
-          <motion.div
-            key="loading"
-            initial={prefersReducedMotion ? undefined : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+      {/* Catalog Grid / List — immediate render without exit-animation blank flash */}
+      {loading ? (
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {Array.from({ length: 8 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-20 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)]"
+            />
+          ))}
+        </div>
+      ) : loadError ? (
+        <div className="rounded-2xl border border-red-500/20 bg-red-500/10 p-6 text-center text-sm text-red-500 dark:text-red-400">
+          {loadError}
+        </div>
+      ) : visibleItems.length === 0 ? (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-8 text-center">
+          <p className="text-sm font-semibold text-[var(--text-primary)]">
+            No encontramos ejercicios con esos filtros
+          </p>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            Probá buscando en español o inglés, o creá tu propio ejercicio personalizado.
+          </p>
+          <button
+            type="button"
+            onClick={() => setIsCreateCustomOpen(true)}
+            className="mt-4 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--accent-fill)] px-4 text-xs font-semibold text-[var(--on-accent)] hover:bg-[var(--accent-fill-hover)]"
           >
-            {Array.from({ length: 8 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="h-20 animate-pulse rounded-2xl border border-zinc-800/70 bg-zinc-900/60"
-              />
-            ))}
-          </motion.div>
-        ) : loadError ? (
-          <motion.div
-            key="error"
-            initial={prefersReducedMotion ? undefined : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
-            transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="rounded-2xl border border-red-500/20 bg-red-500/10 p-6 text-center text-sm text-red-400"
-          >
-            {loadError}
-          </motion.div>
-        ) : visibleItems.length === 0 ? (
-          <motion.div
-            key="empty"
-            initial={prefersReducedMotion ? undefined : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
-            transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-8 text-center"
-          >
-            <p className="text-sm font-semibold text-white">No encontramos ejercicios con esos filtros</p>
-            <p className="mt-1 text-xs text-zinc-400">
-              Prueba buscando en español o inglés, o crea tu propio ejercicio personalizado.
-            </p>
-            <button
-              type="button"
-              onClick={() => setIsCreateCustomOpen(true)}
-              className="mt-4 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-bold text-[#ffffff] hover:bg-rose-700"
-            >
-              <Plus className="h-4 w-4" />
-              Crear ejercicio propio
-            </button>
-          </motion.div>
-        ) : (
-          <motion.div
-            key="list"
-            initial={prefersReducedMotion ? undefined : { opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
-            transition={{ duration: 0.3, ease: [0.25, 0.46, 0.45, 0.94] }}
-            className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
-          >
+            <Plus className="h-4 w-4" />
+            Crear ejercicio propio
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {visibleItems.map((exercise) => {
               const isSelected = selectedIds.has(exercise.id);
               return (
@@ -553,9 +530,8 @@ export default function ExerciseCatalogBrowser({
                 </article>
               );
             })}
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {visibleCount < filtered.length && (
         <button
@@ -574,12 +550,12 @@ export default function ExerciseCatalogBrowser({
 
       {/* Picker sticky confirmation bar */}
       {mode === 'picker' && (
-        <div className="sticky bottom-0 z-10 -mx-1 mt-2 flex items-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-950/95 p-3 backdrop-blur-md">
+        <div className="sticky bottom-0 z-10 -mx-4 mt-2 flex items-center gap-2 border-t border-[var(--divider)] bg-[var(--surface-card)]/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md">
           {secondaryAction ? (
             <button
               type="button"
               onClick={secondaryAction.onClick}
-              className="min-h-11 flex-1 cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-xs font-semibold text-zinc-300 hover:bg-zinc-800"
+              className="min-h-11 flex-1 cursor-pointer rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)] active:scale-[0.985]"
             >
               {secondaryAction.label}
             </button>
@@ -587,7 +563,7 @@ export default function ExerciseCatalogBrowser({
             <button
               type="button"
               onClick={onClosePicker}
-              className="min-h-11 flex-1 cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900 text-xs font-semibold text-zinc-300 hover:bg-zinc-800"
+              className="min-h-11 flex-1 cursor-pointer rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)]"
             >
               Cancelar
             </button>
@@ -596,7 +572,7 @@ export default function ExerciseCatalogBrowser({
             type="button"
             disabled={selectedIds.size === 0}
             onClick={handleConfirm}
-            className="min-h-11 flex-[2] cursor-pointer rounded-xl bg-rose-600 px-4 text-sm font-bold text-[#ffffff] shadow-lg shadow-rose-600/20 transition-transform active:scale-[0.98] hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
+            className="min-h-11 flex-[2] cursor-pointer rounded-xl bg-[var(--accent-fill)] px-4 text-sm font-semibold text-[var(--on-accent)] transition-colors active:scale-[0.985] hover:bg-[var(--accent-fill-hover)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             {confirmLabel
               ? confirmLabel(selectedIds.size)

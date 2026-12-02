@@ -1,7 +1,10 @@
 import { apiClient } from './client';
 import type { SideQuest, SideQuestTemplate } from '@/store/useQuestStore';
 import { userService, type UserProfileResponse } from './users';
-import { useChallengeStore } from '@/store/useChallengeStore';
+import {
+  getChallengeSyncSeq,
+  useChallengeStore,
+} from '@/store/useChallengeStore';
 import { useQuestStore } from '@/store/useQuestStore';
 import { useHealthStore } from '@/store/useHealthStore';
 
@@ -34,10 +37,13 @@ export async function syncCoreStores(options?: {
   includeProfile?: boolean;
 }): Promise<{ usedSyncEndpoint: boolean }> {
   const includeProfile = Boolean(options?.includeProfile);
+  const syncStartSeq = getChallengeSyncSeq();
   try {
     const bundle = await syncService.getCoreSync(includeProfile);
     if (bundle && bundle.syncVersion === 1) {
-      useChallengeStore.getState().hydrateFromSync(bundle.challenge);
+      useChallengeStore
+        .getState()
+        .hydrateFromSync(bundle.challenge, syncStartSeq);
       useQuestStore
         .getState()
         .hydrateFromSync(bundle.quests || [], bundle.availableQuests || []);

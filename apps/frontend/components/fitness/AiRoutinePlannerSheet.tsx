@@ -421,12 +421,16 @@ function AiRoutinePlannerContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[110] flex items-end justify-center bg-black/60 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Planificador de rutinas con IA"
+      onClick={onClose}
     >
-      <div className="flex h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl sm:h-[84dvh] sm:rounded-[28px]">
+      <div
+        className="flex h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[20px] border border-[var(--border-subtle)] bg-[var(--surface-card)] sm:h-[84dvh] sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <header className="flex items-center justify-between gap-3 border-b border-[var(--divider)] px-4 py-3.5">
           <div className="flex min-w-0 items-center gap-2.5">

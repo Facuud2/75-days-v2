@@ -13,7 +13,6 @@ import {
   Plus,
   Settings,
   Sparkles,
-  SunMoon,
   Trophy,
   User,
   X,
@@ -99,55 +98,12 @@ export function buildTutorialSteps(
     {
       id: 'quick-actions',
       badge: 'Acciones rápidas',
-      title: 'Registrá comidas, entrenos o cambiá de plan',
+      title: 'Registrá comidas, entrenos o ajustá tu reto',
       description:
-        'El botón + siempre queda a mano en toda la app. Desde ahí cargás comidas, registrás entrenamientos o abrís el selector de planes para cambiar de dificultad o crear tu propio desafío Custom.',
-      tip: 'Usalo desde cualquier pantalla sin perder lo que estabas haciendo.',
+        'El botón + siempre queda a mano en toda la app. Desde ahí cargás comidas, registrás entrenamientos o cambiás de dificultad cuando lo necesites.',
+      tip: 'Ya estás listo para marcar tu primera meta diaria. También podés explorar estas secciones:',
       targetSelector: '[data-tour="quick-actions"]',
       icon: Plus,
-    },
-    {
-      id: 'nav-calendar',
-      badge: 'Calendario',
-      title: 'Revisá tu historial día por día',
-      description:
-        'En Calendario vas a encontrar el registro visual de los 75 días: qué jornadas completaste al 100%, tus rachas y el detalle de comidas, entrenamientos y tareas de días anteriores.',
-      tip: 'Tocá cualquier día del calendario para abrir su resumen completo.',
-      targetSelector: '[data-tour="nav-calendar"]',
-      fallbackSelector: '[data-tour="site-nav"]',
-      icon: Calendar,
-    },
-    {
-      id: 'nav-profile',
-      badge: 'Perfil',
-      title: 'Logros, métricas y personalización',
-      description:
-        'En tu Perfil ves tus logros desbloqueados, evolución de peso y estadísticas. Además, desde ahí podés cambiar tu foto, banner, nombre o frase de perfil en cualquier momento.',
-      tip: 'Visitá tu Perfil para seguir tus medallas y personalizar tu tarjeta.',
-      targetSelector: '[data-tour="nav-profile"]',
-      fallbackSelector: '[data-tour="site-nav"]',
-      icon: User,
-    },
-    {
-      id: 'theme-toggle',
-      badge: 'Modo claro / oscuro',
-      title: 'Cambiá entre modo claro y oscuro al instante',
-      description:
-        'Con este botón del encabezado podés alternar entre modo oscuro y modo claro en cualquier pantalla con una transición fluida.',
-      tip: 'Probá tocar el ícono de sol/luna cuando quieras adaptar la app a la luz del momento.',
-      targetSelector: '[data-tour="theme-toggle"]',
-      icon: SunMoon,
-    },
-    {
-      id: 'nav-settings',
-      badge: 'Ajustes y más',
-      title: 'Ajustes de apariencia y seguridad',
-      description:
-        'En Ajustes podés elegir tu paleta de colores favorita, configurar preferencias, cambiar tu contraseña o volver a lanzar este tutorial cuando lo necesites.',
-      tip: 'Elegí a qué sección querés ir ahora o cerrá el recorrido para empezar en Inicio.',
-      targetSelector: '[data-tour="nav-settings"]',
-      fallbackSelector: '[data-tour="site-nav"]',
-      icon: Settings,
       exploreLinks: [
         { label: 'Ir al Calendario', href: '/calendar', icon: Calendar },
         { label: 'Ver mi Perfil', href: '/profile', icon: User },

@@ -1,6 +1,7 @@
 # QA Project Context — 75 Days Challenge
 
-> Generado el 2026-11-11 por arqueología de código. Fuente de verdad para las skills de QA.
+> Actualizado el 2026-12-01 (evaluación `/risk-based-testing` sobre `/fitness` y `/nutrition`).
+> Matriz de riesgos detallada de `/fitness` y `/nutrition`: [docs/risk-matrix-fitness-nutrition.md](../docs/risk-matrix-fitness-nutrition.md).
 > Valores detectados citados con su archivo; lo no verificable figura como **Desconocido**.
 
 ## Product
@@ -55,19 +56,13 @@ Monorepo sin workspace manager (`turbo.json`/`pnpm-workspace.yaml`/`nx.json` aus
 ## Test Stack
 
 ### E2E / Integration
-- **Framework**: None selected yet — Playwright recomendado (`playwright-automation`).
-- Config: no existe.
+- **Framework**: Playwright (`apps/frontend/playwright.config.ts`), specs en `apps/frontend/tests/*.spec.ts`.
 
 ### Unit / Component
-- **Framework**: None selected yet — Vitest recomendado (`unit-testing`).
-- Config: no existe.
-
-### API
-- **Framework**: None. `npm test` en `backend-core` devuelve `Error: no test specified`; `backend-health` no tiene script `test`.
-- **Ejecución observada**: ninguna. No hay tests en el repositorio.
+- **Framework**: Vitest (`apps/frontend/vitest.config.ts`), 31 archivos / 217 tests pasando al 2026-12-01 (`npm run test:unit`).
 
 ### Cobertura
-- Ninguna medida. No hay Istanbul/V8 configurado.
+- Ninguna medida automática en CI. No hay Istanbul/V8 configurado como gate.
 
 ## CI/CD
 
@@ -84,7 +79,7 @@ Monorepo sin workspace manager (`turbo.json`/`pnpm-workspace.yaml`/`nx.json` aus
 | Staging | No | — |
 | Producción | Desconocido | Referencia a NeonDB en `apps/backend-core/README.md`; sin configuración |
 
-**Paridad**: en desarrollo, FatSecret y Strava están deshabilitados por falta de credenciales. Un flujo verde en local puede fallar en producción y viceversa. Gemini también está deshabilitado.
+**Paridad**: en desarrollo, Strava está deshabilitado por falta de credenciales (FatSecret fue deprecado y eliminado de la app). Un flujo verde en local puede fallar en producción y viceversa. Gemini también está deshabilitado si falta API key.
 
 ## Quality Goals
 
@@ -110,7 +105,8 @@ Estos números son propuestas, no compromisos. Ver `docs/PLAN.md` Fase 3.
 | Cierre de día y racha (`check-reset`) | **Crítico** | Alto impacto + alta probabilidad | Depende del cliente; lógica de fechas y zona horaria. Evidencia: `docs/findings.md` F-04 |
 | Deriva de esquema | **Crítico** | Alto impacto + probabilidad demostrada | Ya ocurrió: dos tablas ausentes, endpoints en 500 (F-07) |
 | Autenticación JWT compartida | Importante | Alto impacto, baja frecuencia de cambio | Secreto con fallback hardcodeado (F-12); sin revocación |
-| Nutrición y macros | Importante | Alto impacto, cálculo con muchas ramas | Catálogo vacío (F-10); estimación MET (F-09) |
+| Nutrición y macros | **Crítico / Alto** | Alto impacto, cálculo y CT-GenAI | Ver `docs/risk-matrix-fitness-nutrition.md` (R-05, R-06, R-08, R-10) |
+| Fitness, live tracker y goal sync | **Crítico** | Alto impacto cross-DB y concurrencia | Ver `docs/risk-matrix-fitness-nutrition.md` (R-01, R-03, R-04, R-07) |
 | Integraciones externas (FatSecret, Strava) | Importante | Alto impacto, alta volatilidad | Sin credenciales en desarrollo; tokens en claro (F-15) |
 | Migraciones de health | Importante | Alto impacto | `db push` sin historial (F-21) |
 | Perfil y logros | Monitor | Impacto medio, alta probabilidad de fallo | Escritura en lectura, O(historial) (F-05) |

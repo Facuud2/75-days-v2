@@ -5,6 +5,7 @@ import {
   getChallengeDayNumber,
   getPeriodWindow,
   shouldBreakStreakOnPeriodFail,
+  sortDailyGoals,
 } from './periodRules';
 
 export async function reconcileAndGetActiveChallenge(
@@ -30,7 +31,7 @@ export async function reconcileAndGetActiveChallenge(
         orderBy: { order: 'asc' },
       },
       dailyLogs: {
-        include: { goals: true },
+        include: { goals: { orderBy: { id: 'asc' } } },
         orderBy: { date: 'asc' },
       },
       periodGoals: {
@@ -186,6 +187,10 @@ export async function reconcileAndGetActiveChallenge(
     !challengeNeedsUpdate &&
     todayLog
   ) {
+    challenge.dailyLogs = (challenge.dailyLogs || []).map((log) => ({
+      ...log,
+      goals: sortDailyGoals(log.goals, challenge.customGoalsTemplate),
+    }));
     return challenge;
   }
 
@@ -257,11 +262,15 @@ export async function reconcileAndGetActiveChallenge(
               })),
             },
           },
-          include: { goals: true },
+          include: { goals: { orderBy: { id: 'asc' } } },
         })
         .then((created) => {
-          todayLog = created;
-          challenge.dailyLogs = [...challenge.dailyLogs, created].sort((a, b) =>
+          const sortedCreated = {
+            ...created,
+            goals: sortDailyGoals(created.goals, challenge.customGoalsTemplate),
+          };
+          todayLog = sortedCreated;
+          challenge.dailyLogs = [...challenge.dailyLogs, sortedCreated].sort((a, b) =>
             a.date.localeCompare(b.date)
           );
         })
@@ -290,6 +299,11 @@ export async function reconcileAndGetActiveChallenge(
   }
 
   await Promise.all(writeOps);
+
+  challenge.dailyLogs = (challenge.dailyLogs || []).map((log) => ({
+    ...log,
+    goals: sortDailyGoals(log.goals, challenge.customGoalsTemplate),
+  }));
 
   return challenge;
 }

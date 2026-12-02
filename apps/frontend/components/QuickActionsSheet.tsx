@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'motion/react';
-import { Apple, Dumbbell, Target, X } from 'lucide-react';
+import { Apple, ChevronRight, Dumbbell, Target, X } from 'lucide-react';
 import {
   REDUCED_MOTION_TRANSITION,
   SHEET_ENTER_SPRING,
@@ -62,7 +62,7 @@ export default function QuickActionsSheet({
     <AnimatePresence>
       {isOpen ? (
         <motion.div
-          className="quick-actions-overlay fixed inset-0 z-[90] flex items-end bg-black/60 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 backdrop-blur-[2px] sm:items-center sm:p-4"
           role="presentation"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -71,7 +71,7 @@ export default function QuickActionsSheet({
           onClick={onClose}
         >
           <motion.div
-            className="quick-actions-sheet max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-[24px] border border-white/10 bg-zinc-950/95 px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-3 shadow-2xl"
+            className="max-h-[88dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-3 sm:rounded-2xl sm:pb-4"
             role="dialog"
             aria-modal="true"
             aria-labelledby="quick-actions-title"
@@ -90,97 +90,121 @@ export default function QuickActionsSheet({
             onClick={(event) => event.stopPropagation()}
           >
             <div
-              className="mx-auto mb-4 h-1.5 w-12 cursor-grab touch-none rounded-full bg-white/20 active:cursor-grabbing"
+              className="mx-auto mb-3 h-1.5 w-11 cursor-grab touch-none rounded-full bg-[var(--border-control)]/40 active:cursor-grabbing sm:hidden"
               aria-hidden="true"
               onPointerDown={(event) => dragControls.start(event)}
             />
-            <div className="flex items-start justify-between gap-4 px-2">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-rose-400">Acción rápida</p>
-                <h2 id="quick-actions-title" className="mt-1 text-xl font-bold tracking-tight text-white">
-                  {isActive ? '¿Qué quieres registrar?' : 'Comienza tu desafío'}
+            <div className="flex items-center justify-between gap-3 px-1">
+              <div className="min-w-0">
+                <h2
+                  id="quick-actions-title"
+                  className="text-lg font-bold tracking-[-0.015em] text-[var(--text-primary)]"
+                >
+                  {isActive ? '¿Qué querés registrar?' : 'Comenzá tu desafío'}
                 </h2>
-                <p className="mt-1 text-sm text-white/55">
-                  {isActive ? 'Elige una actividad para continuar.' : 'Elige un plan para empezar a avanzar.'}
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                  {isActive ? 'Elegí una actividad para continuar.' : 'Elegí un plan para empezar a avanzar.'}
                 </p>
               </div>
               <button
                 type="button"
                 aria-label="Cerrar acciones rápidas"
                 onClick={onClose}
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-white/60 transition-colors active:bg-white/10 active:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-inset)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
               >
-                <X size={20} strokeWidth={2} />
+                <X size={18} strokeWidth={2} />
               </button>
             </div>
 
-            <div className="mt-4 grid gap-2.5">
+            <div className="mt-4 grid gap-2">
               {isActive ? (
                 <>
                   <button
                     type="button"
                     onClick={() => handleAction(onMeal)}
-                    className="quick-action-item flex min-h-16 items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.05] px-4 text-left text-white transition-colors active:scale-[0.99] active:bg-rose-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                    className="flex min-h-[64px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 text-left transition-colors hover:bg-[var(--surface-raised)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                   >
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-300">
-                      <Apple size={23} strokeWidth={2} />
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-fill)]/12 text-[var(--accent-text)]">
+                        <Apple size={20} strokeWidth={2} aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                          Registrar comida
+                        </span>
+                        <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                          Añadí una comida al día actual
+                        </span>
+                      </span>
                     </span>
-                    <span>
-                      <span className="block font-semibold">Registrar comida</span>
-                      <span className="mt-0.5 block text-sm text-white/50">Añade una comida al día actual</span>
-                    </span>
+                    <ChevronRight size={17} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                   </button>
+
                   <button
                     type="button"
                     onClick={() => handleAction(onWorkout)}
-                    className="quick-action-item flex min-h-16 items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.05] px-4 text-left text-white transition-colors active:scale-[0.99] active:bg-rose-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                    className="flex min-h-[64px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 text-left transition-colors hover:bg-[var(--surface-raised)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                   >
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-300">
-                      <Dumbbell size={23} strokeWidth={2} />
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-fill)]/12 text-[var(--accent-text)]">
+                        <Dumbbell size={20} strokeWidth={2} aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                          Entrenamiento
+                        </span>
+                        <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                          Sesión en vivo, IA o registro rápido
+                        </span>
+                      </span>
                     </span>
-                    <span>
-                      <span className="block font-semibold">Registrar entrenamiento</span>
-                      <span className="mt-0.5 block text-sm text-white/50">Guarda tu actividad física</span>
-                    </span>
+                    <ChevronRight size={17} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                   </button>
+
                   <button
                     type="button"
                     onClick={() => handleAction(onPlans)}
-                    className="quick-action-item flex min-h-14 items-center gap-4 rounded-2xl px-4 text-left text-white/75 transition-colors active:scale-[0.99] active:bg-white/[0.07] active:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                    className="flex min-h-[56px] cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 text-left transition-colors hover:bg-[var(--surface-inset)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                   >
-                    <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-white/60">
-                      <Target size={22} strokeWidth={2} />
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-inset)] text-[var(--text-muted)]">
+                        <Target size={19} strokeWidth={2} aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-[var(--text-secondary)]">
+                          Cambiar plan del desafío
+                        </span>
+                        <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                          Revisá o ajustá tus reglas diarias
+                        </span>
+                      </span>
                     </span>
-                    <span>
-                      <span className="block font-semibold">Cambiar plan</span>
-                      <span className="mt-0.5 block text-sm text-white/45">Revisa o ajusta tu desafío actual</span>
-                    </span>
+                    <ChevronRight size={17} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                   </button>
                 </>
               ) : (
                 <button
                   type="button"
                   onClick={() => handleAction(onPlans)}
-                  className="quick-action-item flex min-h-16 items-center gap-4 rounded-2xl border border-rose-400/30 bg-rose-500/15 px-4 text-left text-white transition-colors active:scale-[0.99] active:bg-rose-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                  className="flex min-h-[64px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--accent-fill)]/35 bg-[var(--accent-fill)]/10 px-3.5 text-left transition-colors hover:bg-[var(--accent-fill)]/15 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                 >
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-rose-500/20 text-rose-300">
-                    <Target size={23} strokeWidth={2} />
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-fill)] text-[var(--on-accent)]">
+                      <Target size={20} strokeWidth={2} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                        Elegir un plan
+                      </span>
+                      <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                        Iniciá un nuevo desafío de 75 días
+                      </span>
+                    </span>
                   </span>
-                  <span>
-                    <span className="block font-semibold">Elegir un plan</span>
-                    <span className="mt-0.5 block text-sm text-white/55">Inicia un nuevo desafío de 75 días</span>
-                  </span>
+                  <ChevronRight size={17} className="shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
                 </button>
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="mt-3 min-h-12 w-full rounded-2xl px-4 text-center font-semibold text-white/60 transition-colors active:bg-white/10 active:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-            >
-              Cancelar
-            </button>
           </motion.div>
         </motion.div>
       ) : null}

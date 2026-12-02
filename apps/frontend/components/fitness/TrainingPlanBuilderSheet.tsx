@@ -322,12 +322,16 @@ function TrainingPlanBuilderContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[110] flex items-end justify-center bg-black/60 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Editor manual de plan de entrenamiento"
+      onClick={onClose}
     >
-      <div className="flex h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl sm:h-[85dvh] sm:rounded-[28px]">
+      <div
+        className="flex h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[20px] border border-[var(--border-subtle)] bg-[var(--surface-card)] sm:h-[85dvh] sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <header className="flex items-center justify-between gap-2 border-b border-[var(--divider)] px-4 py-3.5">
           <div className="min-w-0">

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -526,22 +526,16 @@ function MealRoutineBuilderContent({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden p-5">
-          <AnimatePresence mode="wait" initial={false}>
             {/* STEP 1: CONFIG */}
             {step === 1 ? (
               <motion.div
                 key="step-1"
                 initial={
                   reduceMotion
-                    ? { opacity: 0 }
+                    ? false
                     : { opacity: 0, x: stepDirection * 24 }
                 }
                 animate={{ opacity: 1, x: 0 }}
-                exit={
-                  reduceMotion
-                    ? { opacity: 0 }
-                    : { opacity: 0, x: -24 }
-                }
                 transition={stepTransition}
                 className="space-y-5"
               >
@@ -616,6 +610,7 @@ function MealRoutineBuilderContent({
                     id="meal-routine-name"
                     ref={nameInputRef}
                     type="text"
+                    maxLength={120}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Ej: Semana Definición"
@@ -729,15 +724,10 @@ function MealRoutineBuilderContent({
                 key="step-2"
                 initial={
                   reduceMotion
-                    ? { opacity: 0 }
+                    ? false
                     : { opacity: 0, x: stepDirection * 24 }
                 }
                 animate={{ opacity: 1, x: 0 }}
-                exit={
-                  reduceMotion
-                    ? { opacity: 0 }
-                    : { opacity: 0, x: -24 }
-                }
                 transition={stepTransition}
                 className="space-y-4"
               >
@@ -995,6 +985,7 @@ function MealRoutineBuilderContent({
                           type="text"
                           required
                           autoFocus
+                          maxLength={200}
                           value={newName}
                           onChange={(e) => setNewName(e.target.value)}
                           placeholder="Ej: Yogur griego con whey y frutos rojos"
@@ -1177,15 +1168,10 @@ function MealRoutineBuilderContent({
                 key="step-3"
                 initial={
                   reduceMotion
-                    ? { opacity: 0 }
+                    ? false
                     : { opacity: 0, x: stepDirection * 24 }
                 }
                 animate={{ opacity: 1, x: 0 }}
-                exit={
-                  reduceMotion
-                    ? { opacity: 0 }
-                    : { opacity: 0, x: -24 }
-                }
                 transition={stepTransition}
                 className="space-y-4"
               >
@@ -1367,7 +1353,6 @@ function MealRoutineBuilderContent({
                 ) : null}
               </motion.div>
             ) : null}
-          </AnimatePresence>
         </div>
 
         {/* Footer */}

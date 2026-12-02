@@ -7,6 +7,7 @@ import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
 import {
   computeNextGoalProgress,
   getPeriodPoints,
+  sortDailyGoals,
 } from '../../utils/periodRules';
 import { safeImageUrlSchema } from '../../utils/validation';
 
@@ -64,7 +65,7 @@ async function ensureDailyLogForDate(
 ) {
   const existing = await prisma.dailyLog.findUnique({
     where: { challengeId_date: { challengeId, date } },
-    include: { goals: true },
+    include: { goals: { orderBy: { id: 'asc' } } },
   });
   if (existing) return existing;
 
@@ -75,7 +76,7 @@ async function ensureDailyLogForDate(
   const dailyTemplates = templates.filter((g) => (g.cadence || 'daily') === 'daily');
 
   try {
-    return await prisma.dailyLog.create({
+    const created = await prisma.dailyLog.create({
       data: {
         challengeId,
         date,
@@ -94,15 +95,24 @@ async function ensureDailyLogForDate(
           })),
         },
       },
-      include: { goals: true },
+      include: { goals: { orderBy: { id: 'asc' } } },
     });
+    return {
+      ...created,
+      goals: sortDailyGoals(created.goals, dailyTemplates),
+    };
   } catch (err: any) {
     if (err?.code === 'P2002') {
       const raced = await prisma.dailyLog.findUnique({
         where: { challengeId_date: { challengeId, date } },
-        include: { goals: true },
+        include: { goals: { orderBy: { id: 'asc' } } },
       });
-      if (raced) return raced;
+      if (raced) {
+        return {
+          ...raced,
+          goals: sortDailyGoals(raced.goals, dailyTemplates),
+        };
+      }
     }
     throw err;
   }
@@ -114,6 +124,13 @@ export const getLogs = async (req: ControllerRequest, res: ControllerResponse) =
     const userId = req.user!.id;
     const challenge = await prisma.challenge.findFirst({
       where: { userId, isActive: true },
+      include: {
+        customGoalsTemplate: {
+          where: { isActive: true },
+          orderBy: { order: 'asc' },
+          select: { id: true, title: true, order: true },
+        },
+      },
     });
 
     if (!challenge) {
@@ -122,11 +139,16 @@ export const getLogs = async (req: ControllerRequest, res: ControllerResponse) =
 
     const logs = await prisma.dailyLog.findMany({
       where: { challengeId: challenge.id },
-      include: { goals: true },
+      include: { goals: { orderBy: { id: 'asc' } } },
       orderBy: { date: 'asc' },
     });
 
-    return res.json(logs);
+    const sortedLogs = logs.map((log) => ({
+      ...log,
+      goals: sortDailyGoals(log.goals, challenge.customGoalsTemplate),
+    }));
+
+    return res.json(sortedLogs);
   } catch (error) {
     console.error('[logController.getLogs]', error);
     return res.status(500).json({ error: 'Internal server error' });
@@ -224,9 +246,18 @@ export const updateGoalStatus = async (
       const logWithContext = await tx.dailyLog.findUnique({
         where: { id: goal!.dailyLogId },
         include: {
-          goals: true,
+          goals: { orderBy: { id: 'asc' } },
           challenge: {
-            select: { id: true, points: true, streak: true },
+            select: {
+              id: true,
+              points: true,
+              streak: true,
+              customGoalsTemplate: {
+                where: { isActive: true },
+                orderBy: { order: 'asc' },
+                select: { id: true, title: true, order: true },
+              },
+            },
           },
         },
       });
@@ -320,7 +351,7 @@ export const updateGoalStatus = async (
       const updatedLog = {
         ...logFields,
         status,
-        goals: updatedGoals,
+        goals: sortDailyGoals(updatedGoals, _challenge.customGoalsTemplate),
       };
 
       return { updatedLog, streak, points };
@@ -509,7 +540,7 @@ export const updateMetrics = async (
     const updatedLog = await prisma.dailyLog.update({
       where: { id: log.id },
       data: updateData,
-      include: { goals: true },
+      include: { goals: { orderBy: { id: 'asc' } } },
     });
 
     if (weight !== undefined) {

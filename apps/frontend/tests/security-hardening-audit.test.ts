@@ -10,7 +10,6 @@ import {
 } from '../lib/server/utils/validation';
 import { enforceUserAiQuota, extractClientIdentifier } from '../lib/server/rateLimit';
 import { connectStrava, stravaCallback } from '../lib/server/controllers/health/stravaController';
-import { getFoodController, importFoodController } from '../lib/server/controllers/health/fatsecretController';
 import { googleAuth } from '../lib/server/controllers/core/authController';
 import { maxDuration as analyzeMealMaxDuration } from '../app/api/ai/analyze-meal/route';
 import { maxDuration as customPlanMaxDuration } from '../app/api/ai/custom-plan/route';
@@ -129,30 +128,12 @@ describe('Vibe-Coding Hardening Audit — Security & Performance Regression Suit
     expect(isSafeImageUrl('data:image/webp;base64,UklGRh4AAABXRUJQVlA4')).toBe(true);
   });
 
-  it('Calendar date & FatSecret foodId validation reject malformed inputs with 400', async () => {
+  it('Calendar date validation rejects malformed inputs with 400', () => {
     expect(isValidCalendarDate('2026-11-27')).toBe(true);
     expect(isValidCalendarDate('2026-99-99')).toBe(false);
     expect(isValidCalendarDate('2026-02-30')).toBe(false);
     expect(isValidYearMonth('2026-11')).toBe(true);
     expect(isValidYearMonth('2026-99')).toBe(false);
-
-    const badGetReq = new Request('http://localhost:3000/api/fatsecret/food/abc-not-num');
-    const badGetRes = await handleRoute(
-      badGetReq,
-      { params: { id: 'abc-not-num' } },
-      getFoodController
-    );
-    expect(badGetRes.status).toBe(400);
-
-    const badImportReq = new Request('http://localhost:3000/api/fatsecret/import/../../etc', {
-      method: 'POST',
-    });
-    const badImportRes = await handleRoute(
-      badImportReq,
-      { params: { id: '../../etc' } },
-      importFoodController
-    );
-    expect(badImportRes.status).toBe(400);
   });
 
   it('Per-user AI daily quota returns 429 after threshold and trusted IP header takes precedence', async () => {

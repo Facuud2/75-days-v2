@@ -8,6 +8,7 @@ import {
   getChallengeDayNumber,
   getPeriodWindow,
   normalizeGoalSpec,
+  sortDailyGoals,
   type NormalizedGoalSpec,
 } from '../../utils/periodRules';
 
@@ -122,7 +123,7 @@ export const startChallenge = async (
           where: { isActive: true },
           orderBy: { order: 'asc' },
         },
-        dailyLogs: { include: { goals: true }, orderBy: { date: 'desc' } },
+        dailyLogs: { include: { goals: { orderBy: { id: 'asc' } } }, orderBy: { date: 'desc' } },
         periodGoals: {
           orderBy: [{ periodNumber: 'asc' }, { cadence: 'asc' }],
         },
@@ -268,13 +269,20 @@ export const startChallenge = async (
             where: { isActive: true },
             orderBy: { order: 'asc' },
           },
-          dailyLogs: { include: { goals: true }, orderBy: { date: 'asc' } },
+          dailyLogs: { include: { goals: { orderBy: { id: 'asc' } } }, orderBy: { date: 'asc' } },
           periodGoals: {
             orderBy: [{ periodNumber: 'asc' }, { cadence: 'asc' }, { id: 'asc' }],
           },
         },
       });
     });
+
+    if (challenge && Array.isArray(challenge.dailyLogs)) {
+      challenge.dailyLogs = challenge.dailyLogs.map((log) => ({
+        ...log,
+        goals: sortDailyGoals(log.goals, challenge.customGoalsTemplate),
+      }));
+    }
 
     return res.status(201).json(challenge);
   } catch (error) {
@@ -582,7 +590,7 @@ export const updateCustomGoals = async (
             orderBy: { order: 'asc' },
           },
           dailyLogs: {
-            include: { goals: true },
+            include: { goals: { orderBy: { id: 'asc' } } },
             orderBy: { date: 'asc' },
           },
           periodGoals: {
@@ -591,6 +599,13 @@ export const updateCustomGoals = async (
         },
       });
     });
+
+    if (updatedChallenge && Array.isArray(updatedChallenge.dailyLogs)) {
+      updatedChallenge.dailyLogs = updatedChallenge.dailyLogs.map((log) => ({
+        ...log,
+        goals: sortDailyGoals(log.goals, updatedChallenge.customGoalsTemplate),
+      }));
+    }
 
     return res.json(updatedChallenge);
   } catch (error) {

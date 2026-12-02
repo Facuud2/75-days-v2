@@ -80,6 +80,11 @@ export default function MealThumbnail({
           src={photoUrl!}
           alt={alt}
           className="h-full w-full object-cover"
+          onLoad={(e) => {
+            if (e.currentTarget.naturalWidth === 0) {
+              setFailedUrl(photoUrl ?? null);
+            }
+          }}
           onError={() => setFailedUrl(photoUrl ?? null)}
         />
       ) : (

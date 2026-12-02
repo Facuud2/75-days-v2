@@ -8,7 +8,6 @@ import {
   Feather,
   Flame,
   Gauge,
-  ListChecks,
   Minus,
   Plus,
   Sparkles,
@@ -21,19 +20,17 @@ import { useActiveWorkoutStore } from '@/store/useActiveWorkoutStore';
 import { estimateWorkoutCaloriesClient, useHealthStore } from '@/store/useHealthStore';
 import { useChallengeStore } from '@/store/useChallengeStore';
 import { useWakeLock } from '@/hooks/useWakeLock';
+import { useOutdoorTracker } from '@/hooks/useOutdoorTracker';
 import { healthService, WorkoutEntryRecord } from '@/lib/api/health';
 import { loadExerciseCatalog, type CatalogExercise } from '@/lib/api/exerciseCatalog';
 import { getLocalDateString } from '@/lib/utils/date';
 import { formatDurationClock, formatMuscleLabel } from '@/lib/constants/fitness';
 import ExerciseDetailSheet from './ExerciseDetailSheet';
-import WorkoutHudHeader from './WorkoutHudHeader';
 import WorkoutSetupWizard from './WorkoutSetupWizard';
-import ActiveExerciseCard, { type GuidedRestState } from './ActiveExerciseCard';
+import type { GuidedRestState } from './ActiveExerciseCard';
+import ImmersiveStrengthStage from './ImmersiveStrengthStage';
 import CardioLiveView from './CardioLiveView';
-import {
-  LiveWorkoutActivityRings,
-  WorkoutSummaryRingsCard,
-} from './WorkoutActivityRings';
+import { WorkoutSummaryRingsCard } from './WorkoutActivityRings';
 import { buildWorkoutSummaryRings } from '@/lib/utils/workoutSummaryMetrics';
 
 function playRestCompleteCue() {
@@ -87,6 +84,8 @@ export default function LiveWorkoutOverlay() {
     isPreStartPickerOpen,
     sessionMode,
     startedAt,
+    pausedAt,
+    accumulatedPausedMs,
     title,
     sport,
     intensity,
@@ -100,6 +99,7 @@ export default function LiveWorkoutOverlay() {
     startCardioWorkout,
     startFreeWorkout,
     setMinimized,
+    togglePause,
     setIntensity,
     setDistanceKm,
     setNotes,
@@ -250,8 +250,22 @@ export default function LiveWorkoutOverlay() {
     }
   }, [restEndsAt, restRemainingSec, clearRestTimer, transitionTargetIndex]);
 
-  const elapsedSec = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
+  const isPaused = pausedAt !== null;
+  const activePausedMs =
+    (accumulatedPausedMs || 0) + (pausedAt !== null ? Math.max(0, now - pausedAt) : 0);
+  const elapsedSec = startedAt
+    ? Math.max(0, Math.floor((now - startedAt - activePausedMs) / 1000))
+    : 0;
   const elapsedMin = Math.floor(elapsedSec / 60);
+
+  const isOutdoorCardio = isActive && sessionMode === 'cardio' && exercises.length === 0;
+  const outdoorTelemetry = useOutdoorTracker({
+    enabled: isOutdoorCardio,
+    isPaused,
+    sport,
+    onDistanceKmChange: setDistanceKm,
+    onAutoIntensityChange: setIntensity,
+  });
 
   const liveMetrics = useMemo(() => {
     let completedSets = 0;
@@ -540,108 +554,55 @@ export default function LiveWorkoutOverlay() {
 
   return (
     <div
-      className="fixed inset-0 z-[115] flex h-[100dvh] flex-col bg-zinc-950 text-white"
+      className="fixed inset-0 z-[115] flex h-[100dvh] flex-col bg-[var(--surface-page)] text-[var(--text-primary)]"
       role="dialog"
       aria-modal="true"
       aria-label="Entrenamiento en vivo"
     >
-      <WorkoutHudHeader
-        elapsedSec={elapsedSec}
-        elapsedMin={elapsedMin}
-        estimatedKcal={estimatedKcal}
-        completedSets={liveMetrics.completedSets}
-        totalSets={liveMetrics.totalSets}
-        sessionMode={sessionMode}
-        title={title}
-        exerciseSegments={isStrengthWithExercises ? exerciseSegments : []}
-        activeSegmentIndex={displayedIndex}
-        onMinimize={() => setMinimized(true)}
-        onOpenFinish={handleOpenFinishConfirm}
-        isFinishing={isFinishing}
-        wakeLockSupported={wakeLock.isSupported}
-        keepScreenAwake={keepScreenAwake}
-        onToggleWakeLock={setKeepScreenAwake}
-      />
-
-      {/* Main Guided Execution Area */}
-      <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-3">
-        <div className="mx-auto max-w-2xl pb-4">
-          {sessionMode === 'cardio' && exercises.length === 0 ? (
-            <CardioLiveView
-              sport={sport}
-              title={title}
-              elapsedSec={elapsedSec}
-              estimatedKcal={estimatedKcal}
-              intensity={intensity}
-              distanceKm={distanceKm}
-              notes={notes}
-              onChangeIntensity={setIntensity}
-              onChangeDistanceKm={setDistanceKm}
-              onChangeNotes={setNotes}
-            />
-          ) : displayedExercise ? (
-            <>
-              <ActiveExerciseCard
-                key={displayedExercise.uid}
-                exercise={displayedExercise}
-                catalogEntry={catalogMap.get(displayedExercise.exerciseId)}
-                imageBaseUrl={imageBaseUrl}
-                isFocused={true}
-                focusMode={true}
-                pausePreview={anySheetOpen}
-                justConfirmedSetNumber={justConfirmedSetNumber}
-                guidedRest={guidedRest}
-                onInspectExercise={(entry) => setInspectedExercise(entry)}
-                onToggleSetComplete={toggleSetComplete}
-                onCompleteActiveSet={handleCompleteActiveSet}
-                onOpenFinish={handleOpenFinishConfirm}
-              />
-
-              <LiveWorkoutActivityRings
-                completedSets={liveMetrics.completedSets}
-                totalSets={liveMetrics.totalSets}
-                completedReps={liveMetrics.completedReps}
-                elapsedSec={elapsedSec}
-                estimatedKcal={estimatedKcal}
-                currentExerciseName={displayedExercise.exerciseName}
-                currentExerciseCompletedSets={
-                  displayedExercise.sets.filter((s) => s.completed).length
-                }
-                currentExerciseTotalSets={displayedExercise.sets.length}
-              />
-            </>
-          ) : null}
-        </div>
-      </div>
-
-      {/* Minimal Thumb-Zone Bottom Dock (Disciplined Frosted Glass + Safe Area) */}
-      {isStrengthWithExercises && (
-        <div className="shrink-0 border-t border-white/[0.08] bg-zinc-950/85 px-4 pb-[calc(0.85rem+env(safe-area-inset-bottom,0px))] pt-3 backdrop-blur-xl backdrop-saturate-[180%] [@media(prefers-reduced-transparency:reduce)]:bg-zinc-950 [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none">
-          <div className="mx-auto flex max-w-2xl items-center gap-2">
-            <button
-              type="button"
-              onClick={handleAddExtraSet}
-              className="inline-flex min-h-11 shrink-0 cursor-pointer select-none touch-manipulation items-center justify-center gap-1.5 rounded-[14px] border border-white/[0.08] bg-zinc-900 px-4 text-xs font-semibold text-zinc-200 [-webkit-touch-callout:none] transition-transform duration-100 ease-out active:scale-[0.97] hover:bg-zinc-800"
-            >
-              <Plus className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-              Añadir
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsListSheetOpen(true)}
-              className="inline-flex min-h-11 flex-1 cursor-pointer select-none touch-manipulation items-center justify-between rounded-[14px] border border-white/[0.08] bg-zinc-900 px-4 text-xs font-semibold text-zinc-200 [-webkit-touch-callout:none] transition-transform duration-100 ease-out active:scale-[0.98] hover:bg-zinc-800"
-            >
-              <span className="inline-flex items-center gap-2">
-                <ListChecks className="h-4 w-4 text-zinc-400" strokeWidth={2} aria-hidden="true" />
-                Rutina
-              </span>
-              <span className="text-[12px] font-bold text-zinc-400 tabular-nums">
-                {displayedIndex + 1}/{exercises.length}
-              </span>
-            </button>
-          </div>
-        </div>
+      {isStrengthWithExercises && displayedExercise ? (
+        <ImmersiveStrengthStage
+          key={displayedExercise.uid}
+          exercise={displayedExercise}
+          catalogEntry={catalogMap.get(displayedExercise.exerciseId)}
+          imageBaseUrl={imageBaseUrl}
+          elapsedSec={elapsedSec}
+          elapsedMin={elapsedMin}
+          estimatedKcal={estimatedKcal}
+          completedSets={liveMetrics.completedSets}
+          totalSets={liveMetrics.totalSets}
+          completedReps={liveMetrics.completedReps}
+          exerciseSegments={exerciseSegments}
+          activeSegmentIndex={displayedIndex}
+          totalExercises={exercises.length}
+          pausePreview={anySheetOpen}
+          justConfirmedSetNumber={justConfirmedSetNumber}
+          guidedRest={guidedRest}
+          wakeLockSupported={wakeLock.isSupported}
+          keepScreenAwake={keepScreenAwake}
+          isFinishing={isFinishing}
+          onMinimize={() => setMinimized(true)}
+          onToggleWakeLock={setKeepScreenAwake}
+          onOpenFinish={handleOpenFinishConfirm}
+          onOpenRoutineList={() => setIsListSheetOpen(true)}
+          onAddExtraSet={handleAddExtraSet}
+          onInspectExercise={(entry) => setInspectedExercise(entry)}
+          onCompleteActiveSet={handleCompleteActiveSet}
+        />
+      ) : (
+        <CardioLiveView
+          sport={sport}
+          title={title}
+          elapsedSec={elapsedSec}
+          elapsedMin={elapsedMin}
+          estimatedKcal={estimatedKcal}
+          intensity={intensity}
+          isPaused={isPaused}
+          isFinishing={isFinishing}
+          telemetry={outdoorTelemetry}
+          onMinimize={() => setMinimized(true)}
+          onTogglePause={togglePause}
+          onOpenFinish={handleOpenFinishConfirm}
+        />
       )}
 
       {/* Exercise List Sheet — iOS Inset Grouped List */}
@@ -842,6 +803,28 @@ export default function LiveWorkoutOverlay() {
                         </button>
                       </div>
                     </div>
+
+                    {sessionMode === 'cardio' && sport !== 'yoga' && (
+                      <div className="flex items-center justify-between rounded-2xl border border-white/[0.07] bg-zinc-900/60 px-3.5 py-2.5">
+                        <label
+                          htmlFor="finish-distance-km"
+                          className="text-xs font-medium text-zinc-400"
+                        >
+                          Distancia (km, opcional)
+                        </label>
+                        <input
+                          id="finish-distance-km"
+                          type="number"
+                          inputMode="decimal"
+                          step="0.1"
+                          min="0"
+                          value={distanceKm}
+                          onChange={(e) => setDistanceKm(e.target.value)}
+                          placeholder="Auto"
+                          className="w-20 rounded-xl bg-zinc-800/80 px-2.5 py-1.5 text-right text-sm font-bold text-white placeholder:text-zinc-500 tabular-nums focus:outline-none focus:ring-2 focus:ring-rose-500"
+                        />
+                      </div>
+                    )}
 
                     <textarea
                       rows={2}

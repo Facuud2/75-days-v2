@@ -74,6 +74,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     closeQuickActions,
   } = useUIStore();
   const { difficulty, isActive } = useChallengeStore();
+  const hasMinimizedWorkout = useActiveWorkoutStore((s) => s.isActive && s.isMinimized);
   const pathname = usePathname();
   const router = useRouter();
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
@@ -341,7 +342,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Main Content */}
-      <main id="main-content" className={`app-main flex-1 max-w-7xl w-full mx-auto px-4 pt-2.5 md:p-6 ${isAuthenticated && user?.onboardingCompleted ? 'pb-20 md:pb-6' : 'app-main--no-nav pb-3 md:pb-6'} ${!isAuthenticated ? 'flex items-center justify-center' : ''}`}>
+      <main id="main-content" className={`app-main flex-1 max-w-7xl w-full mx-auto px-4 pt-2.5 md:p-6 ${isAuthenticated && user?.onboardingCompleted ? (hasMinimizedWorkout ? 'pb-36 lg:pb-24' : 'pb-20 md:pb-6') : 'app-main--no-nav pb-3 md:pb-6'} ${!isAuthenticated ? 'flex items-center justify-center' : ''}`}>
         <motion.div
           key={activeHref}
           initial={contentInitial}
@@ -393,6 +394,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           onQuickLog={() => {
             closeLogWorkoutMenu();
             openLogWorkoutModal(true);
+          }}
+          onAiPlanner={() => {
+            closeLogWorkoutMenu();
+            router.push('/fitness?ai=1');
           }}
         />
       )}

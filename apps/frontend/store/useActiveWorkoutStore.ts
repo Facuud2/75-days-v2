@@ -49,6 +49,8 @@ interface ActiveWorkoutStoreState {
   sessionMode: 'strength' | 'cardio';
   environment: WorkoutEnvironment | null;
   startedAt: number | null;
+  pausedAt: number | null;
+  accumulatedPausedMs: number;
   title: string;
   sport: string;
   intensity: 'low' | 'medium' | 'high';
@@ -74,6 +76,7 @@ interface ActiveWorkoutStoreState {
   ) => void;
   startFromRoutine: (routine: WorkoutRoutineRecord) => void;
   setMinimized: (minimized: boolean) => void;
+  togglePause: () => void;
   setTitle: (title: string) => void;
   setIntensity: (intensity: 'low' | 'medium' | 'high') => void;
   setDistanceKm: (distanceKm: string) => void;
@@ -171,6 +174,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
       sessionMode: 'strength',
       environment: null,
       startedAt: null,
+      pausedAt: null,
+      accumulatedPausedMs: 0,
       title: 'Entrenamiento de fuerza',
       sport: 'strength',
       intensity: 'medium',
@@ -194,6 +199,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
           sessionMode: 'cardio',
           environment: 'outdoor',
           startedAt: Date.now(),
+          pausedAt: null,
+          accumulatedPausedMs: 0,
           title: title.trim() || 'Actividad libre',
           sport,
           intensity: 'medium',
@@ -225,6 +232,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
           sessionMode: 'strength',
           environment: environment ?? null,
           startedAt: Date.now(),
+          pausedAt: null,
+          accumulatedPausedMs: 0,
           title: customTitle?.trim() || fallbackTitle,
           sport: 'strength',
           intensity: 'medium',
@@ -255,6 +264,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
           sessionMode: 'strength',
           environment: null,
           startedAt: Date.now(),
+          pausedAt: null,
+          accumulatedPausedMs: 0,
           title: routine.name,
           sport: routine.sport || 'strength',
           intensity: 'medium',
@@ -267,6 +278,18 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
       },
 
       setMinimized: (isMinimized) => set({ isMinimized }),
+      togglePause: () =>
+        set((state) => {
+          if (!state.isActive || !state.startedAt) return state;
+          if (state.pausedAt !== null) {
+            const pausedDelta = Math.max(0, Date.now() - state.pausedAt);
+            return {
+              pausedAt: null,
+              accumulatedPausedMs: (state.accumulatedPausedMs || 0) + pausedDelta,
+            };
+          }
+          return { pausedAt: Date.now() };
+        }),
       setTitle: (title) => set({ title }),
       setIntensity: (intensity) => set({ intensity }),
       setDistanceKm: (distanceKm) => set({ distanceKm }),
@@ -444,6 +467,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
           sessionMode: 'strength',
           environment: null,
           startedAt: null,
+          pausedAt: null,
+          accumulatedPausedMs: 0,
           title: 'Entrenamiento de fuerza',
           sport: 'strength',
           intensity: 'medium',
@@ -456,8 +481,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
 
       buildSubmissionPayload: (date) => {
         const state = get();
+        const activePausedDelta =
+          state.pausedAt !== null ? Math.max(0, Date.now() - state.pausedAt) : 0;
+        const totalPausedMs = (state.accumulatedPausedMs || 0) + activePausedDelta;
         const elapsedMin = state.startedAt
-          ? Math.max(1, Math.round((Date.now() - state.startedAt) / 60000))
+          ? Math.max(1, Math.round(Math.max(0, Date.now() - state.startedAt - totalPausedMs) / 60000))
           : 45;
 
         const exercisesPayload: WorkoutExerciseItem[] = state.exercises
@@ -524,6 +552,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutStoreState>()(
         isMinimized: state.isMinimized,
         sessionMode: state.sessionMode,
         startedAt: state.startedAt,
+        pausedAt: state.pausedAt,
+        accumulatedPausedMs: state.accumulatedPausedMs,
         title: state.title,
         sport: state.sport,
         intensity: state.intensity,

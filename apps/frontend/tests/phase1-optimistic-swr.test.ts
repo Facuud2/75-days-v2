@@ -4,6 +4,8 @@ import { useQuestStore } from '@/store/useQuestStore';
 import { useHealthStore } from '@/store/useHealthStore';
 import { challengeService } from '@/lib/api/challenges';
 import { logService } from '@/lib/api/logs';
+import { syncCoreStores, syncService } from '@/lib/api/sync';
+import { sortDailyGoals } from '@/lib/server/utils/periodRules';
 import { healthService } from '@/lib/api/health';
 import { userService } from '@/lib/api/users';
 import * as apiClientMod from '@/lib/api/client';
@@ -198,6 +200,155 @@ describe('Fase 1: Optimistic UI (0ms) & Stale-While-Revalidate', () => {
       expect(spy).toHaveBeenCalledTimes(1);
       expect(useChallengeStore.getState().logs['2026-11-16'].goals[0].completed).toBe(false);
       expect(useChallengeStore.getState().streak).toBe(1);
+    });
+
+    it('preserves goal order and prevents out-of-order concurrent responses from reverting another toggled goal', async () => {
+      const resolvers: Record<string, (val: any) => void> = {};
+      vi.spyOn(logService, 'updateGoalStatus').mockImplementation(
+        (_date, goalId) =>
+          new Promise((res) => {
+            resolvers[goalId] = res;
+          })
+      );
+
+      useChallengeStore.setState({
+        isActive: true,
+        streak: 1,
+        points: 10,
+        customGoalsTemplate: [
+          { id: 'tpl-1', title: 'Tope calórico', order: 0 },
+          { id: 'tpl-2', title: 'Autoconcepto', order: 1 },
+          { id: 'tpl-3', title: '10.000 pasos', order: 2 },
+        ],
+        logs: {
+          '2026-11-16': {
+            date: '2026-11-16',
+            status: 'pending',
+            goals: [
+              { id: 'g1', templateId: 'tpl-1', title: 'Tope calórico', completed: true, currentValue: 2000, targetValue: 2000, measurementType: 'numeric' },
+              { id: 'g2', templateId: 'tpl-2', title: 'Autoconcepto', completed: false, currentValue: 0, targetValue: 5, measurementType: 'numeric' },
+              { id: 'g3', templateId: 'tpl-3', title: '10.000 pasos', completed: false, currentValue: 0, targetValue: 10000, measurementType: 'numeric' },
+            ],
+          },
+        },
+      });
+
+      // User toggles g3 (10.000 pasos), then immediately toggles g2 (Autoconcepto)
+      const p3 = useChallengeStore.getState().logDailyGoal('2026-11-16', 'g3', true);
+      const p2 = useChallengeStore.getState().logDailyGoal('2026-11-16', 'g2', true);
+
+      // Suppose g2's response arrives FIRST
+      resolvers['g2']({
+        status: 'success',
+        challengeStreak: 2,
+        challengePoints: 20,
+        goals: [
+          { id: 'g1', templateId: 'tpl-1', title: 'Tope calórico', completed: true, currentValue: 2000 },
+          { id: 'g3', templateId: 'tpl-3', title: '10.000 pasos', completed: true, currentValue: 10000 },
+          { id: 'g2', templateId: 'tpl-2', title: 'Autoconcepto', completed: true, currentValue: 5 },
+        ],
+      });
+      await p2;
+
+      // Then g3's response arrives SECOND with STALE state (g2 still false) and scrambled DB heap order!
+      resolvers['g3']({
+        status: 'pending',
+        challengeStreak: 1,
+        challengePoints: 10,
+        goals: [
+          { id: 'g1', templateId: 'tpl-1', title: 'Tope calórico', completed: true, currentValue: 2000 },
+          { id: 'g2', templateId: 'tpl-2', title: 'Autoconcepto', completed: false, currentValue: 0 },
+          { id: 'g3', templateId: 'tpl-3', title: '10.000 pasos', completed: true, currentValue: 10000 },
+        ],
+      });
+      await p3;
+
+      const finalLog = useChallengeStore.getState().logs['2026-11-16'];
+      // Order must remain [g1, g2, g3]
+      expect(finalLog.goals.map((g) => g.id)).toEqual(['g1', 'g2', 'g3']);
+      // g2 must NOT be reverted to false by g3's stale response!
+      expect(finalLog.goals[1].completed).toBe(true);
+      expect(finalLog.goals[1].currentValue).toBe(5);
+      expect(finalLog.goals[2].completed).toBe(true);
+      expect(finalLog.status).toBe('success');
+      expect(useChallengeStore.getState().streak).toBe(2);
+    });
+
+    it('drops stale /api/sync response when user toggles a task while syncCoreStores is in flight', async () => {
+      let resolveSync!: (val: any) => void;
+      vi.spyOn(syncService, 'getCoreSync').mockImplementation(
+        () =>
+          new Promise((res) => {
+            resolveSync = res;
+          })
+      );
+      vi.spyOn(logService, 'updateGoalStatus').mockResolvedValue({
+        date: '2026-11-16',
+        status: 'success',
+        challengeStreak: 2,
+        challengePoints: 20,
+        goals: [{ id: 'g1', title: 'Autoconcepto', completed: true, currentValue: 5 }],
+      });
+
+      useChallengeStore.setState({
+        isActive: true,
+        streak: 1,
+        points: 10,
+        logs: {
+          '2026-11-16': {
+            date: '2026-11-16',
+            status: 'pending',
+            goals: [{ id: 'g1', title: 'Autoconcepto', completed: false, currentValue: 0, targetValue: 5, measurementType: 'numeric' }],
+          },
+        },
+      });
+
+      const syncPromise = syncCoreStores({ includeProfile: false });
+
+      // User toggles task while /api/sync is still in flight
+      await useChallengeStore.getState().logDailyGoal('2026-11-16', 'g1', true);
+      expect(useChallengeStore.getState().logs['2026-11-16'].goals[0].completed).toBe(true);
+
+      // Stale /api/sync resolves with old uncompleted snapshot
+      resolveSync({
+        syncVersion: 1,
+        challenge: {
+          isActive: true,
+          startDate: '2026-11-16',
+          streak: 1,
+          points: 10,
+          dailyLogs: [
+            {
+              date: '2026-11-16',
+              status: 'pending',
+              goals: [{ id: 'g1', title: 'Autoconcepto', completed: false, currentValue: 0 }],
+            },
+          ],
+        },
+        quests: [],
+        availableQuests: [],
+      });
+      await syncPromise;
+
+      // Must keep the toggled state, not revert!
+      expect(useChallengeStore.getState().logs['2026-11-16'].goals[0].completed).toBe(true);
+      expect(useChallengeStore.getState().streak).toBe(2);
+    });
+
+    it('sortDailyGoals sorts deterministically by template order regardless of PostgreSQL MVCC row order', () => {
+      const templates = [
+        { id: 't1', title: 'Tope calórico', order: 0 },
+        { id: 't2', title: 'Autoconcepto', order: 1 },
+        { id: 't3', title: '10.000 pasos', order: 2 },
+      ];
+      // Simulate MVCC moving recently updated t1 and t2 to the end
+      const scrambled = [
+        { id: 'g3', templateId: 't3', title: '10.000 pasos' },
+        { id: 'g1', templateId: 't1', title: 'Tope calórico' },
+        { id: 'g2', templateId: 't2', title: 'Autoconcepto' },
+      ];
+      const sorted = sortDailyGoals(scrambled, templates);
+      expect(sorted.map((g) => g.id)).toEqual(['g1', 'g2', 'g3']);
     });
 
     it('logDailyMetrics updates weight, notes, and bestWeight synchronously in 0ms without setting isLoading=true', async () => {

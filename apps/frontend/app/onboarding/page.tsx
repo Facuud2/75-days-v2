@@ -180,25 +180,32 @@ export default function Onboarding() {
   const [planDirection, setPlanDirection] = useState<1 | -1>(1);
   const [customTasks, setCustomTasks] = useState<CustomTask[]>([]);
   const [breakStreakOnPeriodFail, setBreakStreakOnPeriodFail] = useState(false);
+  const [skippedPhysicalData, setSkippedPhysicalData] = useState(false);
   const [isCustomEditorOpen, setIsCustomEditorOpen] = useState(false);
   const [isAiPlanSheetOpen, setIsAiPlanSheetOpen] = useState(false);
   const [isCustomModeSheetOpen, setIsCustomModeSheetOpen] = useState(false);
-  const hasHydratedDraftRef = useRef(false);
+  const [hydratedDraftKey, setHydratedDraftKey] = useState<string | null>(null);
   const draftStorageKey = `onboarding-draft-${user?.id || 'anon'}`;
 
   // Restaurar el paso y borrador del onboarding al refrescar la página
+  // Se hidrata en un estado dedicado para evitar que el efecto de guardado
+  // sobrescriba sessionStorage con step=0 antes de aplicar el borrador (StrictMode-safe).
   useEffect(() => {
-    if (hasHydratedDraftRef.current || typeof window === 'undefined') return;
-    hasHydratedDraftRef.current = true;
-    let cancelled = false;
+    if (typeof window === 'undefined') return;
+    if (hydratedDraftKey === draftStorageKey) return;
+
     try {
       const raw = sessionStorage.getItem(draftStorageKey);
-      if (!raw) return;
-      const draft = JSON.parse(raw);
-      queueMicrotask(() => {
-        if (cancelled) return;
+      if (raw) {
+        const draft = JSON.parse(raw);
         if (typeof draft.step === 'number') {
           setStep(Math.max(0, Math.min(totalSteps - 1, draft.step)));
+        }
+        if (typeof draft.profileName === 'string' && draft.profileName.trim()) {
+          setProfileName(draft.profileName);
+        }
+        if (typeof draft.profileQuote === 'string') {
+          setProfileQuote(draft.profileQuote);
         }
         if (typeof draft.age === 'number') setAge(draft.age);
         if (typeof draft.weight === 'number') setWeight(draft.weight);
@@ -206,6 +213,9 @@ export default function Onboarding() {
           setTargetWeight(draft.targetWeight);
         }
         if (typeof draft.height === 'number') setHeight(draft.height);
+        if (typeof draft.skippedPhysicalData === 'boolean') {
+          setSkippedPhysicalData(draft.skippedPhysicalData);
+        }
         if (Array.isArray(draft.selectedQuests)) setSelectedQuests(draft.selectedQuests);
         if (Array.isArray(draft.pendingCustomQuests)) setPendingCustomQuests(draft.pendingCustomQuests);
         if (draft.difficulty) setDifficulty(draft.difficulty);
@@ -213,26 +223,28 @@ export default function Onboarding() {
         if (typeof draft.isAiPlanSheetOpen === 'boolean') {
           setIsAiPlanSheetOpen(draft.isAiPlanSheetOpen);
         }
-      });
+      }
     } catch {
       // Ignorar borrador corrupto
+    } finally {
+      setHydratedDraftKey(draftStorageKey);
     }
-    return () => {
-      cancelled = true;
-    };
-  }, [draftStorageKey, totalSteps]);
+  }, [draftStorageKey, hydratedDraftKey, totalSteps]);
 
   useEffect(() => {
-    if (!hasHydratedDraftRef.current || typeof window === 'undefined') return;
+    if (hydratedDraftKey !== draftStorageKey || typeof window === 'undefined') return;
     try {
       sessionStorage.setItem(
         draftStorageKey,
         JSON.stringify({
           step,
+          profileName,
+          profileQuote,
           age,
           weight,
           targetWeight,
           height,
+          skippedPhysicalData,
           selectedQuests,
           pendingCustomQuests,
           difficulty,
@@ -245,11 +257,15 @@ export default function Onboarding() {
     }
   }, [
     draftStorageKey,
+    hydratedDraftKey,
     step,
+    profileName,
+    profileQuote,
     age,
     weight,
     targetWeight,
     height,
+    skippedPhysicalData,
     selectedQuests,
     pendingCustomQuests,
     difficulty,
@@ -436,6 +452,23 @@ export default function Onboarding() {
         throw new Error('No pudimos guardar alguna de tus misiones secundarias. Intentá de nuevo.');
       }
 
+      // Asegurar que el store refleje los datos físicos confirmados (o limpios si se omitieron)
+      if (skippedPhysicalData) {
+        updateProfile({
+          age: undefined,
+          weight: undefined,
+          targetWeight: undefined,
+          height: undefined,
+        });
+      } else {
+        updateProfile({
+          age,
+          weight,
+          height,
+          targetWeight: targetWeight ?? undefined,
+        });
+      }
+
       await completeOnboarding();
       if (typeof window !== 'undefined') {
         sessionStorage.removeItem(draftStorageKey);
@@ -478,9 +511,31 @@ export default function Onboarding() {
       return;
     }
 
+    if (currentStepId === 'age') {
+      setSkippedPhysicalData(false);
+      updateProfile({ age });
+      goToStep(step + 1);
+      return;
+    }
+
+    if (currentStepId === 'height') {
+      setSkippedPhysicalData(false);
+      updateProfile({ age, height });
+      goToStep(step + 1);
+      return;
+    }
+
+    if (currentStepId === 'weight') {
+      setSkippedPhysicalData(false);
+      updateProfile({ age, height, weight });
+      goToStep(step + 1);
+      return;
+    }
+
     if (currentStepId === 'targetWeight') {
       const finalTarget =
         targetWeight ?? Math.max(30, Number((weight - 5).toFixed(1)));
+      setSkippedPhysicalData(false);
       setTargetWeight(finalTarget);
       updateProfile({
         age,
@@ -507,7 +562,14 @@ export default function Onboarding() {
   };
 
   const handleSkipOptional = () => {
-    if (currentStepId === 'targetWeight') {
+    if (currentStepId === 'profile') {
+      const fallbackName = (profileName.trim() || user?.name || '').trim();
+      if (fallbackName.length >= 2) {
+        updateProfile({ name: fallbackName });
+      }
+      goToStep(step + 1);
+    } else if (currentStepId === 'targetWeight') {
+      setSkippedPhysicalData(false);
       setTargetWeight(null);
       updateProfile({
         age,
@@ -522,6 +584,14 @@ export default function Onboarding() {
   };
 
   const handleSkipPhysicalData = () => {
+    setSkippedPhysicalData(true);
+    setTargetWeight(null);
+    updateProfile({
+      age: undefined,
+      weight: undefined,
+      targetWeight: undefined,
+      height: undefined,
+    });
     const questsIndex = steps.indexOf('quests');
     const planIndex = steps.indexOf('plan');
     const targetIndex = questsIndex >= 0 ? questsIndex : planIndex;
@@ -561,50 +631,50 @@ export default function Onboarding() {
               eyebrow: '¡Cuenta creada con éxito!',
               title: 'Te damos la bienvenida',
               subtitle:
-                'Antes de empezar, podés subir tu foto de perfil y elegir cómo querés que se vea tu nombre.',
+                'Podés subir tu foto y personalizar tu tarjeta ahora o hacerlo después en tu perfil.',
             };
       case 'age':
         return googleDetectedAge !== null
           ? {
-              eyebrow: 'Paso 1 · Sobre vos',
+              eyebrow: 'Sobre vos · Edad',
               title: `¿Tenés ${googleDetectedAge} años?`,
               subtitle: `Confirmá si tu edad coincide con tu fecha de nacimiento en Google (${googleDetectedAge} años) o deslizá para cambiarla.`,
             }
           : {
-              eyebrow: 'Paso 1 · Sobre vos',
+              eyebrow: 'Sobre vos · Edad',
               title: '¿Cuántos años tenés?',
               subtitle: 'Deslizá los números hacia arriba o abajo.',
             };
       case 'height':
         return {
-          eyebrow: 'Paso 1 · Sobre vos',
+          eyebrow: 'Sobre vos · Altura',
           title: '¿Cuánto medís?',
           subtitle: 'Ajustá tu altura en centímetros.',
         };
       case 'weight':
         return {
-          eyebrow: 'Paso 1 · Sobre vos',
+          eyebrow: 'Sobre vos · Peso actual',
           title: '¿Cuál es tu peso actual?',
           subtitle: 'Arrastrá la regla para ajustar kilos y gramos.',
         };
       case 'targetWeight':
         return {
-          eyebrow: 'Paso 1 · Opcional',
+          eyebrow: 'Opcional · Meta de peso',
           title: '¿Cuál es tu peso ideal?',
           subtitle: 'Definí una meta o saltá este paso si preferís.',
         };
       case 'quests':
         return {
-          eyebrow: 'Paso 2 · Opcional',
+          eyebrow: 'Opcional · Misiones secundarias',
           title: 'Actividades dinámicas',
-          subtitle: 'Sumá misiones paralelas a tu desafío.',
+          subtitle: 'Sumá misiones paralelas a tu reto de 75 días.',
         };
       case 'plan':
         return {
-          eyebrow: 'Paso 3 · Plan principal',
-          title: 'Elegí tu desafío',
+          eyebrow: 'Último paso · Reto principal',
+          title: 'Elegí tu reto',
           subtitle:
-            'Seleccioná un plan base o elegí Custom para idear tus propias reglas diarias.',
+            'Seleccioná una dificultad base o elegí Custom para armar tus propias metas.',
         };
     }
   };
@@ -767,7 +837,7 @@ export default function Onboarding() {
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="relative z-10 -mt-10 h-20 w-20 rounded-full border-4 flex items-center justify-center overflow-hidden text-xl font-bold uppercase cursor-pointer group shrink-0"
+                        className="relative z-10 -mt-10 h-20 w-20 rounded-full border-4 flex items-center justify-center text-2xl font-bold uppercase cursor-pointer group shrink-0"
                         style={{
                           borderColor: 'var(--surface-card)',
                           backgroundColor: 'var(--surface-inset)',
@@ -775,24 +845,31 @@ export default function Onboarding() {
                         }}
                         aria-label="Cambiar foto de perfil"
                       >
-                        {showAvatarImage ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={profileAvatarUrl.trim()}
-                            alt={profileName || 'Avatar'}
-                            className="h-full w-full object-cover"
-                            onError={() =>
-                              setFailedAvatarPreview(profileAvatarUrl.trim())
-                            }
-                          />
-                        ) : (
-                          getInitial(profileName || 'U')
-                        )}
+                        <span className="h-full w-full rounded-full overflow-hidden flex items-center justify-center">
+                          {showAvatarImage ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={profileAvatarUrl.trim()}
+                              alt={profileName || 'Avatar'}
+                              className="h-full w-full object-cover"
+                              onError={() =>
+                                setFailedAvatarPreview(profileAvatarUrl.trim())
+                              }
+                            />
+                          ) : (
+                            getInitial(profileName || 'U')
+                          )}
+                        </span>
                         <span
-                          className="absolute inset-0 flex items-center justify-center bg-black/45 transition-colors group-hover:bg-black/55"
+                          className="absolute -bottom-0.5 -right-0.5 h-6 w-6 rounded-full border-2 flex items-center justify-center shadow-sm transition-transform group-hover:scale-105"
+                          style={{
+                            backgroundColor: 'var(--accent-fill)',
+                            borderColor: 'var(--surface-card)',
+                            color: 'var(--on-accent)',
+                          }}
                           aria-hidden="true"
                         >
-                          <Plus className="h-5 w-5 text-white" />
+                          <Plus className="h-3.5 w-3.5" strokeWidth={2.75} />
                         </span>
                       </button>
 
@@ -913,6 +990,19 @@ export default function Onboarding() {
                         color: 'var(--text-primary)',
                       }}
                     />
+                  </div>
+                  <div className="flex justify-center pt-0.5">
+                    <button
+                      type="button"
+                      onClick={handleSkipOptional}
+                      className="min-h-[34px] px-4 rounded-full text-xs font-semibold transition-transform active:scale-95 cursor-pointer"
+                      style={{
+                        touchAction: 'manipulation',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
+                      Omitir personalización por ahora
+                    </button>
                   </div>
                 </div>
 
@@ -1700,8 +1790,8 @@ export default function Onboarding() {
               color: 'var(--on-accent)',
             }}
           >
-            Siguiente
-            <ChevronRight size={18} />
+            <Sparkles size={16} />
+            Configurar plan Custom
           </button>
         ) : (
           <button

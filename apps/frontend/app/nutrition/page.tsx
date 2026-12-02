@@ -7,13 +7,15 @@ import { addDays, format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
   Bookmark,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
-  Plus,
-  Search,
+  Droplet,
+  Dumbbell,
   SlidersHorizontal,
+  Wheat,
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -26,8 +28,10 @@ import { buildMealTimestamp, defaultTimeForMealSlot } from '@/lib/utils/mealTime
 import FoodPhotoGrid from '@/components/FoodPhotoGrid';
 import CaloriesBurnedCard from '@/components/CaloriesBurnedCard';
 import MealsPlanCard from '@/components/MealsPlanCard';
-import FloatingActionButton from '@/components/FloatingActionButton';
 import NutritionSkeleton from '@/components/nutrition/NutritionSkeleton';
+import { readDevDataset } from '@/components/dev/DevDatasetPicker';
+import type { DevDataset } from '@/components/dev/DevDatasetPicker';
+import { buildDevNutritionData } from '@/components/dev/nutritionFixtures';
 
 const LogMealModal = dynamic(() => import('@/components/LogMealModal'), { ssr: false });
 const EditMealModal = dynamic(() => import('@/components/EditMealModal'), { ssr: false });
@@ -39,14 +43,23 @@ const MealRecommendationsSheet = dynamic(
   () => import('@/components/nutrition/MealRecommendationsSheet'),
   { ssr: false }
 );
+const DevDatasetPicker = dynamic(() => import('@/components/dev/DevDatasetPicker'), { ssr: false });
+
+const IS_DEV_BUILD = process.env.NODE_ENV === 'development';
 
 type MealSlotId = 'breakfast' | 'lunch' | 'snack' | 'dinner';
-
-
 
 function parseLocalDate(yyyyMmDd: string): Date {
   const [y, m, d] = yyyyMmDd.split('-').map(Number);
   return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function isValidCalendarDateString(yyyyMmDd: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(yyyyMmDd)) return false;
+  const [y, m, d] = yyyyMmDd.split('-').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 }
 
 function shiftDateString(yyyyMmDd: string, deltaDays: number): string {
@@ -69,10 +82,12 @@ function NutritionPageInner() {
   const queryDate = searchParams.get('date');
 
   const [selectedDate, setSelectedDate] = useState<string>(() =>
-    queryDate && /^\d{4}-\d{2}-\d{2}$/.test(queryDate) ? queryDate : today
+    queryDate && isValidCalendarDateString(queryDate) && queryDate <= today
+      ? queryDate
+      : today
   );
   const [logModalSlot, setLogModalSlot] = useState<MealSlotId | undefined>(undefined);
-  const [logModalTab, setLogModalTab] = useState<'AI' | 'SEARCH' | 'CUSTOM'>('AI');
+  const [logModalTab, setLogModalTab] = useState<'AI' | 'CUSTOM'>('AI');
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [editingMeal, setEditingMeal] = useState<Meal | null>(null);
   const [isRoutineBuilderOpen, setIsRoutineBuilderOpen] = useState(false);
@@ -84,7 +99,7 @@ function NutritionPageInner() {
     items: MealRoutineItem[];
   } | null>(null);
 
-  // Toggle vista principal de la tarjeta de calorías (consumidas ↔ restantes)
+  // Toggle vista central del arco calórico (consumidas ↔ restantes)
   const [calorieViewMode, setCalorieViewMode] = useState<'consumed' | 'remaining'>('consumed');
 
   // Inline Nutritional Goals Editor
@@ -100,11 +115,21 @@ function NutritionPageInner() {
   const stats = useHealthStore((s) => s.dailyStatsByDate[selectedDate]);
   const isLoadingStats = useHealthStore((s) => s.isLoadingStats);
   const mealRoutines = useHealthStore((s) => s.mealRoutines);
+  const [devDataset, setDevDataset] = useState<DevDataset>(() => readDevDataset());
+  const isDevDataset = IS_DEV_BUILD && devDataset !== 'demo';
   const fetchProfileBundle = useHealthStore((s) => s.fetchProfileBundle);
   const fetchMealRoutines = useHealthStore((s) => s.fetchMealRoutines);
   const logMealOptimistic = useHealthStore((s) => s.logMealOptimistic);
   const applyMealRoutineToDate = useHealthStore((s) => s.applyMealRoutineToDate);
   const openLogWorkoutModal = useUIStore((s) => s.openLogWorkoutModal);
+
+  const { stats: effectiveStats, mealRoutines: effectiveMealRoutines } = useMemo(
+    () =>
+      IS_DEV_BUILD
+        ? buildDevNutritionData(devDataset, selectedDate, stats, mealRoutines)
+        : { stats, mealRoutines },
+    [devDataset, selectedDate, stats, mealRoutines]
+  );
 
   const refreshDateStats = useCallback(
     (dateToLoad: string) => {
@@ -121,14 +146,15 @@ function NutritionPageInner() {
     void fetchMealRoutines();
   }, [fetchMealRoutines]);
 
-  const consumed = Math.round(stats?.consumed ?? 0);
-  const dailyGoal = Math.round(stats?.dailyGoal ?? 2000);
+  const consumed = Math.round(effectiveStats?.consumed ?? 0);
+  const dailyGoal = Math.round(effectiveStats?.dailyGoal ?? 2000);
   const remaining = dailyGoal - consumed;
   const overGoal = dailyGoal > 0 && consumed > dailyGoal;
-  const progressPct =
-    dailyGoal > 0 ? Math.min(100, Math.round((consumed / dailyGoal) * 100)) : 0;
+  const rawProgressPct =
+    dailyGoal > 0 ? Math.round((consumed / dailyGoal) * 100) : 0;
+  const progressPct = Math.min(100, Math.max(0, rawProgressPct));
 
-  const macros = stats?.macros ?? {
+  const macros = effectiveStats?.macros ?? {
     proteinG: 0,
     carbG: 0,
     fatG: 0,
@@ -137,10 +163,10 @@ function NutritionPageInner() {
     goals: { proteinG: 150, carbG: 200, fatG: 65 },
   };
 
-  const meals = useMemo(() => stats?.meals ?? [], [stats?.meals]);
+  const meals = useMemo(() => effectiveStats?.meals ?? [], [effectiveStats?.meals]);
 
-  const burned = Math.round(stats?.burned ?? 0);
-  const workoutsCount = stats?.workoutsCount ?? 0;
+  const burned = Math.round(effectiveStats?.burned ?? 0);
+  const workoutsCount = effectiveStats?.workoutsCount ?? 0;
   // Meta alcanzada por quema: se muestra cuando hay actividad física registrada.
   const goalReached = workoutsCount > 0 ? burned : 0;
   // Pasos: el backend aún no expone este dato; se mantiene en 0 hasta integrarlo.
@@ -148,9 +174,44 @@ function NutritionPageInner() {
 
   const mealsForPhotos = useMemo(() => meals.slice(0, 5), [meals]);
 
-  const ringRadius = 30;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringDashOffset = ringCircumference * (1 - Math.min(100, Math.max(0, progressPct)) / 100);
+  // Geometría del arco radial principal
+  const arcRadius = 64;
+  const arcCircumference = 2 * Math.PI * arcRadius;
+  const arcDashOffset = arcCircumference * (1 - Math.min(100, Math.max(0, progressPct)) / 100);
+
+  // Geometría de las 3 donas de macros
+  const macroRadius = 23;
+  const macroCircumference = 2 * Math.PI * macroRadius;
+
+  const macroItems = useMemo(
+    () => [
+      {
+        key: 'carb',
+        label: 'Carbos',
+        val: Math.round(macros.carbG * 10) / 10,
+        goal: Math.round(macros.goals?.carbG ?? 200),
+        color: 'var(--chart-carb)',
+        Icon: Wheat,
+      },
+      {
+        key: 'fat',
+        label: 'Grasas',
+        val: Math.round(macros.fatG * 10) / 10,
+        goal: Math.round(macros.goals?.fatG ?? 65),
+        color: 'var(--chart-fat)',
+        Icon: Droplet,
+      },
+      {
+        key: 'protein',
+        label: 'Proteínas',
+        val: Math.round(macros.proteinG * 10) / 10,
+        goal: Math.round(macros.goals?.proteinG ?? 150),
+        color: 'var(--chart-protein)',
+        Icon: Dumbbell,
+      },
+    ],
+    [macros]
+  );
 
   const allMealsForPlan = useMemo(
     () =>
@@ -167,8 +228,8 @@ function NutritionPageInner() {
   );
 
   const activeRoutine = useMemo(
-    () => mealRoutines.find((r) => r.isActive) ?? null,
-    [mealRoutines]
+    () => effectiveMealRoutines.find((r) => r.isActive) ?? null,
+    [effectiveMealRoutines]
   );
 
   const pendingPlannedItems = useMemo(() => {
@@ -259,37 +320,47 @@ function NutritionPageInner() {
     }
   };
 
-  const openLogForSlot = (slot?: MealSlotId, tab: 'AI' | 'SEARCH' | 'CUSTOM' = 'AI') => {
+  const openLogForSlot = (slot?: MealSlotId, tab: 'AI' | 'CUSTOM' = 'AI') => {
     setLogModalSlot(slot);
     setLogModalTab(tab);
     setIsLogModalOpen(true);
   };
 
   const isToday = selectedDate === today;
+  const hasMicros = (macros.fiberG ?? 0) > 0 || (macros.sugarG ?? 0) > 0;
 
-  if (isLoadingStats && !stats) {
-    return <NutritionSkeleton />;
+  const devToggle = IS_DEV_BUILD ? (
+    <DevDatasetPicker
+      selected={devDataset}
+      onSelect={setDevDataset}
+      positionClassName="bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6"
+    />
+  ) : null;
+
+  if (!isDevDataset && isLoadingStats && !stats) {
+    return (
+      <>
+        <NutritionSkeleton />
+        {devToggle}
+      </>
+    );
   }
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 pb-6">
+      {devToggle}
       {/* Top Header + Date Switcher */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--accent-text)]">
-            Registro alimentario
-          </p>
-          <h1 className="mt-0.5 text-[28px] font-bold leading-[1.15] tracking-[-0.02em] text-[var(--text-primary)]">
-            Nutrición
-          </h1>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[28px] font-bold leading-[1.12] tracking-[-0.025em] text-[var(--text-primary)]">
+          Nutrición
+        </h1>
 
         <div className="flex items-center gap-1.5">
           {!isToday ? (
             <button
               type="button"
               onClick={() => setSelectedDate(today)}
-              className="min-h-9 cursor-pointer rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 text-xs font-semibold text-[var(--accent-text)] active:scale-95"
+              className="min-h-11 sm:min-h-9 cursor-pointer rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-[var(--accent-text)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               Ir a hoy
             </button>
@@ -300,11 +371,11 @@ function NutritionPageInner() {
               type="button"
               onClick={() => setSelectedDate((d) => shiftDateString(d, -1))}
               aria-label="Día anterior"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] active:scale-95 hover:bg-[var(--surface-inset)]"
+              className="flex h-11 w-11 sm:h-9 sm:w-9 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <span className="min-w-[84px] px-2 text-center text-[13px] font-semibold capitalize text-[var(--text-primary)]">
+            <span className="min-w-[82px] px-2 text-center text-[13px] font-semibold capitalize text-[var(--text-primary)]">
               {formatDayLabel(selectedDate, today)}
             </span>
             <button
@@ -312,172 +383,267 @@ function NutritionPageInner() {
               disabled={isToday}
               onClick={() => setSelectedDate((d) => shiftDateString(d, 1))}
               aria-label="Día siguiente"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] active:scale-95 hover:bg-[var(--surface-inset)] disabled:cursor-not-allowed disabled:opacity-30"
+              className="flex h-11 w-11 sm:h-9 sm:w-9 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
       </div>
 
-      {/* Three Card Layout */}
+      {/* Unified BitePal Layout */}
       <div className="space-y-4">
-        {/* Card 1: Calorías consumidas (estilo BitePal) */}
+        {/* Card 1: Arco Radial Unificado + 3 Anillos Dona de Macros */}
         <section
-          aria-label="Calorías consumidas"
+          aria-label="Resumen nutricional del día"
           aria-busy={isLoadingStats && !stats}
-          className="rounded-[28px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-6 space-y-5 shadow-[0_2px_14px_rgba(0,0,0,0.04)] dark:shadow-none"
+          className="relative overflow-hidden rounded-[28px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-6 space-y-5 shadow-[0_2px_14px_rgba(0,0,0,0.04)] dark:shadow-none"
         >
-          {/* Top row: Title + giant calorie number on left, circular progress ring + "+" button on right */}
-          <div className="flex items-center justify-between gap-4">
-            <div
-              className={`min-w-0 tabular-nums transition-opacity ${isLoadingStats && !stats ? 'opacity-60' : ''}`}
-            >
-              <button
-                type="button"
-                onClick={() =>
-                  setCalorieViewMode((mode) => (mode === 'consumed' ? 'remaining' : 'consumed'))
-                }
-                title={
-                  calorieViewMode === 'consumed'
-                    ? 'Cambiar a calorías restantes'
-                    : 'Cambiar a calorías consumidas'
-                }
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md text-[15px] font-semibold text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-              >
-                <span>
-                  {calorieViewMode === 'consumed'
-                    ? 'Calorías consumidas'
-                    : overGoal
-                      ? 'Calorías excedidas'
-                      : 'Calorías restantes'}
-                </span>
-                <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-              </button>
+          {/* Sutil halo radial superior */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full opacity-[0.09] blur-3xl dark:opacity-[0.14]"
+            style={{ background: 'var(--accent-fill)' }}
+          />
 
-              <div className="mt-1.5 flex items-baseline gap-2 whitespace-nowrap">
-                <span className="text-[42px] sm:text-[46px] font-black leading-none tracking-[-0.04em] text-[var(--text-primary)]">
+          {/* Fila superior: Meta | Arco Radial Central | Restantes */}
+          <div
+            className={`relative grid grid-cols-[minmax(0,1fr)_136px_minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_168px_minmax(0,1fr)] items-center gap-1.5 sm:gap-4 tabular-nums transition-opacity ${isLoadingStats && !stats ? 'opacity-60' : ''}`}
+          >
+            {/* Izquierda: Meta diaria */}
+            <button
+              type="button"
+              onClick={() =>
+                isEditingGoals ? setIsEditingGoals(false) : handleOpenGoalsEditor()
+              }
+              title="Editar meta diaria"
+              className="group flex min-w-0 cursor-pointer flex-col items-center justify-center rounded-2xl py-2 px-0.5 sm:px-1 text-center transition-colors hover:bg-[var(--surface-inset)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+            >
+              <span
+                className={`whitespace-nowrap font-extrabold leading-tight tracking-[-0.03em] text-[var(--text-primary)] ${
+                  dailyGoal >= 10000
+                    ? 'text-[13px] sm:text-[18px]'
+                    : 'text-[15px] sm:text-[21px]'
+                }`}
+              >
+                {dailyGoal.toLocaleString('es-AR')}
+              </span>
+              <span className="mt-0.5 text-[11px] font-semibold text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]">
+                Meta kcal
+              </span>
+            </button>
+
+            {/* Centro: Arco Radial interactivo (alterna Consumidas ↔ Restantes) */}
+            <button
+              type="button"
+              onClick={() =>
+                setCalorieViewMode((mode) => (mode === 'consumed' ? 'remaining' : 'consumed'))
+              }
+              title={
+                calorieViewMode === 'consumed'
+                  ? 'Cambiar a calorías restantes'
+                  : 'Cambiar a calorías consumidas'
+              }
+              className="relative mx-auto flex h-[136px] w-[136px] sm:h-[168px] sm:w-[168px] shrink-0 cursor-pointer flex-col items-center justify-center rounded-full transition-transform duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+            >
+              <svg
+                className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
+                viewBox="0 0 150 150"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="75"
+                  cy="75"
+                  r={arcRadius}
+                  fill="none"
+                  stroke="var(--progress-track)"
+                  strokeWidth="9"
+                />
+                {progressPct > 0 ? (
+                  <circle
+                    cx="75"
+                    cy="75"
+                    r={arcRadius}
+                    fill="none"
+                    stroke={overGoal ? 'var(--status-warning)' : '#b8d420'}
+                    strokeWidth="9"
+                    strokeLinecap="round"
+                    strokeDasharray={arcCircumference}
+                    strokeDashoffset={arcDashOffset}
+                    className="transition-[stroke-dashoffset] duration-500 ease-out"
+                  />
+                ) : null}
+              </svg>
+
+              <div className="relative z-10 flex max-w-[116px] sm:max-w-[144px] flex-col items-center px-1.5 text-center">
+                <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  <span>
+                    {calorieViewMode === 'consumed'
+                      ? 'Consumidas'
+                      : overGoal
+                        ? 'Excedidas'
+                        : 'Restantes'}
+                  </span>
+                  <ChevronsUpDown className="h-2.5 w-2.5 shrink-0 opacity-75" aria-hidden="true" />
+                </span>
+
+                <span
+                  dir="ltr"
+                  className={`mt-1 whitespace-nowrap font-black leading-none tracking-[-0.04em] text-[var(--text-primary)] ${
+                    (calorieViewMode === 'consumed'
+                      ? consumed
+                      : overGoal
+                        ? Math.abs(remaining)
+                        : Math.max(0, remaining)) >= 10000
+                      ? 'text-[22px] sm:text-[26px]'
+                      : 'text-[27px] sm:text-[34px]'
+                  }`}
+                >
                   {calorieViewMode === 'consumed'
                     ? consumed.toLocaleString('es-AR')
                     : overGoal
                       ? `+${Math.abs(remaining).toLocaleString('es-AR')}`
                       : Math.max(0, remaining).toLocaleString('es-AR')}
                 </span>
-              </div>
-            </div>
 
-            {/* BitePal circular progress ring with centered "+" action */}
-            <button
-              type="button"
-              onClick={() => openLogForSlot(undefined, 'AI')}
-              aria-label="Registrar comida"
-              className="relative flex h-[74px] w-[74px] shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 hover:scale-[1.03] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-            >
-              <svg
-                className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
-                viewBox="0 0 72 72"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="36"
-                  cy="36"
-                  r={ringRadius}
-                  fill="none"
-                  stroke="var(--progress-track)"
-                  strokeWidth="7"
-                />
-                {progressPct > 0 ? (
-                  <circle
-                    cx="36"
-                    cy="36"
-                    r={ringRadius}
-                    fill="none"
-                    stroke={overGoal ? 'var(--status-warning)' : '#b8d420'}
-                    strokeWidth="7"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={ringDashOffset}
-                    className="transition-[stroke-dashoffset] duration-300 ease-out"
-                  />
-                ) : null}
-              </svg>
-              <Plus
-                className="relative z-10 h-6 w-6 text-[var(--text-primary)]"
-                strokeWidth={2.6}
-                aria-hidden="true"
-              />
+                <span
+                  className={`mt-1.5 max-w-full truncate text-[10px] sm:text-[11px] font-bold ${
+                    overGoal
+                      ? 'text-[var(--status-warning)]'
+                      : 'text-[var(--status-success)]'
+                  }`}
+                >
+                  {overGoal
+                    ? `${rawProgressPct.toLocaleString('es-AR')}% · excedido`
+                    : `${rawProgressPct.toLocaleString('es-AR')}% del día`}
+                </span>
+              </div>
             </button>
+
+            {/* Derecha: Restantes o Excedidas */}
+            <div className="flex min-w-0 flex-col items-center justify-center py-2 px-0.5 sm:px-1 text-center">
+              <span
+                dir="ltr"
+                className={`whitespace-nowrap font-extrabold leading-tight tracking-[-0.03em] ${
+                  (overGoal ? Math.abs(remaining) : Math.max(0, remaining)) >= 10000
+                    ? 'text-[13px] sm:text-[18px]'
+                    : 'text-[15px] sm:text-[21px]'
+                } ${
+                  overGoal
+                    ? 'text-[var(--status-warning)]'
+                    : 'text-[var(--status-success)]'
+                }`}
+              >
+                {overGoal
+                  ? `+${Math.abs(remaining).toLocaleString('es-AR')}`
+                  : Math.max(0, remaining).toLocaleString('es-AR')}
+              </span>
+              <span className="mt-0.5 text-[11px] font-semibold text-[var(--text-muted)]">
+                {overGoal ? 'Excedidas' : 'Restantes'}
+              </span>
+            </div>
           </div>
 
-          {/* 3 Clean Macro Columns (BitePal order: Carbohid. / Grasas / Proteínas) */}
-          <div className="grid grid-cols-3 gap-4 sm:gap-5 tabular-nums">
-            {[
-              {
-                key: 'carb',
-                label: 'Carbohid.',
-                val: Math.round(macros.carbG * 10) / 10,
-                goal: Math.round(macros.goals?.carbG ?? 200),
-                color: 'var(--chart-carb)',
-              },
-              {
-                key: 'fat',
-                label: 'Grasas',
-                val: Math.round(macros.fatG * 10) / 10,
-                goal: Math.round(macros.goals?.fatG ?? 65),
-                color: 'var(--chart-fat)',
-              },
-              {
-                key: 'protein',
-                label: 'Proteínas',
-                val: Math.round(macros.proteinG * 10) / 10,
-                goal: Math.round(macros.goals?.proteinG ?? 150),
-                color: 'var(--chart-protein)',
-              },
-            ].map((m) => {
-              const pct = m.goal > 0 ? Math.min(100, Math.round((m.val / m.goal) * 100)) : 0;
+          {/* 3 Anillos Dona de Macros (Carbos / Grasas / Proteínas) */}
+          <div className="grid grid-cols-3 gap-3 sm:gap-5 tabular-nums">
+            {macroItems.map(({ key, label, val, goal, color, Icon }) => {
+              const pct = goal > 0 ? Math.min(100, Math.round((val / goal) * 100)) : 0;
+              const dashOffset = macroCircumference * (1 - pct / 100);
               return (
-                <div key={m.key} className="min-w-0">
-                  <p className="truncate text-[14px] font-semibold text-[var(--text-muted)]">
-                    {m.label}
-                  </p>
-                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--progress-track)]">
-                    <div
-                      className="h-full rounded-full transition-[width] duration-200"
-                      style={{ width: `${pct}%`, backgroundColor: m.color }}
+                <div key={key} className="flex min-w-0 flex-col items-center text-center">
+                  <div className="relative flex h-[60px] w-[60px] sm:h-[66px] sm:w-[66px] items-center justify-center">
+                    <svg
+                      className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
+                      viewBox="0 0 60 60"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="30"
+                        cy="30"
+                        r={macroRadius}
+                        fill="none"
+                        stroke="var(--progress-track)"
+                        strokeWidth="6"
+                      />
+                      {pct > 0 ? (
+                        <circle
+                          cx="30"
+                          cy="30"
+                          r={macroRadius}
+                          fill="none"
+                          stroke={color}
+                          strokeWidth="6"
+                          strokeLinecap="round"
+                          strokeDasharray={macroCircumference}
+                          strokeDashoffset={dashOffset}
+                          className="transition-[stroke-dashoffset] duration-300 ease-out"
+                        />
+                      ) : null}
+                    </svg>
+                    <Icon
+                      className="relative z-10 h-4 w-4 sm:h-[18px] sm:w-[18px]"
+                      style={{ color }}
+                      aria-hidden="true"
                     />
                   </div>
-                  <p className="mt-2 truncate text-[13px] leading-none">
-                    <span className="font-bold text-[var(--text-primary)]">{m.val}</span>
-                    <span className="font-medium text-[var(--text-muted)]">/{m.goal}g</span>
+                  <p className="mt-2 truncate text-[13px] font-bold text-[var(--text-primary)]">
+                    {label}
+                  </p>
+                  <p className="mt-0.5 truncate text-[12px] leading-none">
+                    <span className="font-bold text-[var(--text-primary)]">
+                      {val.toLocaleString('es-AR', { maximumFractionDigits: 1 })}
+                    </span>
+                    <span className="font-medium text-[var(--text-muted)]">
+                      /{goal.toLocaleString('es-AR')}g
+                    </span>
                   </p>
                 </div>
               );
             })}
           </div>
 
-          {(macros.fiberG ?? 0) > 0 || (macros.sugarG ?? 0) > 0 ? (
-            <div className="flex items-center justify-end gap-3 text-[11px] text-[var(--text-muted)] tabular-nums">
-              {(macros.fiberG ?? 0) > 0 ? (
-                <span>Fibra {Math.round((macros.fiberG ?? 0) * 10) / 10}g</span>
-              ) : null}
-              {(macros.sugarG ?? 0) > 0 ? (
-                <span>Azúcares {Math.round((macros.sugarG ?? 0) * 10) / 10}g</span>
+          {/* Tira de fotos superpuestas + Fibra / Azúcares */}
+          {mealsForPhotos.length > 0 || hasMicros ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+              {mealsForPhotos.length > 0 ? (
+                <FoodPhotoGrid
+                  meals={mealsForPhotos}
+                  totalCount={meals.length}
+                  onMealPress={(meal) => setEditingMeal(meal)}
+                />
+              ) : (
+                <div />
+              )}
+
+              {hasMicros ? (
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] font-medium text-[var(--text-muted)] tabular-nums">
+                  {(macros.fiberG ?? 0) > 0 ? (
+                    <span>
+                      Fibra{' '}
+                      {(Math.round((macros.fiberG ?? 0) * 10) / 10).toLocaleString('es-AR', {
+                        maximumFractionDigits: 1,
+                      })}
+                      g
+                    </span>
+                  ) : null}
+                  {(macros.fiberG ?? 0) > 0 && (macros.sugarG ?? 0) > 0 ? (
+                    <span aria-hidden="true">·</span>
+                  ) : null}
+                  {(macros.sugarG ?? 0) > 0 ? (
+                    <span>
+                      Azúcares{' '}
+                      {(Math.round((macros.sugarG ?? 0) * 10) / 10).toLocaleString('es-AR', {
+                        maximumFractionDigits: 1,
+                      })}
+                      g
+                    </span>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           ) : null}
 
-          {/* Overlapping Circular Meal Photos */}
-          {mealsForPhotos.length > 0 ? (
-            <div className="pt-0.5">
-              <FoodPhotoGrid
-                meals={mealsForPhotos}
-                totalCount={meals.length}
-                onMealPress={(meal) => setEditingMeal(meal)}
-              />
-            </div>
-          ) : null}
-
-          {/* Subtle footer: Goal toggle + compact quick-log shortcuts */}
+          {/* Pie unificado: Metas + accesos rápidos (Mías / Foto IA) */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--divider)] pt-3">
             <button
               type="button"
@@ -486,37 +652,38 @@ function NutritionPageInner() {
               }
               title="Editar metas nutricionales"
               aria-expanded={isEditingGoals}
-              className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-2 text-[12px] font-semibold text-[var(--text-secondary)] tabular-nums transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+              className="inline-flex min-h-11 sm:min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 sm:px-2.5 text-[11.5px] sm:text-[12px] font-semibold text-[var(--text-secondary)] tabular-nums transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               {isEditingGoals ? (
                 <>
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Cerrar metas</span>
+                  <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Cerrar</span>
                 </>
               ) : (
                 <>
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
-                  <span>Meta: {dailyGoal.toLocaleString('es-AR')} kcal</span>
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                  <span>Metas</span>
                 </>
               )}
             </button>
 
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => openLogForSlot(undefined, 'SEARCH')}
-                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--surface-inset)] px-3 text-[12px] font-semibold text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-              >
-                <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Buscador
-              </button>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
               <button
                 type="button"
                 onClick={() => openLogForSlot(undefined, 'CUSTOM')}
-                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--surface-inset)] px-3 text-[12px] font-semibold text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                title="Mis comidas guardadas"
+                className="inline-flex min-h-11 sm:min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 sm:px-3 text-[11.5px] sm:text-[12px] font-semibold text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
               >
                 <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Mis comidas
+                <span>Mías</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openLogForSlot(undefined, 'AI')}
+                className="inline-flex min-h-11 sm:min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[var(--accent-fill)] px-3 sm:px-3.5 text-[11.5px] sm:text-[12px] font-bold text-[var(--on-accent)] transition-opacity hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+              >
+                <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Foto IA</span>
               </button>
             </div>
           </div>
@@ -603,7 +770,7 @@ function NutritionPageInner() {
               <button
                 type="submit"
                 disabled={savingGoals}
-                className="flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-fill)] text-[14px] font-semibold text-[var(--on-accent)] active:scale-[0.98] disabled:opacity-50"
+                className="flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-fill)] text-[14px] font-semibold text-[var(--on-accent)] transition-opacity hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
               >
                 <Check className="h-4 w-4" aria-hidden="true" />
                 Guardar metas
@@ -612,40 +779,29 @@ function NutritionPageInner() {
           ) : null}
         </section>
 
-        {/* Card 2: Calorías por quemar */}
+        {/* Card 2: Actividad / Calorías quemadas (banda compacta estilo BitePal) */}
         <CaloriesBurnedCard
           caloriesBurned={burned}
           goalReached={goalReached}
           steps={steps}
+          workoutsCount={workoutsCount}
           onPressAdd={openLogWorkoutModal}
         />
 
-        {/* Card 3: Plan de comidas */}
-        <div className="relative">
-          <MealsPlanCard
-            meals={allMealsForPlan}
-            activeRoutine={activeRoutine}
-            pendingPlannedItems={pendingPlannedItems}
-            onLogPlannedItem={(item) => void handleLogPlannedItem(item)}
-            onApplyAllPlanned={() => void handleApplyAllPlanned()}
-            onOpenRoutineBuilder={() => {
-              setRoutineBuilderDraft(null);
-              setIsRoutineBuilderOpen(true);
-            }}
-            onOpenAiRecommendations={() => setIsAiRecommendationsOpen(true)}
-            className="pb-16"
-            onMealPress={(meal) => setEditingMeal(
-              meals.find((m) => m.id === meal.id)!
-            )}
-          />
-          {/* FAB */}
-          <div className="absolute bottom-3 right-3">
-            <FloatingActionButton
-              onPress={() => openLogForSlot(undefined)}
-              label="Agregar comida"
-            />
-          </div>
-        </div>
+        {/* Card 3: Plan de comidas con pills por turno */}
+        <MealsPlanCard
+          meals={allMealsForPlan}
+          activeRoutine={activeRoutine}
+          pendingPlannedItems={pendingPlannedItems}
+          onLogPlannedItem={(item) => void handleLogPlannedItem(item)}
+          onApplyAllPlanned={() => void handleApplyAllPlanned()}
+          onOpenRoutineBuilder={() => {
+            setRoutineBuilderDraft(null);
+            setIsRoutineBuilderOpen(true);
+          }}
+          onOpenAiRecommendations={() => setIsAiRecommendationsOpen(true)}
+          onMealPress={(meal) => setEditingMeal(meals.find((m) => m.id === meal.id)!)}
+        />
       </div>
 
       {isRoutineBuilderOpen ? (
