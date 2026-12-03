@@ -149,6 +149,7 @@ export interface AiTranscribeResponse {
 export interface AiMealItem {
   id: string;
   name: string;
+  servingLabel?: string;
   estimatedGrams: number;
   calories: number;
   proteinG: number;
@@ -173,6 +174,7 @@ export interface AiAnalyzeMealResponse {
   isFood: boolean;
   rejectionReason: string;
   dishName: string;
+  coachComment?: string;
   confidence: 'high' | 'medium' | 'low';
   assumptions: string;
   suggestedMealType: 'breakfast' | 'lunch' | 'dinner' | 'snack';

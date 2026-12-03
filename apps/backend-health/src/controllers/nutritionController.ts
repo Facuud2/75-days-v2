@@ -26,6 +26,8 @@ const MealEntrySchema = z.object({
         )
         .nullable()
         .optional(),
+    servingAmount: z.number().positive().max(10000).nullable().optional(),
+    servingUnit: z.enum(['g', 'ml', 'u', 'porcion']).nullable().optional(),
 }).strict();
 
 const GoalsSchema = z.object({

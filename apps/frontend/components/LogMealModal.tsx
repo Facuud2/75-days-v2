@@ -70,6 +70,7 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
     const {
         customFoods,
         systemIngredients,
+        dailyStatsByDate,
         isLoadingCustomFoods: isLoadingCustom,
         fetchCatalogIfNeeded,
         logMealOptimistic,
@@ -383,17 +384,37 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
         return savedId;
     };
 
+    const dateStats = dailyStatsByDate[date];
+    const dailyProgressSnapshot = {
+        consumed: dateStats?.consumed ?? 0,
+        dailyGoal: dateStats?.dailyGoal ?? 2000,
+        proteinG: dateStats?.macros?.proteinG ?? 0,
+        carbG: dateStats?.macros?.carbG ?? 0,
+        fatG: dateStats?.macros?.fatG ?? 0,
+        proteinGoal: dateStats?.macros?.goals?.proteinG ?? 150,
+        carbGoal: dateStats?.macros?.goals?.carbG ?? 200,
+        fatGoal: dateStats?.macros?.goals?.fatG ?? 65,
+    };
+
     const isAiFullscreen =
         step === 'MAIN' &&
         activeTab === 'AI' &&
-        (aiStage === 'CAMERA' || aiStage === 'ANALYZING' || aiStage === 'SAVED');
+        (aiStage === 'CAMERA' ||
+            aiStage === 'ANALYZING' ||
+            aiStage === 'TRAY' ||
+            aiStage === 'PREPARING' ||
+            aiStage === 'CONFIRMED');
 
     const fullscreenAriaLabel =
         aiStage === 'ANALYZING'
             ? 'Analizando comida'
-            : aiStage === 'SAVED'
-                ? 'Resumen de comida guardada'
-                : 'Cámara para registrar comida';
+            : aiStage === 'TRAY'
+                ? 'Mi comida detectada'
+                : aiStage === 'PREPARING'
+                    ? 'Preparando información de la comida'
+                    : aiStage === 'CONFIRMED'
+                        ? 'Resumen de progreso diario'
+                        : 'Cámara para registrar comida';
 
     const mealTypeSelector = (
         <div className="space-y-2">
@@ -523,7 +544,18 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
                             {activeTab === 'AI' && (
                                 <MealPhotoAnalyzer
                                     mealType={mealType}
-                                    onMealTypeChange={setMealType}
+                                    mealTime={mealTime}
+                                    onMealTypeChange={(nextType) => {
+                                        setMealType(nextType);
+                                        if (!hasEditedTime) {
+                                            setMealTime(defaultTimeForMealSlot(nextType, date));
+                                        }
+                                    }}
+                                    onMealTimeChange={(nextTime) => {
+                                        setMealTime(nextTime);
+                                        setHasEditedTime(true);
+                                    }}
+                                    dailyProgress={dailyProgressSnapshot}
                                     onStageChange={setAiStage}
                                     onClose={onClose}
                                     onOpenCustomMeals={() => setActiveTab('CUSTOM')}

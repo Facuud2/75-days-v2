@@ -4,30 +4,29 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Apple,
-  Beef,
   Calendar,
+  Camera,
   Check,
   ChevronDown,
   Clock,
   Coffee,
-  Droplet,
-  Flame,
-  Minus,
+  ImagePlus,
+  Loader2,
   Moon,
   Pencil,
-  Plus,
-  RotateCcw,
   Trash2,
   UtensilsCrossed,
-  Wheat,
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { LogMealPayload, Meal } from '@/lib/api/health';
+import { LogMealPayload, Meal, ServingUnit } from '@/lib/api/health';
 import { useHealthStore } from '@/store/useHealthStore';
 import { getLocalDateString } from '@/lib/utils/date';
 import { buildMealTimestamp, extractTimeHHmm } from '@/lib/utils/mealTime';
+import { compressImageForAI } from '@/lib/utils/image';
+import { inferFoodPortion, SERVING_UNIT_CONFIGS } from '@/lib/utils/foodPortion';
 import MealThumbnail from '@/components/MealThumbnail';
+import FoodScalePicker from '@/components/nutrition/FoodScalePicker';
 import toast from 'react-hot-toast';
 
 interface EditMealModalProps {
@@ -51,17 +50,14 @@ const MEAL_SLOTS: ReadonlyArray<{
   { id: 'dinner', label: 'Cena', Icon: Moon },
 ];
 
-const PORTION_PRESETS: ReadonlyArray<{ value: number; label: string }> = [
-  { value: 0.5, label: '½×' },
-  { value: 0.75, label: '¾×' },
-  { value: 1, label: '1×' },
-  { value: 1.5, label: '1.5×' },
-  { value: 2, label: '2×' },
-];
-
 function roundOneDecimal(val: number): string {
   const rounded = Math.round(Math.max(0, val) * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function parseNum(raw: string): number {
+  const parsed = Number(raw.replace(',', '.').trim());
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
 
 function buildInitialFormData(meal: Meal, date: string) {
@@ -70,6 +66,7 @@ function buildInitialFormData(meal: Meal, date: string) {
     mealTime: extractTimeHHmm(meal.createdAt, meal.mealType),
     mealType: (meal.mealType ?? 'lunch') as MealSlot,
     name: meal.name ?? '',
+    photoUrl: meal.photoUrl ?? null,
     calories: String(Math.round(meal.calories)),
     proteinG: roundOneDecimal(meal.proteinG),
     carbG: roundOneDecimal(meal.carbG),
@@ -111,13 +108,35 @@ function EditMealModalContent({
 }) {
   const { updateMealOptimistic, deleteMealOptimistic, fetchProfileBundle } = useHealthStore();
   const todayStr = getLocalDateString();
+
+  const initialPortion = useMemo(
+    () => inferFoodPortion(meal.name ?? '', meal.servingAmount, meal.servingUnit),
+    [meal.name, meal.servingAmount, meal.servingUnit]
+  );
+
   const [formData, setFormData] = useState(() => buildInitialFormData(meal, date));
-  const [activePortion, setActivePortion] = useState<number | null>(1);
+  const [portionUnit, setPortionUnit] = useState<ServingUnit>(initialPortion.unit);
+  const [portionAmount, setPortionAmount] = useState<number>(initialPortion.amount);
+  const [isModified, setIsModified] = useState(false);
+
+  const [showPhotoMenu, setShowPhotoMenu] = useState(false);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [showExtraNutrients, setShowExtraNutrients] = useState(
     () => (meal.fiberG ?? 0) > 0 || (meal.sugarG ?? 0) > 0
   );
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
+  const baselineRef = useRef({
+    calories: meal.calories,
+    proteinG: meal.proteinG,
+    carbG: meal.carbG,
+    fatG: meal.fatG,
+    fiberG: meal.fiberG ?? 0,
+    sugarG: meal.sugarG ?? 0,
+    amount: initialPortion.amount,
+  });
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const proteinInputRef = useRef<HTMLInputElement>(null);
   const carbInputRef = useRef<HTMLInputElement>(null);
   const fatInputRef = useRef<HTMLInputElement>(null);
@@ -131,34 +150,108 @@ function EditMealModalContent({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const applyPortionMultiplier = (multiplier: number) => {
-    setActivePortion(multiplier);
+  const handleAmountChange = (nextAmount: number) => {
+    setPortionAmount(nextAmount);
+    setIsModified(
+      nextAmount !== initialPortion.amount || portionUnit !== initialPortion.unit
+    );
+    const base = baselineRef.current;
+    const ratio = base.amount > 0 ? nextAmount / base.amount : 1;
+
     setFormData((prev) => ({
       ...prev,
-      calories: String(Math.max(1, Math.round(meal.calories * multiplier))),
-      proteinG: roundOneDecimal(meal.proteinG * multiplier),
-      carbG: roundOneDecimal(meal.carbG * multiplier),
-      fatG: roundOneDecimal(meal.fatG * multiplier),
-      fiberG: roundOneDecimal((meal.fiberG ?? 0) * multiplier),
-      sugarG: roundOneDecimal((meal.sugarG ?? 0) * multiplier),
+      calories: String(Math.max(1, Math.round(base.calories * ratio))),
+      proteinG: roundOneDecimal(base.proteinG * ratio),
+      carbG: roundOneDecimal(base.carbG * ratio),
+      fatG: roundOneDecimal(base.fatG * ratio),
+      fiberG: roundOneDecimal(base.fiberG * ratio),
+      sugarG: roundOneDecimal(base.sugarG * ratio),
     }));
   };
 
-  const stepCalories = (delta: number) => {
-    setActivePortion(null);
-    setFormData((prev) => {
-      const current = Number(prev.calories) || 0;
-      const next = Math.max(1, Math.min(25000, Math.round(current + delta)));
-      return { ...prev, calories: String(next) };
-    });
+  const handleUnitChange = (nextUnit: ServingUnit) => {
+    const nextBaseAmount = SERVING_UNIT_CONFIGS[nextUnit].defaultBase;
+    // Recalibrate baseline to current form values so switching units never distorts macros
+    baselineRef.current = {
+      calories: Math.max(1, parseNum(formData.calories) || meal.calories),
+      proteinG: parseNum(formData.proteinG),
+      carbG: parseNum(formData.carbG),
+      fatG: parseNum(formData.fatG),
+      fiberG: parseNum(formData.fiberG),
+      sugarG: parseNum(formData.sugarG),
+      amount: nextBaseAmount,
+    };
+    setPortionUnit(nextUnit);
+    setPortionAmount(nextBaseAmount);
+    setIsModified(
+      nextUnit !== initialPortion.unit || nextBaseAmount !== initialPortion.amount
+    );
+  };
+
+  const handleResetPortion = () => {
+    baselineRef.current = {
+      calories: meal.calories,
+      proteinG: meal.proteinG,
+      carbG: meal.carbG,
+      fatG: meal.fatG,
+      fiberG: meal.fiberG ?? 0,
+      sugarG: meal.sugarG ?? 0,
+      amount: initialPortion.amount,
+    };
+    setPortionUnit(initialPortion.unit);
+    setPortionAmount(initialPortion.amount);
+    setIsModified(false);
+    setFormData((prev) => ({
+      ...prev,
+      calories: String(Math.round(meal.calories)),
+      proteinG: roundOneDecimal(meal.proteinG),
+      carbG: roundOneDecimal(meal.carbG),
+      fatG: roundOneDecimal(meal.fatG),
+      fiberG: roundOneDecimal(meal.fiberG ?? 0),
+      sugarG: roundOneDecimal(meal.sugarG ?? 0),
+    }));
   };
 
   const updateNumericField = (
     field: 'calories' | 'proteinG' | 'carbG' | 'fatG' | 'fiberG' | 'sugarG',
     value: string
   ) => {
-    setActivePortion(null);
+    setIsModified(true);
     setFormData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handlePhotoButtonClick = () => {
+    if (isProcessingPhoto) return;
+    if (formData.photoUrl) {
+      setShowPhotoMenu((prev) => !prev);
+    } else {
+      photoInputRef.current?.click();
+    }
+  };
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setIsProcessingPhoto(true);
+    setShowPhotoMenu(false);
+    try {
+      const compressed = await compressImageForAI(file, {
+        maxDimension: 640,
+        quality: 0.82,
+      });
+      setFormData((prev) => ({ ...prev, photoUrl: compressed.thumbnailUrl }));
+    } catch {
+      toast.error('No se pudo procesar la foto seleccionada.');
+    } finally {
+      setIsProcessingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = () => {
+    setFormData((prev) => ({ ...prev, photoUrl: null }));
+    setShowPhotoMenu(false);
   };
 
   const macroDistribution = useMemo(() => {
@@ -211,7 +304,9 @@ function EditMealModalContent({
       fiberG: parseDecimalClamped(formData.fiberG, 1000),
       sugarG: parseDecimalClamped(formData.sugarG, 2000),
       createdAt: buildMealTimestamp(targetDate, formData.mealTime),
-      ...(meal.photoUrl ? { photoUrl: meal.photoUrl } : {}),
+      photoUrl: formData.photoUrl ?? null,
+      servingAmount: portionAmount,
+      servingUnit: portionUnit,
     };
 
     onClose();
@@ -270,7 +365,7 @@ function EditMealModalContent({
         </div>
 
         {/* Clean Top Bar */}
-        <div className="flex shrink-0 items-center justify-between px-4 pt-2 pb-2.5 sm:pt-3.5">
+        <div className="flex shrink-0 items-center justify-between px-4 pt-2 pb-2 sm:pt-3.5">
           <h2
             id="edit-meal-title"
             className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-secondary)]"
@@ -330,193 +425,165 @@ function EditMealModalContent({
         <form
           id="edit-meal-form"
           onSubmit={handleSubmit}
-          className="flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
+          className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-5"
         >
-          {/* Hero Meal Card: Visual Thumbnail + Inline Editable Title */}
-          <div className="flex items-center gap-3.5 rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5">
-            <MealThumbnail
-              mealType={formData.mealType}
-              photoUrl={meal.photoUrl}
-              alt={formData.name}
-              size={60}
-              className="shadow-sm"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
-                <label htmlFor="edit-meal-name" className="cursor-pointer">
-                  Nombre del plato
-                </label>
-                <Pencil className="h-3 w-3 opacity-70" aria-hidden="true" />
-              </div>
-              <textarea
-                id="edit-meal-name"
-                required
-                rows={2}
-                maxLength={200}
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                placeholder="Ej. Batido de fresa y banana"
-                className="mt-0.5 w-full resize-none rounded-lg bg-transparent px-0 py-0.5 text-[17px] font-bold leading-snug tracking-[-0.015em] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--surface-inset)] focus:px-2 focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
-              />
-            </div>
-          </div>
-
-          {/* Meal Slot Selector Pills with Icons */}
-          <div
-            className="grid grid-cols-4 gap-1.5"
-            role="radiogroup"
-            aria-label="Momento del día"
-          >
-            {MEAL_SLOTS.map(({ id, label, Icon }) => {
-              const active = formData.mealType === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => setFormData((d) => ({ ...d, mealType: id }))}
-                  className={`flex min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border px-1 py-2 text-[11px] font-semibold transition-all active:scale-95 ${
-                    active
-                      ? 'border-[var(--accent-fill)] bg-[var(--accent-fill)]/12 text-[var(--accent-text)] shadow-xs'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden="true" />
-                  <span className="truncate">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Date & Time Controls */}
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 focus-within:border-[var(--focus-ring)]">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
-                <Calendar className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
-                Fecha
-              </span>
+          {/* 1. Unboxed Identity Header: Editable Photo + Dish Name */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-3.5">
               <input
-                id="edit-meal-date"
-                type="date"
-                max={todayStr}
-                value={formData.mealDate}
-                onChange={(e) => setFormData((d) => ({ ...d, mealDate: e.target.value }))}
-                className="w-full bg-transparent text-[13px] font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                aria-label="Seleccionar foto del plato"
+                className="hidden"
+                onChange={handlePhotoFileChange}
               />
-            </label>
-            <label className="flex flex-col gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 focus-within:border-[var(--focus-ring)]">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
-                <Clock className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
-                Horario
-              </span>
-              <input
-                id="edit-meal-time"
-                type="time"
-                value={formData.mealTime}
-                onChange={(e) => setFormData((d) => ({ ...d, mealTime: e.target.value }))}
-                className="w-full bg-transparent text-[13px] font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
-              />
-            </label>
-          </div>
-
-          {/* Calorie Hero + Portion Scaler Card (BitePal style) */}
-          <div className="space-y-3.5 rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-                <Flame
-                  className="h-4 w-4 text-[var(--accent-text)]"
-                  strokeWidth={2.2}
-                  aria-hidden="true"
-                />
-                Energía total
-              </span>
-              {activePortion !== 1 ? (
-                <button
-                  type="button"
-                  onClick={() => applyPortionMultiplier(1)}
-                  className="flex cursor-pointer items-center gap-1 rounded-full bg-[var(--surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] active:scale-95"
-                >
-                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                  Original
-                </button>
-              ) : (
-                <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                  Porción 1×
-                </span>
-              )}
-            </div>
-
-            {/* Big Interactive Calorie Stepper */}
-            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                aria-label="Restar 25 calorías"
-                onClick={() => stepCalories(-25)}
-                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-primary)] transition-transform active:scale-90"
+                onClick={handlePhotoButtonClick}
+                aria-label={formData.photoUrl ? 'Opciones de foto del plato' : 'Agregar foto del plato'}
+                className="group relative shrink-0 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:scale-95"
               >
-                <Minus className="h-4 w-4" strokeWidth={2.4} aria-hidden="true" />
-              </button>
-
-              <div className="flex min-w-0 flex-1 flex-col items-center">
-                <label htmlFor="edit-meal-kcal" className="sr-only">
-                  Calorías (kcal)
-                </label>
-                <div className="flex items-baseline justify-center gap-1">
-                  <input
-                    id="edit-meal-kcal"
-                    required
-                    type="number"
-                    inputMode="numeric"
-                    min="1"
-                    max="25000"
-                    value={formData.calories}
-                    onChange={(e) => updateNumericField('calories', e.target.value)}
-                    className={`w-[124px] rounded-xl bg-transparent text-center text-[38px] font-extrabold leading-none tracking-[-0.03em] text-[var(--text-primary)] tabular-nums focus:bg-[var(--surface-inset)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)] ${numberInputClean}`}
+                {formData.photoUrl ? (
+                  <MealThumbnail
+                    mealType={formData.mealType}
+                    photoUrl={formData.photoUrl}
+                    alt={formData.name}
+                    size={64}
+                    className="shadow-sm"
                   />
-                  <span className="text-sm font-semibold text-[var(--text-muted)]">kcal</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                aria-label="Sumar 25 calorías"
-                onClick={() => stepCalories(25)}
-                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-primary)] transition-transform active:scale-90"
-              >
-                <Plus className="h-4 w-4" strokeWidth={2.4} aria-hidden="true" />
+                ) : (
+                  <div className="flex h-16 w-16 items-center justify-center rounded-full border border-dashed border-[var(--border-control)] bg-[var(--surface-inset)]/60 text-[var(--text-muted)] transition-colors group-hover:border-[var(--accent-fill)] group-hover:text-[var(--text-primary)]">
+                    <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                )}
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-0.5 -bottom-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--surface-page)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs"
+                >
+                  {isProcessingPhoto ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Camera className="h-3 w-3" />
+                  )}
+                </span>
               </button>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
+                  <label htmlFor="edit-meal-name" className="cursor-pointer">
+                    Nombre del plato
+                  </label>
+                  <Pencil className="h-2.5 w-2.5 opacity-60" aria-hidden="true" />
+                </div>
+                <textarea
+                  id="edit-meal-name"
+                  required
+                  rows={2}
+                  maxLength={200}
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  placeholder="Ej. Batido de fresa y banana"
+                  className="mt-0.5 w-full resize-none rounded-xl bg-transparent px-0 py-0.5 text-[18px] font-bold leading-snug tracking-[-0.02em] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--surface-inset)] focus:px-2 focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
+                />
+              </div>
             </div>
 
-            {/* Quick Portion Multiplier Pills */}
-            <div className="space-y-1.5 pt-0.5">
-              <span className="block text-[11px] font-medium text-[var(--text-muted)]">
-                Ajustar porción (escala calorías y macros)
-              </span>
-              <div className="grid grid-cols-5 gap-1.5">
-                {PORTION_PRESETS.map((preset) => {
-                  const selected = activePortion === preset.value;
-                  return (
-                    <button
-                      key={preset.value}
-                      type="button"
-                      onClick={() => applyPortionMultiplier(preset.value)}
-                      className={`min-h-9 cursor-pointer rounded-full text-xs font-semibold tabular-nums transition-all active:scale-95 ${
-                        selected
-                          ? 'bg-[var(--accent-fill)] text-[var(--on-accent)] shadow-xs'
-                          : 'bg-[var(--surface-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
+            {showPhotoMenu && formData.photoUrl ? (
+              <div className="flex items-center gap-2 pl-1">
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  className="cursor-pointer rounded-full bg-[var(--surface-inset)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-card)] active:scale-95"
+                >
+                  Cambiar foto
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRemovePhoto}
+                  className="cursor-pointer rounded-full px-3 py-1 text-xs font-semibold text-[var(--status-danger)] transition-colors hover:bg-red-500/10 active:scale-95"
+                >
+                  Quitar foto
+                </button>
               </div>
+            ) : null}
+          </div>
+
+          {/* 2. Compact Context: Single Segmented Meal Slot + Inline Metadata Row */}
+          <div className="space-y-2.5">
+            <div
+              className="grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface-inset)] p-1"
+              role="radiogroup"
+              aria-label="Momento del día"
+            >
+              {MEAL_SLOTS.map(({ id, label, Icon }) => {
+                const active = formData.mealType === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setFormData((d) => ({ ...d, mealType: id }))}
+                    className={`flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-xl px-1.5 text-[11px] font-semibold transition-all active:scale-95 ${
+                      active
+                        ? 'bg-[var(--surface-card)] text-[var(--accent-text)] shadow-xs'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 px-1 text-xs text-[var(--text-secondary)]">
+              <label className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition-colors focus-within:bg-[var(--surface-inset)]">
+                <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
+                <span className="sr-only">Fecha</span>
+                <input
+                  id="edit-meal-date"
+                  type="date"
+                  max={todayStr}
+                  value={formData.mealDate}
+                  onChange={(e) => setFormData((d) => ({ ...d, mealDate: e.target.value }))}
+                  className="bg-transparent text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
+                />
+              </label>
+
+              <span className="text-[var(--text-muted)] opacity-50" aria-hidden="true">
+                ·
+              </span>
+
+              <label className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition-colors focus-within:bg-[var(--surface-inset)]">
+                <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
+                <span className="sr-only">Horario</span>
+                <input
+                  id="edit-meal-time"
+                  type="time"
+                  value={formData.mealTime}
+                  onChange={(e) => setFormData((d) => ({ ...d, mealTime: e.target.value }))}
+                  className="bg-transparent text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
+                />
+              </label>
             </div>
           </div>
 
-          {/* Macros Breakdown Card with Visual Distribution Bar */}
-          <div className="space-y-3 rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4">
+          {/* 3. Hero Block: Dynamic Food Scale Picker + Live Calories */}
+          <FoodScalePicker
+            amount={portionAmount}
+            unit={portionUnit}
+            onAmountChange={handleAmountChange}
+            onUnitChange={handleUnitChange}
+            caloriesValue={formData.calories}
+            onCaloriesChange={(val) => updateNumericField('calories', val)}
+            isModified={isModified}
+            onReset={handleResetPortion}
+          />
+
+          {/* 4. Flat Macronutrients Section (no nested tiles or outer card) */}
+          <div className="space-y-3 border-t border-[var(--border-subtle)]/70 pt-3.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--text-secondary)]">
                 Macronutrientes
@@ -531,7 +598,7 @@ function EditMealModalContent({
 
             {/* Segmented Distribution Bar */}
             <div
-              className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-[var(--progress-track)]"
+              className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-[var(--progress-track)]"
               aria-hidden="true"
             >
               {macroDistribution.hasMacros ? (
@@ -567,8 +634,8 @@ function EditMealModalContent({
               ) : null}
             </div>
 
-            {/* 3 Touch-Friendly Macro Tiles */}
-            <div className="grid grid-cols-3 gap-2">
+            {/* 3 Flat Macro Columns */}
+            <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)]/60">
               {[
                 {
                   id: 'edit-meal-p',
@@ -576,7 +643,6 @@ function EditMealModalContent({
                   label: 'Proteínas',
                   value: formData.proteinG,
                   color: 'var(--chart-protein)',
-                  Icon: Beef,
                   inputRef: proteinInputRef,
                 },
                 {
@@ -585,7 +651,6 @@ function EditMealModalContent({
                   label: 'Carbos',
                   value: formData.carbG,
                   color: 'var(--chart-carb)',
-                  Icon: Wheat,
                   inputRef: carbInputRef,
                 },
                 {
@@ -594,55 +659,51 @@ function EditMealModalContent({
                   label: 'Grasas',
                   value: formData.fatG,
                   color: 'var(--chart-fat)',
-                  Icon: Droplet,
                   inputRef: fatInputRef,
                 },
-              ].map((macro) => {
-                const MacroIcon = macro.Icon;
-                return (
-                  <div
-                    key={macro.id}
-                    onClick={() => macro.inputRef.current?.focus()}
-                    className="min-w-0 cursor-text rounded-2xl border border-transparent bg-[var(--surface-inset)] p-2.5 transition-colors focus-within:border-[var(--focus-ring)]"
-                  >
-                    <div className="flex items-center gap-1">
-                      <MacroIcon
-                        className="h-3.5 w-3.5 shrink-0"
-                        style={{ color: macro.color }}
-                        strokeWidth={2.2}
-                        aria-hidden="true"
-                      />
-                      <label
-                        htmlFor={macro.id}
-                        className="truncate text-[11px] font-semibold"
-                        style={{ color: macro.color }}
-                      >
-                        {macro.label}
-                      </label>
-                    </div>
-                    <div className="mt-1.5 flex items-baseline gap-0.5">
-                      <input
-                        ref={macro.inputRef}
-                        id={macro.id}
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        step="0.1"
-                        value={macro.value}
-                        onChange={(e) => updateNumericField(macro.field, e.target.value)}
-                        className={`w-full min-w-0 bg-transparent text-[19px] font-bold leading-tight text-[var(--text-primary)] tabular-nums focus:outline-none ${numberInputClean}`}
-                      />
-                      <span className="shrink-0 text-xs font-medium text-[var(--text-muted)]">
-                        g
-                      </span>
-                    </div>
+              ].map((macro, idx) => (
+                <div
+                  key={macro.id}
+                  onClick={() => macro.inputRef.current?.focus()}
+                  className={`min-w-0 cursor-text py-1 ${
+                    idx === 0 ? 'pr-3' : idx === 1 ? 'px-3' : 'pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: macro.color }}
+                      aria-hidden="true"
+                    />
+                    <label
+                      htmlFor={macro.id}
+                      className="truncate text-[11px] font-semibold text-[var(--text-muted)]"
+                    >
+                      {macro.label}
+                    </label>
                   </div>
-                );
-              })}
+                  <div className="mt-1 flex items-baseline gap-0.5 rounded-lg focus-within:bg-[var(--surface-inset)] focus-within:px-1.5">
+                    <input
+                      ref={macro.inputRef}
+                      id={macro.id}
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.1"
+                      value={macro.value}
+                      onChange={(e) => updateNumericField(macro.field, e.target.value)}
+                      className={`w-full min-w-0 bg-transparent text-[20px] font-bold leading-tight text-[var(--text-primary)] tabular-nums focus:outline-none ${numberInputClean}`}
+                    />
+                    <span className="shrink-0 text-xs font-medium text-[var(--text-muted)]">
+                      g
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
 
-            {/* Collapsible Secondary Nutrients (Fiber & Sugar) */}
-            <div className="border-t border-[var(--divider)] pt-2.5">
+            {/* Flat Collapsible Secondary Nutrients (Fiber & Sugar) */}
+            <div className="pt-1">
               <button
                 type="button"
                 aria-expanded={showExtraNutrients}
@@ -664,8 +725,8 @@ function EditMealModalContent({
               </button>
 
               {showExtraNutrients ? (
-                <div className="mt-2.5 grid grid-cols-2 gap-2">
-                  <div className="rounded-xl bg-[var(--surface-inset)] px-3 py-2 focus-within:ring-2 focus-within:ring-[var(--focus-ring)]">
+                <div className="mt-2 grid grid-cols-2 gap-4 border-t border-[var(--border-subtle)]/50 pt-2.5">
+                  <div className="focus-within:border-[var(--focus-ring)] border-b border-[var(--border-subtle)] pb-1">
                     <label
                       htmlFor="edit-meal-fiber"
                       className="block text-[11px] font-medium text-[var(--text-muted)]"
@@ -687,7 +748,7 @@ function EditMealModalContent({
                     </div>
                   </div>
 
-                  <div className="rounded-xl bg-[var(--surface-inset)] px-3 py-2 focus-within:ring-2 focus-within:ring-[var(--focus-ring)]">
+                  <div className="focus-within:border-[var(--focus-ring)] border-b border-[var(--border-subtle)] pb-1">
                     <label
                       htmlFor="edit-meal-sugar"
                       className="block text-[11px] font-medium text-[var(--text-muted)]"

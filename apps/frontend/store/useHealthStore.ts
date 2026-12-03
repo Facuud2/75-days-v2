@@ -4,12 +4,16 @@ import {
   CreateCustomFoodPayload,
   CustomFood,
   DailyStats,
+  FastingSession,
+  FastingStats,
   healthService,
   Ingredient,
   LogMealPayload,
   Meal,
   MealRoutine,
   MealRoutinePayload,
+  StartFastingPayload,
+  UpdateFastingPayload,
 } from '@/lib/api/health';
 import { UpdateProfilePayload, UserProfileResponse, userService } from '@/lib/api/users';
 import { useChallengeStore } from './useChallengeStore';
@@ -81,6 +85,10 @@ interface HealthStoreState {
   customFoods: CustomFood[];
   systemIngredients: Ingredient[];
   mealRoutines: MealRoutine[];
+  activeFasting: FastingSession | null;
+  fastingHistory: FastingSession[];
+  fastingStats: FastingStats | null;
+  autoCappedFasting: FastingSession | null;
 
   hasLoadedProfile: boolean;
   hasLoadedStats: boolean;
@@ -88,10 +96,16 @@ interface HealthStoreState {
   isLoadingStats: boolean;
   isLoadingCustomFoods: boolean;
   isLoadingMealRoutines: boolean;
+  isLoadingFasting: boolean;
   profileError: string | null;
   authBlocked: boolean;
 
   fetchProfileBundle: (date: string, options?: { skipCoreProfile?: boolean }) => Promise<void>;
+  fetchFastingOverview: () => Promise<void>;
+  startFasting: (payload: StartFastingPayload) => Promise<FastingSession>;
+  updateActiveFasting: (payload: UpdateFastingPayload) => Promise<FastingSession>;
+  endFasting: (options?: { discard?: boolean; notes?: string | null }) => Promise<FastingSession>;
+  clearAutoCappedFasting: () => void;
   fetchCatalogIfNeeded: (force?: boolean) => Promise<void>;
   fetchMealRoutines: () => Promise<void>;
   createMealRoutine: (payload: MealRoutinePayload) => Promise<MealRoutine>;
@@ -182,12 +196,17 @@ const INITIAL_HEALTH_STATE = {
   customFoods: [] as CustomFood[],
   systemIngredients: [] as Ingredient[],
   mealRoutines: [] as MealRoutine[],
+  activeFasting: null as FastingSession | null,
+  fastingHistory: [] as FastingSession[],
+  fastingStats: null as FastingStats | null,
+  autoCappedFasting: null as FastingSession | null,
   hasLoadedProfile: false,
   hasLoadedStats: false,
   isLoadingProfile: false,
   isLoadingStats: false,
   isLoadingCustomFoods: false,
   isLoadingMealRoutines: false,
+  isLoadingFasting: false,
   profileError: null as string | null,
   authBlocked: false,
 };
@@ -352,6 +371,8 @@ export const useHealthStore = create<HealthStoreState>()(
           fiberG: Number(payload.fiberG) || 0,
           sugarG: Number(payload.sugarG) || 0,
           ...(payload.photoUrl !== undefined && { photoUrl: payload.photoUrl }),
+          ...(payload.servingAmount !== undefined && { servingAmount: payload.servingAmount }),
+          ...(payload.servingUnit !== undefined && { servingUnit: payload.servingUnit }),
           ...(payload.routineItemId !== undefined && { routineItemId: payload.routineItemId }),
           createdAt: payload.createdAt ?? new Date().toISOString(),
         };
@@ -427,6 +448,8 @@ export const useHealthStore = create<HealthStoreState>()(
                     fiberG: Number(payload.fiberG) || 0,
                     sugarG: Number(payload.sugarG) || 0,
                     ...(payload.photoUrl !== undefined && { photoUrl: payload.photoUrl }),
+                    ...(payload.servingAmount !== undefined && { servingAmount: payload.servingAmount }),
+                    ...(payload.servingUnit !== undefined && { servingUnit: payload.servingUnit }),
                     ...(payload.createdAt !== undefined && { createdAt: payload.createdAt }),
                   }
                 : m
@@ -882,6 +905,62 @@ export const useHealthStore = create<HealthStoreState>()(
         return res.created?.length ?? 0;
       },
 
+      fetchFastingOverview: async () => {
+        set({ isLoadingFasting: true });
+        try {
+          const tz = new Date().getTimezoneOffset();
+          const res = await healthService.getFastingOverview(tz);
+          set({
+            activeFasting: res.activeSession ?? null,
+            fastingHistory: res.recentSessions ?? [],
+            fastingStats: res.stats ?? null,
+            autoCappedFasting: res.autoCappedSession ?? null,
+          });
+        } catch {
+          // Non-fatal; keep existing persisted state
+        } finally {
+          set({ isLoadingFasting: false });
+        }
+      },
+
+      startFasting: async (payload: StartFastingPayload) => {
+        const tz = new Date().getTimezoneOffset();
+        const res = await healthService.startFasting(payload, tz);
+        set({
+          activeFasting: res.activeSession ?? res.session,
+          fastingHistory: res.recentSessions ?? get().fastingHistory,
+          fastingStats: res.stats ?? get().fastingStats,
+          autoCappedFasting: res.autoCappedSession ?? null,
+        });
+        return res.session;
+      },
+
+      updateActiveFasting: async (payload: UpdateFastingPayload) => {
+        const res = await healthService.updateActiveFasting(payload);
+        set({ activeFasting: res.session });
+        return res.session;
+      },
+
+      endFasting: async (options = {}) => {
+        const tz = new Date().getTimezoneOffset();
+        const res = await healthService.endFasting(options, tz);
+        if (res?.goalSync) {
+          applyHealthGoalSync(res.goalSync);
+        }
+        set({
+          activeFasting: res.activeSession ?? null,
+          fastingHistory: res.recentSessions ?? get().fastingHistory,
+          fastingStats: res.stats ?? get().fastingStats,
+          autoCappedFasting: res.autoCappedSession ?? null,
+        });
+        if (res.session?.date) {
+          void get().fetchProfileBundle(res.session.date, { skipCoreProfile: true });
+        }
+        return res.session;
+      },
+
+      clearAutoCappedFasting: () => set({ autoCappedFasting: null }),
+
       reset: () => {
         ++healthSyncSeq;
         set({ ...INITIAL_HEALTH_STATE });
@@ -913,6 +992,8 @@ export const useHealthStore = create<HealthStoreState>()(
         isStravaConnected: state.isStravaConnected,
         customFoods: state.customFoods,
         systemIngredients: state.systemIngredients,
+        activeFasting: state.activeFasting,
+        fastingStats: state.fastingStats,
         hasLoadedProfile: state.hasLoadedProfile,
         hasLoadedStats: state.hasLoadedStats,
       }),

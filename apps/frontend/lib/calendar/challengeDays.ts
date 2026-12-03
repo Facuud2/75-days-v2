@@ -1,4 +1,4 @@
-import { addDays, differenceInCalendarDays, format, isSameDay } from 'date-fns';
+import { addDays, differenceInCalendarDays, endOfMonth, endOfWeek, format, isSameDay, startOfMonth, startOfWeek } from 'date-fns';
 import { parseLocalDate } from '@/lib/utils/date';
 import { es } from 'date-fns/locale';
 import type { DailyLog } from '@/store/useChallengeStore';
@@ -109,4 +109,91 @@ export function getDayLabel(day: ChallengeDay): string {
   }[day.status];
   const goals = day.totalGoals ? `, ${day.completedGoals} de ${day.totalGoals} metas` : '';
   return `Día ${day.dayNumber}, ${format(day.dateValue, "d 'de' MMMM", { locale: es })}: ${status}${goals}`;
+}
+
+export interface CalendarMonth {
+  year: number;
+  month: number; // 0-indexed (0 = Jan, 11 = Dec)
+  key: string; // yyyy-MM
+  label: string;
+}
+
+export interface MonthGridCell {
+  key: string;
+  date: Date;
+  dayOfMonth: number;
+  isCurrentMonth: boolean;
+  challengeDay?: ChallengeDay;
+}
+
+function capitalize(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
+
+/** Devuelve los meses únicos cubiertos por los días del reto en orden cronológico. */
+export function getChallengeMonths(days: ChallengeDay[]): CalendarMonth[] {
+  const seen = new Set<string>();
+  const months: CalendarMonth[] = [];
+
+  for (const day of days) {
+    const key = format(day.dateValue, 'yyyy-MM');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    months.push({
+      year: day.dateValue.getFullYear(),
+      month: day.dateValue.getMonth(),
+      key,
+      label: capitalize(format(day.dateValue, 'MMMM yyyy', { locale: es })),
+    });
+  }
+
+  return months;
+}
+
+/** Construye una grilla mensual (lunes a domingo) vinculando los días del reto. */
+export function buildMonthGrid(
+  year: number,
+  month: number,
+  days: ChallengeDay[],
+): MonthGridCell[] {
+  const byDate = new Map<string, ChallengeDay>();
+  for (const day of days) {
+    byDate.set(day.date, day);
+  }
+
+  const monthStart = startOfMonth(new Date(year, month, 1));
+  const monthEnd = endOfMonth(monthStart);
+  const gridStart = startOfWeek(monthStart, { weekStartsOn: 1 });
+  const gridEnd = endOfWeek(monthEnd, { weekStartsOn: 1 });
+
+  const cells: MonthGridCell[] = [];
+  let cursor = gridStart;
+
+  while (cursor <= gridEnd) {
+    const key = format(cursor, 'yyyy-MM-dd');
+    cells.push({
+      key,
+      date: cursor,
+      dayOfMonth: cursor.getDate(),
+      isCurrentMonth: cursor.getMonth() === month && cursor.getFullYear() === year,
+      challengeDay: byDate.get(key),
+    });
+    cursor = addDays(cursor, 1);
+  }
+
+  return cells;
+}
+
+/** Día seleccionado por defecto al abrir el calendario: hoy, o currentDay acotado. */
+export function getDefaultSelectedDayNumber(
+  days: ChallengeDay[],
+  currentDay?: number | null,
+): number {
+  if (!days.length) return 1;
+  const today = days.find((d) => d.isToday);
+  if (today) return today.dayNumber;
+  if (currentDay && currentDay >= 1) {
+    return Math.min(days.length, Math.max(1, currentDay));
+  }
+  return days[0].dayNumber;
 }

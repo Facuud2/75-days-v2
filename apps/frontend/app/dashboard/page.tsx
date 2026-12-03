@@ -48,7 +48,9 @@ import {
   Scale,
   Share2,
   ChevronRight,
+  Flame,
 } from 'lucide-react';
+import { computeFastingClock, formatDurationShort } from '@/lib/utils/fasting';
 import { useRouter } from 'next/navigation';
 import { DEFAULT_GOALS } from '@/lib/constants/plans';
 import { syncCoreStores } from '@/lib/api/sync';
@@ -139,7 +141,13 @@ export default function Dashboard() {
     isLoading: isQuestsLoading,
   } = useQuestStore();
   const { openPlansModal, openLogWeightModal, isTutorialOpen, openTutorial, closeTutorial } = useUIStore();
-  const { dailyStatsByDate, recentWorkouts, fetchProfileBundle } = useHealthStore();
+  const {
+    dailyStatsByDate,
+    recentWorkouts,
+    fetchProfileBundle,
+    activeFasting,
+    fetchFastingOverview,
+  } = useHealthStore();
 
   const router = useRouter();
 
@@ -153,7 +161,8 @@ export default function Dashboard() {
   useEffect(() => {
     if (!user || !isActive) return;
     void fetchProfileBundle(todayStr, { skipCoreProfile: true });
-  }, [user, isActive, todayStr, fetchProfileBundle]);
+    void fetchFastingOverview();
+  }, [user, isActive, todayStr, fetchProfileBundle, fetchFastingOverview]);
   const todayLog = useMemo(
     () =>
       logs[todayStr] ??
@@ -1075,7 +1084,11 @@ export default function Dashboard() {
                     }`}
                 >
                   {pendingQuestsToday.length}
-                  <span className="sr-only"> misiones pendientes hoy</span>
+                  <span className="sr-only">
+                    {pendingQuestsToday.length === 1
+                      ? ' misión pendiente hoy'
+                      : ' misiones pendientes hoy'}
+                  </span>
                 </span>
               ) : activeQuests.length > 0 ? (
                 <span
@@ -1097,6 +1110,30 @@ export default function Dashboard() {
           {activeTab === 'plan' ? (
             /* TAB: PLAN ACTIVO */
             <>
+              {activeFasting ? (
+                <button
+                  type="button"
+                  onClick={() => router.push('/nutrition')}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#b8d420]/35 bg-[#b8d420]/10 px-4 py-3 text-left transition-colors hover:bg-[#b8d420]/15"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#b8d420]/20 text-[#657900] dark:text-[#b8d420]">
+                      <Flame size={18} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[var(--text-primary)] tabular-nums">
+                        En ayuno · {formatDurationShort(computeFastingClock(activeFasting).elapsedMinutes)}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        {activeFasting.mode === 'countdown' && activeFasting.targetHours
+                          ? `Objetivo ${activeFasting.targetHours}h · Tocá para ver el contador`
+                          : 'Contador libre (máx. 48h) · Tocá para ver'}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight size={16} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                </button>
+              ) : null}
               {currentPlanName === 'Custom' ? (
                 /* PLAN CUSTOM: all goals are personal */
                 <div>

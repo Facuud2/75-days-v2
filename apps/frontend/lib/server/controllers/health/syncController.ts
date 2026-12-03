@@ -96,6 +96,8 @@ export const getHealthSync = async (
         fiberG: m.fiberG ?? 0,
         sugarG: m.sugarG ?? 0,
         photoUrl: m.photoUrl ?? null,
+        servingAmount: m.servingAmount ?? null,
+        servingUnit: m.servingUnit ?? null,
         routineItemId: m.routineItemId ?? null,
         createdAt: m.createdAt ? new Date(m.createdAt).toISOString() : undefined,
       })),

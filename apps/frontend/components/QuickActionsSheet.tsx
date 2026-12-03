@@ -1,8 +1,11 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'motion/react';
-import { Apple, ChevronRight, Dumbbell, Target, X } from 'lucide-react';
+import { Apple, ChevronRight, Dumbbell, Flame, Target, X } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useHealthStore } from '@/store/useHealthStore';
+import { computeFastingClock, formatDurationShort } from '@/lib/utils/fasting';
 import {
   REDUCED_MOTION_TRANSITION,
   SHEET_ENTER_SPRING,
@@ -30,6 +33,18 @@ export default function QuickActionsSheet({
   const previousFocusedElement = useRef<HTMLElement | null>(null);
   const dragControls = useDragControls();
   const reduceMotion = useReducedMotion();
+  const activeFasting = useHealthStore((s) => s.activeFasting);
+  const endFasting = useHealthStore((s) => s.endFasting);
+  const [confirmBreakFast, setConfirmBreakFast] = useState(false);
+  const [breakingFast, setBreakingFast] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) setConfirmBreakFast(false);
+  }, [isOpen]);
+
+  const fastingElapsedLabel = activeFasting
+    ? formatDurationShort(computeFastingClock(activeFasting).elapsedMinutes)
+    : null;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -117,11 +132,56 @@ export default function QuickActionsSheet({
             </div>
 
             <div className="mt-4 grid gap-2">
-              {isActive ? (
+              {confirmBreakFast && activeFasting ? (
+                <div className="space-y-3 rounded-2xl border border-[#b8d420]/35 bg-[var(--surface-inset)] p-4">
+                  <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                    <Flame size={16} className="text-[#b8d420]" aria-hidden="true" />
+                    <span>Seguís en ayuno ({fastingElapsedLabel})</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                    ¿Querés finalizar el ayuno ahora para registrar una comida, o preferís seguir ayunando?
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={breakingFast}
+                      onClick={onClose}
+                      className="min-h-[44px] flex-1 cursor-pointer rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-xs font-bold text-[var(--text-primary)]"
+                    >
+                      Seguir en ayuno
+                    </button>
+                    <button
+                      type="button"
+                      disabled={breakingFast}
+                      onClick={async () => {
+                        setBreakingFast(true);
+                        try {
+                          await endFasting({ discard: false });
+                          toast.success('Ayuno finalizado');
+                          handleAction(onMeal);
+                        } catch {
+                          toast.error('No se pudo finalizar el ayuno');
+                        } finally {
+                          setBreakingFast(false);
+                        }
+                      }}
+                      className="min-h-[44px] flex-1 cursor-pointer rounded-full bg-[var(--accent-fill)] px-3 text-xs font-bold text-[var(--on-accent)] disabled:opacity-60"
+                    >
+                      {breakingFast ? 'Finalizando…' : 'Finalizar y cargar'}
+                    </button>
+                  </div>
+                </div>
+              ) : isActive ? (
                 <>
                   <button
                     type="button"
-                    onClick={() => handleAction(onMeal)}
+                    onClick={() => {
+                      if (activeFasting) {
+                        setConfirmBreakFast(true);
+                      } else {
+                        handleAction(onMeal);
+                      }
+                    }}
                     className="flex min-h-[64px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 text-left transition-colors hover:bg-[var(--surface-raised)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                   >
                     <span className="flex min-w-0 items-center gap-3">
@@ -129,11 +189,18 @@ export default function QuickActionsSheet({
                         <Apple size={20} strokeWidth={2} aria-hidden="true" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                          Registrar comida
+                        <span className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                          <span>Registrar comida</span>
+                          {activeFasting && fastingElapsedLabel ? (
+                            <span className="rounded-full bg-[#b8d420]/15 px-2 py-0.5 text-[10px] font-bold text-[#657900] dark:text-[#b8d420] tabular-nums">
+                              En ayuno · {fastingElapsedLabel}
+                            </span>
+                          ) : null}
                         </span>
                         <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
-                          Añadí una comida al día actual
+                          {activeFasting
+                            ? 'Requiere finalizar el ayuno activo'
+                            : 'Añadí una comida al día actual'}
                         </span>
                       </span>
                     </span>

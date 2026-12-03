@@ -23,6 +23,8 @@ const MealEntrySchema = z.object({
     .refine(isSafeImageUrl, 'Invalid photoUrl format')
     .nullable()
     .optional(),
+  servingAmount: z.number().positive().max(10000).nullable().optional(),
+  servingUnit: z.enum(['g', 'ml', 'u', 'porcion']).nullable().optional(),
   routineItemId: z.string().max(120).nullable().optional(),
   createdAt: z
     .string()

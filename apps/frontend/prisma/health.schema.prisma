@@ -42,6 +42,8 @@ model MealEntry {
   fiberG        Float    @default(0)
   sugarG        Float    @default(0)
   photoUrl      String?
+  servingAmount Float?
+  servingUnit   String?
   routineItemId String?
   createdAt     DateTime @default(now())
 
@@ -276,4 +278,24 @@ model CustomFoodIngredient {
 
   @@index([customFoodId])
   @@index([ingredientId])
+}
+
+model FastingSession {
+  id           String    @id @default(uuid())
+  userId       String
+  date         String    // YYYY-MM-DD (local date when started)
+  mode         String    @default("countdown") // countdown | countup
+  targetHours  Int?      // 1..48 for countdown; null for countup (capped at 48h)
+  startedAt    DateTime
+  endedAt      DateTime?
+  durationMin  Int?      // clamped 0..2880
+  status       String    @default("active") // active | completed | capped | cancelled
+  linkedGoalId String?   // Optional DailyGoal ID in Core DB
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId, status])
+  @@index([userId, date])
+  @@index([userId, startedAt])
 }

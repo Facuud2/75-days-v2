@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { addDays, format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
+  BarChart3,
   Bookmark,
   Camera,
   Check,
@@ -14,6 +15,7 @@ import {
   ChevronsUpDown,
   Droplet,
   Dumbbell,
+  Flame,
   SlidersHorizontal,
   Wheat,
   X,
@@ -41,6 +43,22 @@ const MealRoutineBuilderSheet = dynamic(
 );
 const MealRecommendationsSheet = dynamic(
   () => import('@/components/nutrition/MealRecommendationsSheet'),
+  { ssr: false }
+);
+const FastingActiveStage = dynamic(
+  () => import('@/components/nutrition/FastingActiveStage'),
+  { ssr: false }
+);
+const StartFastingSheet = dynamic(
+  () => import('@/components/nutrition/StartFastingSheet'),
+  { ssr: false }
+);
+const FastingStatsSheet = dynamic(
+  () => import('@/components/nutrition/FastingStatsSheet'),
+  { ssr: false }
+);
+const TodayReadOnlySheet = dynamic(
+  () => import('@/components/nutrition/TodayReadOnlySheet'),
   { ssr: false }
 );
 const DevDatasetPicker = dynamic(() => import('@/components/dev/DevDatasetPicker'), { ssr: false });
@@ -92,6 +110,9 @@ function NutritionPageInner() {
   const [editingMeal, setEditingMeal] = useState<Meal | null>(null);
   const [isRoutineBuilderOpen, setIsRoutineBuilderOpen] = useState(false);
   const [isAiRecommendationsOpen, setIsAiRecommendationsOpen] = useState(false);
+  const [isStartFastingOpen, setIsStartFastingOpen] = useState(false);
+  const [isFastingStatsOpen, setIsFastingStatsOpen] = useState(false);
+  const [isReadOnlyTodayOpen, setIsReadOnlyTodayOpen] = useState(false);
   const [routineBuilderDraft, setRoutineBuilderDraft] = useState<{
     name: string;
     description: string;
@@ -115,6 +136,15 @@ function NutritionPageInner() {
   const stats = useHealthStore((s) => s.dailyStatsByDate[selectedDate]);
   const isLoadingStats = useHealthStore((s) => s.isLoadingStats);
   const mealRoutines = useHealthStore((s) => s.mealRoutines);
+  const activeFasting = useHealthStore((s) => s.activeFasting);
+  const fastingHistory = useHealthStore((s) => s.fastingHistory);
+  const fastingStats = useHealthStore((s) => s.fastingStats);
+  const autoCappedFasting = useHealthStore((s) => s.autoCappedFasting);
+  const fetchFastingOverview = useHealthStore((s) => s.fetchFastingOverview);
+  const startFasting = useHealthStore((s) => s.startFasting);
+  const updateActiveFasting = useHealthStore((s) => s.updateActiveFasting);
+  const endFasting = useHealthStore((s) => s.endFasting);
+  const clearAutoCappedFasting = useHealthStore((s) => s.clearAutoCappedFasting);
   const [devDataset, setDevDataset] = useState<DevDataset>(() => readDevDataset());
   const isDevDataset = IS_DEV_BUILD && devDataset !== 'demo';
   const fetchProfileBundle = useHealthStore((s) => s.fetchProfileBundle);
@@ -145,6 +175,17 @@ function NutritionPageInner() {
   useEffect(() => {
     void fetchMealRoutines();
   }, [fetchMealRoutines]);
+
+  useEffect(() => {
+    void fetchFastingOverview();
+  }, [fetchFastingOverview]);
+
+  useEffect(() => {
+    if (autoCappedFasting) {
+      toast('Tu ayuno anterior se cerró automáticamente al alcanzar el tope de 48 horas.');
+      clearAutoCappedFasting();
+    }
+  }, [autoCappedFasting, clearAutoCappedFasting]);
 
   const consumed = Math.round(effectiveStats?.consumed ?? 0);
   const dailyGoal = Math.round(effectiveStats?.dailyGoal ?? 2000);
@@ -346,14 +387,97 @@ function NutritionPageInner() {
     );
   }
 
+  if (activeFasting && isToday) {
+    return (
+      <div className="mx-auto w-full max-w-3xl pb-6">
+        {devToggle}
+        <FastingActiveStage
+          session={activeFasting}
+          stats={fastingStats}
+          todayDate={today}
+          onEndFasting={async (opts) => {
+            await endFasting(opts);
+          }}
+          onOpenAdjust={() => setIsStartFastingOpen(true)}
+          onOpenStats={() => setIsFastingStatsOpen(true)}
+          onOpenReadOnlyToday={() => setIsReadOnlyTodayOpen(true)}
+        />
+
+        <StartFastingSheet
+          isOpen={isStartFastingOpen}
+          todayDate={today}
+          activeSession={activeFasting}
+          onClose={() => setIsStartFastingOpen(false)}
+          onStart={async (payload) => {
+            await startFasting(payload);
+          }}
+          onUpdate={async (payload) => {
+            await updateActiveFasting(payload);
+          }}
+        />
+
+        <FastingStatsSheet
+          isOpen={isFastingStatsOpen}
+          stats={fastingStats}
+          history={fastingHistory}
+          onClose={() => setIsFastingStatsOpen(false)}
+        />
+
+        <TodayReadOnlySheet
+          isOpen={isReadOnlyTodayOpen}
+          stats={effectiveStats}
+          onClose={() => setIsReadOnlyTodayOpen(false)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 pb-6">
       {devToggle}
+      {activeFasting && !isToday ? (
+        <button
+          type="button"
+          onClick={() => setSelectedDate(today)}
+          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#b8d420]/35 bg-[#b8d420]/12 px-4 py-2.5 text-left text-xs font-bold text-[#657900] dark:text-[#b8d420]"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Flame size={14} aria-hidden="true" />
+            Tenés un ayuno activo hoy
+          </span>
+          <span>Volver a Hoy →</span>
+        </button>
+      ) : null}
+
       {/* Top Header + Date Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[28px] font-bold leading-[1.12] tracking-[-0.025em] text-[var(--text-primary)]">
-          Nutrición
-        </h1>
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-[28px] font-bold leading-[1.12] tracking-[-0.025em] text-[var(--text-primary)]">
+            Nutrición
+          </h1>
+          {!activeFasting ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIsStartFastingOpen(true)}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-xs font-bold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+              >
+                <Flame size={13} className="text-[#b8d420]" aria-hidden="true" />
+                <span>Ayuno</span>
+              </button>
+              {fastingStats && fastingStats.totalCompleted > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setIsFastingStatsOpen(true)}
+                  aria-label="Estadísticas de ayuno"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                >
+                  <BarChart3 size={14} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         <div className="flex items-center gap-1.5">
           {!isToday ? (
@@ -866,6 +990,26 @@ function NutritionPageInner() {
           onSaved={() => refreshDateStats(selectedDate)}
         />
       ) : null}
+
+      <StartFastingSheet
+        isOpen={isStartFastingOpen}
+        todayDate={today}
+        activeSession={activeFasting}
+        onClose={() => setIsStartFastingOpen(false)}
+        onStart={async (payload) => {
+          await startFasting(payload);
+        }}
+        onUpdate={async (payload) => {
+          await updateActiveFasting(payload);
+        }}
+      />
+
+      <FastingStatsSheet
+        isOpen={isFastingStatsOpen}
+        stats={fastingStats}
+        history={fastingHistory}
+        onClose={() => setIsFastingStatsOpen(false)}
+      />
     </div>
   );
 }

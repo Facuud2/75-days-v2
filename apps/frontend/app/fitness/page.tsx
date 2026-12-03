@@ -37,6 +37,9 @@ import {
 import FitnessBalanceHero, {
   type DailyActivityPoint,
 } from '@/components/fitness/FitnessBalanceHero';
+import FitnessActivitySheet, {
+  type FitnessActivityFocus,
+} from '@/components/fitness/FitnessActivitySheet';
 import WeeklyActivityChartCard from '@/components/fitness/WeeklyActivityChartCard';
 import TodayPlanHeroCard from '@/components/fitness/TodayPlanHeroCard';
 import RoutinePreviewSheet, {
@@ -196,6 +199,7 @@ export default function FitnessPage() {
     isSaved: boolean;
   } | null>(null);
   const [selectedWorkout, setSelectedWorkout] = useState<WorkoutEntryRecord | null>(null);
+  const [activitySheetFocus, setActivitySheetFocus] = useState<FitnessActivityFocus | null>(null);
 
   // AI & Manual Dynamic Training Plan modals
   const [aiPlannerOpen, setAiPlannerOpen] = useState(false);
@@ -552,6 +556,8 @@ export default function FitnessPage() {
         onStartPrimary={handleStartFree}
         onOpenLogModal={() => openLogWorkoutModal(true)}
         onOpenHistory={handleOpenHistory}
+        onOpenTodayDetail={() => setActivitySheetFocus('today')}
+        onOpenWeeklyDetail={() => setActivitySheetFocus('week')}
       />
 
       {/* 2. ACTIVE PLAN & AI COACH */}
@@ -1067,6 +1073,30 @@ export default function FitnessPage() {
               ? prev.map((r) => (r.id === saved.id ? saved : r))
               : [saved, ...prev];
           });
+        }}
+      />
+
+      <FitnessActivitySheet
+        focus={activitySheetFocus}
+        dailySeries={dailySeries}
+        workouts={effectiveHistory}
+        todayMinutes={todayMinutes}
+        requiredMin={requiredMin}
+        todayCalories={todayCalories}
+        weeklyMinutes={weeklyMinutes}
+        weeklyWorkouts={weeklyWorkouts}
+        weeklyCalories={weeklyCalories}
+        hasActiveWorkout={hasActiveWorkout}
+        isTopmost={!selectedWorkout}
+        onClose={() => setActivitySheetFocus(null)}
+        onSelectWorkout={(workout) => setSelectedWorkout(workout)}
+        onStartPrimary={() => {
+          setActivitySheetFocus(null);
+          handleStartFree();
+        }}
+        onOpenLogModal={() => {
+          setActivitySheetFocus(null);
+          openLogWorkoutModal(true);
         }}
       />
 

@@ -1094,6 +1094,7 @@ export const aiMealItemSchema = z.object({
     .optional()
     .transform((v) => (v && v.trim() ? v.trim().slice(0, 64) : '')),
   name: boundedString(100),
+  servingLabel: optionalBoundedString(80),
   /** Preserves unrounded floating-point values internally; UI & totals round at boundary. */
   estimatedGrams: z
     .number()
@@ -1133,6 +1134,7 @@ export const aiMealRawResponseSchema = z.object({
   isFood: z.boolean(),
   rejectionReason: optionalBoundedString(300),
   dishName: optionalBoundedString(120),
+  coachComment: optionalBoundedString(140),
   confidence: z.enum(['high', 'medium', 'low']).optional().default('medium'),
   assumptions: optionalBoundedString(320),
   suggestedMealType: z
@@ -1160,6 +1162,7 @@ export interface AiMealAnalysisResponse {
   isFood: boolean;
   rejectionReason: string;
   dishName: string;
+  coachComment: string;
   confidence: 'high' | 'medium' | 'low';
   assumptions: string;
   suggestedMealType: 'breakfast' | 'lunch' | 'dinner' | 'snack';
@@ -1214,6 +1217,11 @@ const MEAL_ANALYSIS_JSON_SCHEMA = {
       description:
         'Nombre natural, claro y apetitoso del plato o comida en español (máx 80 caracteres). Vacío si isFood es false.',
     },
+    coachComment: {
+      type: 'string',
+      description:
+        'Comentario breve, cercano y motivador en español rioplatense (máximo 90 caracteres) sobre la comida detectada.',
+    },
     confidence: {
       type: 'string',
       enum: ['high', 'medium', 'low'],
@@ -1245,6 +1253,11 @@ const MEAL_ANALYSIS_JSON_SCHEMA = {
             type: 'string',
             description:
               'Nombre claro del alimento en español especificando estado comestible y cocción cuando aplique (ej. "Banana pelada", "Manzana roja con cáscara", "Arroz blanco cocido", "Muslo de pollo al horno sin hueso").',
+          },
+          servingLabel: {
+            type: 'string',
+            description:
+              'Etiqueta amigable de porción en español para mostrar en la UI (ej. "1 taza (250 ml)", "1 unidad mediana (115 g)", "1 plato (220 g)").',
           },
           estimatedGrams: {
             type: 'number',
@@ -1460,6 +1473,7 @@ export async function analyzeMealInput(
         parsed.rejectionReason ||
         'No pudimos identificar alimentos claros. Probá con otra foto más cercana o describí tu plato con el teclado.',
       dishName: '',
+      coachComment: '',
       confidence: 'low',
       assumptions: '',
       suggestedMealType: input.mealTypeHint ?? parsed.suggestedMealType,
@@ -1471,14 +1485,23 @@ export async function analyzeMealInput(
   const normalizedItems: AiMealDetectedItem[] = parsed.items.map((item, idx) => ({
     ...item,
     id: item.id || `meal-item-${idx + 1}`,
+    servingLabel: item.servingLabel?.trim() || `${Math.round(item.estimatedGrams)} g`,
   }));
 
   const totals = computeMealTotals(normalizedItems, 1);
+  const coachComment =
+    parsed.coachComment?.trim() ||
+    (totals.proteinG >= 20
+      ? '¡Buenísima elección! Suma proteína limpia para sostener tu día.'
+      : totals.calories <= 50
+        ? '¡Qué buena pausa! Todo sumado a tu registro diario.'
+        : '¡Buena suma para tu día! Ya quedó listo para registrar.');
 
   return {
     isFood: true,
     rejectionReason: '',
     dishName: parsed.dishName || normalizedItems.map((i) => i.name).slice(0, 2).join(' con '),
+    coachComment,
     confidence: parsed.confidence,
     assumptions: parsed.assumptions,
     suggestedMealType: input.mealTypeHint ?? parsed.suggestedMealType,

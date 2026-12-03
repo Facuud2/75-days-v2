@@ -22,7 +22,8 @@ function formatDaySummaryFromLists(
     proteinGoalG: number;
     carbGoalG: number;
     fatGoalG: number;
-  } | null
+  } | null,
+  fastingSessions: any[] = []
 ) {
   const consumed = meals.reduce((s, m) => s + m.calories, 0);
   const proteinG = meals.reduce((s, m) => s + m.proteinG, 0);
@@ -68,8 +69,24 @@ function formatDaySummaryFromLists(
       fiberG: m.fiberG ?? 0,
       sugarG: m.sugarG ?? 0,
       photoUrl: m.photoUrl ?? null,
+      servingAmount: m.servingAmount ?? null,
+      servingUnit: m.servingUnit ?? null,
       routineItemId: m.routineItemId ?? null,
       createdAt: m.createdAt ? new Date(m.createdAt).toISOString() : undefined,
+    })),
+    fastingSessions: fastingSessions.map((f) => ({
+      id: f.id,
+      userId: f.userId,
+      date: f.date,
+      mode: f.mode,
+      targetHours: f.targetHours ?? null,
+      startedAt: new Date(f.startedAt).toISOString(),
+      endedAt: f.endedAt ? new Date(f.endedAt).toISOString() : null,
+      durationMin: f.durationMin ?? null,
+      status: f.status,
+      linkedGoalId: f.linkedGoalId ?? null,
+      notes: f.notes ?? null,
+      createdAt: f.createdAt ? new Date(f.createdAt).toISOString() : undefined,
     })),
   };
 }
@@ -79,7 +96,7 @@ async function buildRangeSummaries(userId: string, dates: string[]) {
   const startDate = dates[0];
   const endDate = dates[dates.length - 1];
 
-  const [profile, allMeals, allWorkouts] = await Promise.all([
+  const [profile, allMeals, allWorkouts, allFasts] = await Promise.all([
     prisma.userHealthProfile.findUnique({
       where: { userId },
       select: {
@@ -116,6 +133,14 @@ async function buildRangeSummaries(userId: string, dates: string[]) {
         caloriesBurned: true,
       },
     }),
+    prisma.fastingSession.findMany({
+      where: {
+        userId,
+        date: { gte: startDate, lte: endDate },
+        status: { in: ['active', 'completed', 'capped'] },
+      },
+      orderBy: { startedAt: 'asc' },
+    }),
   ]);
 
   const mealsByDate = new Map<string, any[]>();
@@ -132,12 +157,20 @@ async function buildRangeSummaries(userId: string, dates: string[]) {
     else workoutsByDate.set(workout.date, [workout]);
   }
 
+  const fastsByDate = new Map<string, any[]>();
+  for (const fast of allFasts) {
+    const list = fastsByDate.get(fast.date);
+    if (list) list.push(fast);
+    else fastsByDate.set(fast.date, [fast]);
+  }
+
   return dates.map((d) =>
     formatDaySummaryFromLists(
       d,
       mealsByDate.get(d) ?? [],
       workoutsByDate.get(d) ?? [],
-      profile
+      profile,
+      fastsByDate.get(d) ?? []
     )
   );
 }
@@ -154,7 +187,7 @@ export const getDailyStats = async (
     return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
   }
 
-  const [profile, meals, workouts] = await Promise.all([
+  const [profile, meals, workouts, fastingSessions] = await Promise.all([
     prisma.userHealthProfile.findUnique({
       where: { userId },
       select: {
@@ -175,9 +208,17 @@ export const getDailyStats = async (
         caloriesBurned: true,
       },
     }),
+    prisma.fastingSession.findMany({
+      where: {
+        userId,
+        date,
+        status: { in: ['active', 'completed', 'capped'] },
+      },
+      orderBy: { startedAt: 'asc' },
+    }),
   ]);
 
-  const summary = formatDaySummaryFromLists(date, meals, workouts, profile);
+  const summary = formatDaySummaryFromLists(date, meals, workouts, profile, fastingSessions);
   return res.json(summary);
 };
 

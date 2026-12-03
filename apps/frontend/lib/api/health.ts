@@ -1,4 +1,46 @@
 import { baseRequest, HEALTH_API_BASE_URL } from './base';
+import type { FastingMode, FastingStats, FastingStatus } from '@/lib/utils/fasting';
+
+export type { FastingMode, FastingStats, FastingStatus };
+
+export interface FastingSession {
+  id: string;
+  userId?: string;
+  date: string;
+  mode: FastingMode;
+  targetHours: number | null;
+  startedAt: string;
+  endedAt: string | null;
+  durationMin: number | null;
+  status: FastingStatus;
+  linkedGoalId?: string | null;
+  notes?: string | null;
+  createdAt?: string;
+}
+
+export interface FastingOverviewResponse {
+  activeSession: FastingSession | null;
+  recentSessions: FastingSession[];
+  stats: FastingStats;
+  autoCappedSession: FastingSession | null;
+}
+
+export interface StartFastingPayload {
+  mode: FastingMode;
+  targetHours?: number | null;
+  startedAt?: string;
+  date?: string;
+  linkedGoalId?: string | null;
+  notes?: string | null;
+}
+
+export interface UpdateFastingPayload {
+  mode?: FastingMode;
+  targetHours?: number | null;
+  startedAt?: string;
+  linkedGoalId?: string | null;
+  notes?: string | null;
+}
 
 export async function healthClient<T>(
   endpoint: string,
@@ -6,6 +48,8 @@ export async function healthClient<T>(
 ): Promise<T> {
   return baseRequest<T>(endpoint, { baseUrl: HEALTH_API_BASE_URL, ...options });
 }
+
+export type ServingUnit = 'g' | 'ml' | 'u' | 'porcion';
 
 export interface Meal {
   id: string;
@@ -18,6 +62,8 @@ export interface Meal {
   fiberG?: number;
   sugarG?: number;
   photoUrl?: string | null;
+  servingAmount?: number | null;
+  servingUnit?: ServingUnit | null;
   routineItemId?: string | null;
   createdAt?: string;
 }
@@ -44,6 +90,7 @@ export interface DailyStats {
   workoutsCount: number;
   totalWorkoutMin: number;
   meals: Meal[];
+  fastingSessions?: FastingSession[];
 }
 
 export interface Ingredient {
@@ -93,6 +140,8 @@ export interface LogMealPayload {
   fiberG?: number;
   sugarG?: number;
   photoUrl?: string | null;
+  servingAmount?: number | null;
+  servingUnit?: ServingUnit | null;
   routineItemId?: string | null;
   createdAt?: string;
 }
@@ -550,6 +599,44 @@ export const healthService = {
     healthClient<{ deleted: boolean; id: string }>(`/workouts/plans/${id}`, {
       method: 'DELETE',
     }),
+  getFastingOverview: (timezoneOffset?: number) => {
+    const query =
+      typeof timezoneOffset === 'number'
+        ? `?timezoneOffset=${encodeURIComponent(String(timezoneOffset))}`
+        : '';
+    return healthClient<FastingOverviewResponse>(`/nutrition/fasting${query}`);
+  },
+  startFasting: (payload: StartFastingPayload, timezoneOffset?: number) => {
+    const query =
+      typeof timezoneOffset === 'number'
+        ? `?timezoneOffset=${encodeURIComponent(String(timezoneOffset))}`
+        : '';
+    return healthClient<FastingOverviewResponse & { session: FastingSession }>(
+      `/nutrition/fasting/start${query}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+  updateActiveFasting: (payload: UpdateFastingPayload) =>
+    healthClient<{ session: FastingSession }>('/nutrition/fasting/active', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  endFasting: (payload: { discard?: boolean; notes?: string | null } = {}, timezoneOffset?: number) => {
+    const query =
+      typeof timezoneOffset === 'number'
+        ? `?timezoneOffset=${encodeURIComponent(String(timezoneOffset))}`
+        : '';
+    return healthClient<FastingOverviewResponse & { session: FastingSession; goalSync?: any }>(
+      `/nutrition/fasting/end${query}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  },
 };
 
 export type TrainingPlanScheduleType = 'daily' | 'weekly' | 'sequential';

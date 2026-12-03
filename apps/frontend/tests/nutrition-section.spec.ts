@@ -148,15 +148,14 @@ test.describe('Dedicated /nutrition Section & Calendar Day Meals (375x812)', () 
       await expect.poll(() => updatedPayload).not.toBeNull();
       expect(updatedPayload.calories).toBe(400);
 
-      // Navigate to Calendar via mobile header shortcut and inspect DayDetailsSheet meals
+      // Navigate to Calendar via mobile header shortcut and inspect inline SelectedDayPanel meals
       await page.getByRole('link', { name: 'Abrir calendario' }).click();
       await expect(page).toHaveURL(/\/calendar/);
       await page.locator('.calendar-day').first().click();
 
-      const dayDialog = page.getByRole('dialog');
-      await expect(dayDialog.getByText(/Comidas del día/i)).toBeVisible();
+      await expect(page.getByText(/Comidas:/i)).toBeVisible();
       await expect(
-        dayDialog.getByText('Huevos revueltos con palta y tostada')
+        page.getByText('Huevos revueltos con palta y tostada')
       ).toBeVisible();
     });
   }

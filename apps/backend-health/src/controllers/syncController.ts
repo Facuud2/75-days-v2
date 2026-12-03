@@ -83,6 +83,8 @@ export const getHealthSync = async (req: AuthRequest, res: Response) => {
                 carbG: m.carbG,
                 fatG: m.fatG,
                 photoUrl: m.photoUrl ?? null,
+                servingAmount: m.servingAmount ?? null,
+                servingUnit: m.servingUnit ?? null,
             })),
         };
 

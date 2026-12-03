@@ -4,6 +4,7 @@ import { useId } from 'react';
 import {
   Activity,
   Check,
+  ChevronRight,
   Clock,
   Flame,
   History,
@@ -32,6 +33,8 @@ interface FitnessBalanceHeroProps {
   onStartPrimary: () => void;
   onOpenLogModal: () => void;
   onOpenHistory: () => void;
+  onOpenTodayDetail: () => void;
+  onOpenWeeklyDetail: () => void;
 }
 
 function clampRatio(value: number): number {
@@ -55,6 +58,8 @@ export default function FitnessBalanceHero({
   onStartPrimary,
   onOpenLogModal,
   onOpenHistory,
+  onOpenTodayDetail,
+  onOpenWeeklyDetail,
 }: FitnessBalanceHeroProps) {
   const uid = useId();
   const energyGradId = `${uid}-energy`;
@@ -325,12 +330,26 @@ export default function FitnessBalanceHero({
       {/* 2-Column Bento Strip: Daily Goal Bar + 7-Day Rhythm Mini Bars */}
       <div className="grid grid-cols-2 gap-3">
         {/* Left Bento KPI: Daily Goal */}
-        <section
-          aria-label="Progreso de meta diaria"
-          className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4"
+        <button
+          type="button"
+          onClick={onOpenTodayDetail}
+          aria-label={`Tiempo hoy: ${todayMinutes.toLocaleString('es-AR')} de ${requiredMin.toLocaleString('es-AR')} minutos, ${
+            dailyDone
+              ? 'objetivo diario cerrado'
+              : `te faltan ${remainingMin.toLocaleString('es-AR')} minutos`
+          }. Tocá para ver el detalle por hora de hoy.`}
+          className="group flex min-w-0 cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 text-left transition-[background-color,border-color,transform] duration-150 hover:border-[var(--border-control)]/45 hover:bg-[var(--surface-inset)]/40 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
         >
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-[var(--text-secondary)]">Tiempo hoy</p>
+          <div className="w-full min-w-0">
+            <div className="flex items-center justify-between gap-1.5">
+              <p className="truncate text-xs font-semibold text-[var(--text-secondary)]">
+                Tiempo hoy
+              </p>
+              <ChevronRight
+                className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-150 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </div>
             <div className="mt-2 flex flex-wrap items-baseline gap-x-1 tabular-nums">
               <span className="text-2xl font-extrabold tracking-[-0.025em] text-[var(--text-primary)]">
                 {todayMinutes.toLocaleString('es-AR')}
@@ -347,11 +366,7 @@ export default function FitnessBalanceHero({
           </div>
 
           <div
-            role="progressbar"
-            aria-valuenow={progressPct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label="Avance hacia la meta diaria de entrenamiento"
+            aria-hidden="true"
             className="mt-3.5 h-2 w-full overflow-hidden rounded-full bg-[var(--progress-track)]"
           >
             <div
@@ -361,30 +376,40 @@ export default function FitnessBalanceHero({
               style={{ width: `${Math.max(progressPct, todayMinutes > 0 ? 6 : 0)}%` }}
             />
           </div>
-        </section>
+        </button>
 
         {/* Right Bento KPI: 7-Day Activity Pill Bars */}
-        <section
-          aria-label="Ritmo de los últimos 7 días"
-          className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4"
+        <button
+          type="button"
+          onClick={onOpenWeeklyDetail}
+          aria-label={`Últimos 7 días: ${weeklyMinutes.toLocaleString('es-AR')} minutos en total, ${activeDaysCount} de 7 días activos. Tocá para ver el detalle diario.`}
+          className="group flex min-w-0 cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 text-left transition-[background-color,border-color,transform] duration-150 hover:border-[var(--border-control)]/45 hover:bg-[var(--surface-inset)]/40 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
         >
-          <div className="flex flex-wrap items-start justify-between gap-1">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-[var(--text-secondary)]">Últimos 7 días</p>
-              <div className="mt-1.5 flex items-baseline gap-1 tabular-nums">
+          <div className="w-full min-w-0">
+            <div className="flex items-center justify-between gap-1.5">
+              <p className="truncate text-xs font-semibold text-[var(--text-secondary)]">
+                Últimos 7 días
+              </p>
+              <ChevronRight
+                className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-150 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </div>
+            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-1.5 gap-y-1">
+              <div className="flex items-baseline gap-1 tabular-nums">
                 <span className="text-2xl font-extrabold tracking-[-0.025em] text-[var(--text-primary)]">
                   {weeklyMinutes.toLocaleString('es-AR')}
                 </span>
                 <span className="text-xs font-semibold text-[var(--text-muted)]">min</span>
               </div>
+              <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
+                {activeDaysCount}/7d
+              </span>
             </div>
-            <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
-              {activeDaysCount}/7d
-            </span>
           </div>
 
           <div
-            className="mt-3 flex h-11 items-end justify-between gap-1.5"
+            className="mt-3 flex h-11 w-full items-end justify-between gap-1.5"
             aria-hidden="true"
           >
             {dailySeries.map((point) => {
@@ -423,7 +448,7 @@ export default function FitnessBalanceHero({
               );
             })}
           </div>
-        </section>
+        </button>
       </div>
     </div>
   );
