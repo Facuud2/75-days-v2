@@ -16,12 +16,16 @@ import {
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { format as formatDate } from 'date-fns';
 import { useChallengeStore, type Goal } from '@/store/useChallengeStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useHealthStore } from '@/store/useHealthStore';
+import { PALETTES, useThemeStore } from '@/store/useThemeStore';
 import {
   buildChallengeSharePayload,
   buildDailySharePayload,
   buildProfileSharePayload,
+  buildWeeklySharePayload,
   type ShareCardFormat,
   type ShareCardKind,
   type ShareCardTheme,
@@ -34,6 +38,7 @@ import {
   renderChallengeShareCard,
   renderDailyShareCard,
   renderProfileShareCard,
+  renderWeeklyShareCard,
   sharePngBlob,
 } from '@/lib/utils/shareCardRenderer';
 
@@ -78,13 +83,28 @@ export default function ShareProgressModal({
   const logs = useChallengeStore((s) => s.logs);
   const points = useChallengeStore((s) => s.points);
   const periodGoals = useChallengeStore((s) => s.periodGoals);
+  const achievements = useChallengeStore((s) => s.achievements);
   const userName = useAuthStore((s) => s.user?.name);
+
+  const dailyStatsByDate = useHealthStore((s) => s.dailyStatsByDate);
+  const recentWorkouts = useHealthStore((s) => s.recentWorkouts);
+  const fastingHistory = useHealthStore((s) => s.fastingHistory);
+  const activeFasting = useHealthStore((s) => s.activeFasting);
+
+  const colorPalette = useThemeStore((s) => s.colorPalette);
+  const customPalette = useThemeStore((s) => s.customPalette);
+  const appearance = useThemeStore((s) => s.appearance);
+
+  const accentHex = useMemo(() => {
+    if (colorPalette === 'custom') return customPalette.primary;
+    return PALETTES[colorPalette]?.primary ?? '#F43F5E';
+  }, [colorPalette, customPalette.primary]);
 
   const hasDaily = Boolean(dailySource);
   const hasProfile = Boolean(profileSource);
   const resolveInitialKind = useCallback((): ShareCardKind => {
     if (initialKind === 'profile' && hasProfile) return 'profile';
-    if (initialKind === 'daily' && !hasDaily) return hasProfile ? 'profile' : 'challenge';
+    if (initialKind === 'daily' && !hasDaily) return hasProfile ? 'profile' : 'weekly';
     return initialKind;
   }, [initialKind, hasDaily, hasProfile]);
 
@@ -92,7 +112,9 @@ export default function ShareProgressModal({
   const kind = open ? (selectedKind ?? resolveInitialKind()) : resolveInitialKind();
   const setKind = setSelectedKind;
   const [format, setFormat] = useState<ShareCardFormat>('story');
-  const [theme, setTheme] = useState<ShareCardTheme>('dark');
+  const [theme, setTheme] = useState<ShareCardTheme>(
+    appearance === 'light' ? 'light' : 'dark'
+  );
   const [showGoalTitles, setShowGoalTitles] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -113,6 +135,11 @@ export default function ShareProgressModal({
     };
   }, [open, onClose]);
 
+  const combinedFasting = useMemo(
+    () => (activeFasting ? [activeFasting, ...fastingHistory] : fastingHistory),
+    [activeFasting, fastingHistory]
+  );
+
   const dailyPayload = useMemo(() => {
     if (!dailySource) return null;
     return buildDailySharePayload({
@@ -123,8 +150,43 @@ export default function ShareProgressModal({
       streak,
       logs,
       userName,
+      dailyStats: dailyStatsByDate[dailySource.date] ?? null,
+      workouts: recentWorkouts,
+      fastingSessions: combinedFasting,
+      weightKg: logs[dailySource.date]?.weight ?? null,
     });
-  }, [dailySource, difficulty, streak, logs, userName]);
+  }, [dailySource, difficulty, streak, logs, userName, dailyStatsByDate, recentWorkouts, combinedFasting]);
+
+  const referenceDate = dailySource?.date ?? formatDate(new Date(), 'yyyy-MM-dd');
+
+  const weeklyPayload = useMemo(() => {
+    return buildWeeklySharePayload({
+      referenceDate,
+      currentDay: dailySource?.dayNumber ?? Math.max(1, currentDay),
+      startDate,
+      difficulty,
+      streak,
+      logs,
+      periodGoals,
+      dailyStatsByDate,
+      recentWorkouts,
+      fastingHistory: combinedFasting,
+      userName,
+    });
+  }, [
+    referenceDate,
+    dailySource?.dayNumber,
+    currentDay,
+    startDate,
+    difficulty,
+    streak,
+    logs,
+    periodGoals,
+    dailyStatsByDate,
+    recentWorkouts,
+    combinedFasting,
+    userName,
+  ]);
 
   const challengePayload = useMemo(() => {
     return buildChallengeSharePayload({
@@ -136,8 +198,24 @@ export default function ShareProgressModal({
       points,
       periodGoals,
       userName,
+      dailyStatsByDate,
+      recentWorkouts,
+      achievementsCount: profileSource?.unlockedAchievements ?? achievements.length,
     });
-  }, [currentDay, difficulty, streak, startDate, logs, points, periodGoals, userName]);
+  }, [
+    currentDay,
+    difficulty,
+    streak,
+    startDate,
+    logs,
+    points,
+    periodGoals,
+    userName,
+    dailyStatsByDate,
+    recentWorkouts,
+    profileSource?.unlockedAchievements,
+    achievements.length,
+  ]);
 
   const profilePayload = useMemo(() => {
     if (!profileSource) return null;
@@ -160,6 +238,28 @@ export default function ShareProgressModal({
     });
   }, [profileSource, streak, points, currentDay, isActive, difficulty, challengePayload.dayGrid]);
 
+  const detectedModules = useMemo(() => {
+    const tags: string[] = [];
+    if (kind === 'daily' && dailyPayload) {
+      if (dailyPayload.totalCount > 0) tags.push('Hábitos');
+      if (dailyPayload.workoutSummary) tags.push('Entreno');
+      if (dailyPayload.nutritionSummary) tags.push('Nutrición');
+      if (dailyPayload.fastingSummary) tags.push('Ayuno');
+      if (dailyPayload.weightKg !== null) tags.push('Peso');
+    } else if (kind === 'weekly') {
+      tags.push(`Semana ${weeklyPayload.weekNumber}`);
+      if (weeklyPayload.workoutSummary) tags.push('Entreno');
+      if (weeklyPayload.weeklyGoals) tags.push('Metas');
+      if (weeklyPayload.nutritionSummary || weeklyPayload.fastingSummary) tags.push('Salud');
+    } else if (kind === 'challenge') {
+      tags.push('Matriz 75D');
+      if (challengePayload.totalWorkoutMinutes > 0) tags.push('Entrenos');
+      if (challengePayload.weightDeltaKg !== null) tags.push('Peso');
+      if (challengePayload.unlockedAchievementsCount) tags.push('Logros');
+    }
+    return tags;
+  }, [kind, dailyPayload, weeklyPayload, challengePayload]);
+
   useEffect(() => {
     if (!open || !canvasRef.current) return;
     let cancelled = false;
@@ -169,6 +269,7 @@ export default function ShareProgressModal({
       void renderProfileShareCard(canvas, profilePayload, {
         format,
         theme,
+        accentHex,
         isCancelled: () => cancelled,
       });
     } else if (kind === 'daily' && dailyPayload) {
@@ -176,18 +277,37 @@ export default function ShareProgressModal({
         format,
         theme,
         showGoalTitles,
+        accentHex,
+      });
+    } else if (kind === 'weekly') {
+      renderWeeklyShareCard(canvas, weeklyPayload, {
+        format,
+        theme,
+        accentHex,
       });
     } else {
       renderChallengeShareCard(canvas, challengePayload, {
         format,
         theme,
+        accentHex,
       });
     }
 
     return () => {
       cancelled = true;
     };
-  }, [open, kind, format, theme, showGoalTitles, dailyPayload, challengePayload, profilePayload]);
+  }, [
+    open,
+    kind,
+    format,
+    theme,
+    showGoalTitles,
+    accentHex,
+    dailyPayload,
+    weeklyPayload,
+    challengePayload,
+    profilePayload,
+  ]);
 
   const getFilename = useCallback(() => {
     if (kind === 'profile' && profilePayload) {
@@ -197,8 +317,11 @@ export default function ShareProgressModal({
     if (kind === 'daily' && dailyPayload) {
       return `75-days-dia-${dailyPayload.dayNumber}-${format}.png`;
     }
+    if (kind === 'weekly') {
+      return `75-days-semana-${weeklyPayload.weekNumber}-${format}.png`;
+    }
     return `75-days-progreso-${challengePayload.currentDay}-de-75-${format}.png`;
-  }, [kind, format, dailyPayload, challengePayload.currentDay, profilePayload]);
+  }, [kind, format, dailyPayload, weeklyPayload.weekNumber, challengePayload.currentDay, profilePayload]);
 
   const getShareText = useCallback(() => {
     if (kind === 'profile' && profilePayload) {
@@ -207,8 +330,11 @@ export default function ShareProgressModal({
     if (kind === 'daily' && dailyPayload) {
       return `Día ${dailyPayload.dayNumber}/75 · ${dailyPayload.progressPercent}% completado (${dailyPayload.completedCount}/${dailyPayload.totalCount} tareas)`;
     }
+    if (kind === 'weekly') {
+      return `Semana ${weeklyPayload.weekNumber} · ${weeklyPayload.completedDaysCount}/${weeklyPayload.elapsedDaysCount} días cumplidos (${weeklyPayload.consistencyPercent}%) en 75 Days Challenge`;
+    }
     return `Día ${challengePayload.currentDay}/75 (${challengePayload.progressPercent}%) en 75 Days Challenge`;
-  }, [kind, dailyPayload, challengePayload, profilePayload]);
+  }, [kind, dailyPayload, weeklyPayload, challengePayload, profilePayload]);
 
   const handleShare = async () => {
     if (!canvasRef.current || isExporting) return;
@@ -282,18 +408,19 @@ export default function ShareProgressModal({
       >
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 py-3.5">
-          <div>
-            <p className="text-[10px] font-bold tracking-[0.2em] text-rose-400 uppercase">
-              {kind === 'profile' ? 'Compartir perfil' : 'Compartir progreso'}
-            </p>
-            <h2
-              id="share-modal-title"
-              className="text-base font-bold text-white"
-              style={{ color: '#ffffff' }}
-            >
-              {kind === 'profile' ? 'Tarjeta de perfil' : 'Generar tarjeta de estado'}
-            </h2>
-          </div>
+          <h2
+            id="share-modal-title"
+            className="text-base font-bold text-white"
+            style={{ color: '#ffffff' }}
+          >
+            {kind === 'profile'
+              ? 'Compartir perfil'
+              : kind === 'weekly'
+                ? 'Compartir semana'
+                : kind === 'challenge'
+                  ? 'Compartir reto completo'
+                  : 'Compartir día'}
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -307,57 +434,124 @@ export default function ShareProgressModal({
 
         {/* Controls */}
         <div className="shrink-0 space-y-2.5 border-b border-white/10 px-5 py-3">
-          {hasDaily && (
-            <div className="grid grid-cols-2 gap-2 rounded-2xl bg-white/5 p-1">
+          {hasDaily ? (
+            <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-white/5 p-1">
               <button
                 type="button"
                 onClick={() => setKind('daily')}
-                className={`rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
                   kind === 'daily'
-                    ? 'bg-rose-500 text-white shadow-sm'
+                    ? 'text-white shadow-sm'
                     : 'text-white/70 hover:text-white'
                 }`}
+                style={kind === 'daily' ? { backgroundColor: accentHex } : undefined}
               >
-                Estado del día
+                Día
+              </button>
+              <button
+                type="button"
+                onClick={() => setKind('weekly')}
+                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
+                  kind === 'weekly'
+                    ? 'text-white shadow-sm'
+                    : 'text-white/70 hover:text-white'
+                }`}
+                style={kind === 'weekly' ? { backgroundColor: accentHex } : undefined}
+              >
+                Semana
               </button>
               <button
                 type="button"
                 onClick={() => setKind('challenge')}
-                className={`rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
                   kind === 'challenge'
-                    ? 'bg-rose-500 text-white shadow-sm'
+                    ? 'text-white shadow-sm'
                     : 'text-white/70 hover:text-white'
                 }`}
+                style={kind === 'challenge' ? { backgroundColor: accentHex } : undefined}
+              >
+                Reto completo
+              </button>
+            </div>
+          ) : hasProfile ? (
+            <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-white/5 p-1">
+              <button
+                type="button"
+                onClick={() => setKind('profile')}
+                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
+                  kind === 'profile'
+                    ? 'text-white shadow-sm'
+                    : 'text-white/70 hover:text-white'
+                }`}
+                style={kind === 'profile' ? { backgroundColor: accentHex } : undefined}
+              >
+                Perfil
+              </button>
+              <button
+                type="button"
+                onClick={() => setKind('weekly')}
+                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
+                  kind === 'weekly'
+                    ? 'text-white shadow-sm'
+                    : 'text-white/70 hover:text-white'
+                }`}
+                style={kind === 'weekly' ? { backgroundColor: accentHex } : undefined}
+              >
+                Semana
+              </button>
+              <button
+                type="button"
+                onClick={() => setKind('challenge')}
+                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
+                  kind === 'challenge'
+                    ? 'text-white shadow-sm'
+                    : 'text-white/70 hover:text-white'
+                }`}
+                style={kind === 'challenge' ? { backgroundColor: accentHex } : undefined}
+              >
+                Reto completo
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-white/5 p-1">
+              <button
+                type="button"
+                onClick={() => setKind('weekly')}
+                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
+                  kind === 'weekly'
+                    ? 'text-white shadow-sm'
+                    : 'text-white/70 hover:text-white'
+                }`}
+                style={kind === 'weekly' ? { backgroundColor: accentHex } : undefined}
+              >
+                Semana
+              </button>
+              <button
+                type="button"
+                onClick={() => setKind('challenge')}
+                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
+                  kind === 'challenge'
+                    ? 'text-white shadow-sm'
+                    : 'text-white/70 hover:text-white'
+                }`}
+                style={kind === 'challenge' ? { backgroundColor: accentHex } : undefined}
               >
                 Reto completo
               </button>
             </div>
           )}
 
-          {!hasDaily && hasProfile && (
-            <div className="grid grid-cols-2 gap-2 rounded-2xl bg-white/5 p-1">
-              <button
-                type="button"
-                onClick={() => setKind('profile')}
-                className={`rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
-                  kind === 'profile'
-                    ? 'bg-rose-500 text-white shadow-sm'
-                    : 'text-white/70 hover:text-white'
-                }`}
-              >
-                Perfil
-              </button>
-              <button
-                type="button"
-                onClick={() => setKind('challenge')}
-                className={`rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
-                  kind === 'challenge'
-                    ? 'bg-rose-500 text-white shadow-sm'
-                    : 'text-white/70 hover:text-white'
-                }`}
-              >
-                Reto completo
-              </button>
+          {detectedModules.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-white/60">
+              <span>Datos en lienzo:</span>
+              {detectedModules.map((mod) => (
+                <span
+                  key={mod}
+                  className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-medium text-white/85"
+                >
+                  {mod}
+                </span>
+              ))}
             </div>
           )}
 

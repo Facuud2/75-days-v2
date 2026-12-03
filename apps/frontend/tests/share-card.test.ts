@@ -3,6 +3,7 @@ import {
   buildChallengeSharePayload,
   buildDailySharePayload,
   buildProfileSharePayload,
+  buildWeeklySharePayload,
 } from '@/lib/utils/shareCardData';
 import type { DailyLog, Goal } from '@/store/useChallengeStore';
 
@@ -206,5 +207,212 @@ describe('shareCardData', () => {
     expect(emptyPayload.currentDay).toBe(75);
     expect(emptyPayload.isChallengeActive).toBe(false);
     expect(emptyPayload.dayGrid).toEqual([]);
+  });
+
+  it('agrega módulos dinámicos reales al día solo cuando existen datos', () => {
+    const emptyModules = buildDailySharePayload({
+      date: '2026-12-03',
+      dayNumber: 42,
+      difficulty: 'Hard',
+      goals: sampleGoals,
+      streak: 10,
+    });
+    expect(emptyModules.workoutSummary).toBeNull();
+    expect(emptyModules.nutritionSummary).toBeNull();
+    expect(emptyModules.fastingSummary).toBeNull();
+    expect(emptyModules.weightKg).toBeNull();
+    expect(emptyModules.activeModulesCount).toBe(0);
+
+    const richModules = buildDailySharePayload({
+      date: '2026-12-03',
+      dayNumber: 42,
+      difficulty: 'Hard',
+      goals: sampleGoals,
+      streak: 19,
+      dailyStats: {
+        date: '2026-12-03',
+        consumed: 2140,
+        burned: 410,
+        netBalance: 1730,
+        dailyGoal: 2200,
+        remainingToGoal: 60,
+        macros: {
+          proteinG: 152,
+          carbG: 210,
+          fatG: 70,
+          goals: { proteinG: 160, carbG: 220, fatG: 70 },
+        },
+        workoutsCount: 1,
+        totalWorkoutMin: 58,
+        meals: [{ id: 'm1', mealType: 'lunch', name: 'Pollo', calories: 700, proteinG: 60, carbG: 40, fatG: 20 }],
+      },
+      workouts: [{ date: '2026-12-03', sport: 'strength', durationMin: 58, caloriesBurned: 410 }],
+      fastingSessions: [
+        {
+          id: 'f1',
+          date: '2026-12-03',
+          mode: 'countdown',
+          targetHours: 16,
+          startedAt: '2026-12-02T20:00:00Z',
+          endedAt: '2026-12-03T12:00:00Z',
+          durationMin: 960,
+          status: 'completed',
+        },
+      ],
+      weightKg: 74.6,
+    });
+
+    expect(richModules.workoutSummary).toEqual({
+      totalMinutes: 58,
+      sessionsCount: 1,
+      caloriesBurned: 410,
+      primarySportLabel: 'Fuerza',
+      distanceKm: null,
+    });
+    expect(richModules.nutritionSummary).toEqual({
+      caloriesConsumed: 2140,
+      calorieGoal: 2200,
+      proteinG: 152,
+      mealsCount: 1,
+    });
+    expect(richModules.fastingSummary).toEqual({
+      durationHours: 16,
+      targetHours: 16,
+      completed: true,
+    });
+    expect(richModules.weightKg).toBe(74.6);
+    expect(richModules.activeModulesCount).toBe(4);
+  });
+
+  it('construye el payload semanal dinámico con entrenos, metas semanales y fallback de solo hábitos', () => {
+    const logs: Record<string, DailyLog> = {
+      '2026-11-30': { date: '2026-11-30', goals: sampleGoals, status: 'success' },
+      '2026-12-01': { date: '2026-12-01', goals: sampleGoals, status: 'success' },
+      '2026-12-02': { date: '2026-12-02', goals: sampleGoals, status: 'fail' },
+      '2026-12-03': { date: '2026-12-03', goals: sampleGoals, status: 'success' },
+    };
+
+    const habitOnlyWeek = buildWeeklySharePayload({
+      referenceDate: '2026-12-03',
+      currentDay: 11,
+      startDate: '2026-11-23',
+      difficulty: 'Medium',
+      streak: 1,
+      logs,
+      userName: 'Facu',
+    });
+
+    expect(habitOnlyWeek.weekNumber).toBe(2);
+    expect(habitOnlyWeek.elapsedDaysCount).toBe(4);
+    expect(habitOnlyWeek.completedDaysCount).toBe(3);
+    expect(habitOnlyWeek.consistencyPercent).toBe(75);
+    expect(habitOnlyWeek.days).toHaveLength(7);
+    expect(habitOnlyWeek.workoutSummary).toBeNull();
+    expect(habitOnlyWeek.weeklyGoals).toBeNull();
+    expect(habitOnlyWeek.nutritionSummary).toBeNull();
+    expect(habitOnlyWeek.fastingSummary).toBeNull();
+
+    const fullWeek = buildWeeklySharePayload({
+      referenceDate: '2026-12-03',
+      currentDay: 11,
+      startDate: '2026-11-23',
+      difficulty: 'Hard',
+      streak: 8,
+      logs,
+      periodGoals: [
+        {
+          id: 'pg1',
+          challengeId: 'c1',
+          title: '4 entrenos',
+          cadence: 'weekly',
+          measurementType: 'count',
+          targetValue: 4,
+          currentValue: 4,
+          periodNumber: 2,
+          periodKey: 'W2',
+          startDate: '2026-11-30',
+          endDate: '2026-12-06',
+          status: 'success',
+        },
+      ],
+      recentWorkouts: [
+        { date: '2026-11-30', sport: 'running', durationMin: 45, caloriesBurned: 420 },
+        { date: '2026-12-01', sport: 'strength', durationMin: 60, caloriesBurned: 380 },
+      ],
+      dailyStatsByDate: {
+        '2026-11-30': {
+          date: '2026-11-30',
+          consumed: 2000,
+          burned: 420,
+          netBalance: 1580,
+          dailyGoal: 2200,
+          remainingToGoal: 200,
+          macros: { proteinG: 140, carbG: 200, fatG: 65, goals: { proteinG: 150, carbG: 220, fatG: 70 } },
+          workoutsCount: 1,
+          totalWorkoutMin: 45,
+          meals: [],
+        },
+      },
+      fastingHistory: [
+        {
+          id: 'f2',
+          date: '2026-12-01',
+          mode: 'countdown',
+          targetHours: 16,
+          startedAt: '2026-11-30T20:00:00Z',
+          endedAt: '2026-12-01T12:00:00Z',
+          durationMin: 900,
+          status: 'completed',
+        },
+      ],
+    });
+
+    expect(fullWeek.workoutSummary).toEqual({
+      totalMinutes: 105,
+      sessionsCount: 2,
+      caloriesBurned: 800,
+    });
+    expect(fullWeek.weeklyGoals).toEqual({
+      completed: 1,
+      total: 1,
+      items: [{ title: '4 entrenos', completed: true }],
+    });
+    expect(fullWeek.nutritionSummary).toEqual({
+      avgCalories: 2000,
+      avgProteinG: 140,
+      loggedDays: 1,
+    });
+    expect(fullWeek.fastingSummary).toEqual({
+      avgHours: 15,
+      completedCount: 1,
+    });
+  });
+
+  it('calcula delta de peso, minutos acumulados y consistencia en el reto completo', () => {
+    const logs: Record<string, DailyLog> = {
+      '2026-11-20': { date: '2026-11-20', goals: [], status: 'success', weight: 80.5 },
+      '2026-11-21': { date: '2026-11-21', goals: [], status: 'success' },
+      '2026-11-22': { date: '2026-11-22', goals: [], status: 'success', weight: 78.1 },
+    };
+
+    const challenge = buildChallengeSharePayload({
+      currentDay: 4,
+      difficulty: 'Hard',
+      streak: 3,
+      startDate: '2026-11-20',
+      logs,
+      points: 1200,
+      recentWorkouts: [
+        { date: '2026-11-20', durationMin: 50 },
+        { date: '2026-11-22', durationMin: 45 },
+      ],
+      achievementsCount: 5,
+    });
+
+    expect(challenge.consistencyPercent).toBe(75);
+    expect(challenge.totalWorkoutMinutes).toBe(95);
+    expect(challenge.totalWorkoutsCount).toBe(2);
+    expect(challenge.weightDeltaKg).toBe(-2.4);
+    expect(challenge.unlockedAchievementsCount).toBe(5);
   });
 });

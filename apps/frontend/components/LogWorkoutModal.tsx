@@ -6,12 +6,10 @@ import {
   Bike,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Dumbbell,
   Flame,
   Footprints,
   Home,
-  Link2,
   Minus,
   Play,
   Plus,
@@ -75,25 +73,21 @@ const ENVIRONMENT_SPORTS: Record<Exclude<LogEnvironment, 'all'>, string[]> = {
   outdoor: ['running', 'walking', 'cycling', 'swimming', 'yoga', 'other'],
 };
 
-const ENVIRONMENT_META: Record<
-  LogEnvironment,
-  { label: string; icon: React.ComponentType<{ className?: string }> }
-> = {
-  all: { label: 'Todas', icon: Activity },
-  gym: { label: 'En gimnasio', icon: Dumbbell },
-  home: { label: 'En casa', icon: Home },
-  outdoor: { label: 'Al aire libre', icon: Trees },
+const ENVIRONMENT_SHORT_LABELS: Record<LogEnvironment, string> = {
+  all: 'Todas',
+  gym: 'Gimnasio',
+  home: 'Casa',
+  outdoor: 'Aire libre',
 };
 
 const DURATION_PRESETS = [20, 30, 45, 60, 90];
+const DAILY_GOAL_MINUTES = 45;
 
 const INTENSITY_OPTIONS = [
   { value: 'low', label: 'Suave' },
   { value: 'medium', label: 'Moderada' },
   { value: 'high', label: 'Intensa' },
 ] as const;
-
-type OptionalFieldKey = 'title' | 'distance' | 'calories' | 'notes';
 
 export default function LogWorkoutModal(props: LogWorkoutModalProps) {
   if (!props.isOpen) return null;
@@ -143,21 +137,11 @@ function LogWorkoutModalContent({
     () => initialData?.linkedGoalId ?? null
   );
   const dailyLog = useChallengeStore((s) => s.logs[date]);
-  const todayStr = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }, []);
-  const isPastDay = date < todayStr;
 
   const initialDuration = Number(initialData?.durationMin) || 45;
   const [sport, setSport] = useState<string>(() => initialData?.sport || 'strength');
   const [durationMin, setDurationMin] = useState<number>(initialDuration);
-  const [showCustomDuration, setShowCustomDuration] = useState<boolean>(
-    () => !DURATION_PRESETS.includes(initialDuration)
-  );
+  const [isEditingDuration, setIsEditingDuration] = useState(false);
   const [intensity, setIntensity] = useState<'low' | 'medium' | 'high'>(
     () => initialData?.intensity || 'medium'
   );
@@ -171,14 +155,14 @@ function LogWorkoutModalContent({
     initialData?.distanceKm ? String(initialData.distanceKm) : ''
   );
   const [notes, setNotes] = useState<string>(() => initialData?.notes || '');
-  const [activeOptionalFields, setActiveOptionalFields] = useState<
-    Record<OptionalFieldKey, boolean>
-  >(() => ({
-    title: Boolean(initialData?.title),
-    distance: Boolean(initialData?.distanceKm),
-    calories: Boolean(initialData?.isManualCalories && initialData?.caloriesBurned),
-    notes: Boolean(initialData?.notes),
-  }));
+  const [showMoreDetails, setShowMoreDetails] = useState<boolean>(() =>
+    Boolean(
+      initialData?.title ||
+        initialData?.distanceKm ||
+        (initialData?.isManualCalories && initialData?.caloriesBurned) ||
+        initialData?.notes
+    )
+  );
   const [error, setError] = useState<string | null>(null);
   const isSubmittingRef = React.useRef(false);
 
@@ -239,7 +223,7 @@ function LogWorkoutModalContent({
     [environment]
   );
 
-  const goToDetails = (nextEnv: LogEnvironment) => {
+  const selectEnvironment = (nextEnv: LogEnvironment) => {
     setEnvironment(nextEnv);
     if (nextEnv !== 'all') {
       const allowed = ENVIRONMENT_SPORTS[nextEnv];
@@ -247,6 +231,10 @@ function LogWorkoutModalContent({
         setSport(allowed[0]);
       }
     }
+  };
+
+  const goToDetails = (nextEnv: LogEnvironment) => {
+    selectEnvironment(nextEnv);
     setStepDirection(1);
     setStep('details');
   };
@@ -254,10 +242,6 @@ function LogWorkoutModalContent({
   const goBackToEnvironment = () => {
     setStepDirection(-1);
     setStep('environment');
-  };
-
-  const toggleOptionalField = (key: OptionalFieldKey) => {
-    setActiveOptionalFields((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const handleOpenLiveTracker = () => {
@@ -293,7 +277,11 @@ function LogWorkoutModalContent({
 
     const caloriesInput = parseOptionalPositive(caloriesBurned);
     if (caloriesInput.present) {
-      if (!Number.isFinite(caloriesInput.value) || caloriesInput.value <= 0 || caloriesInput.value > 15000) {
+      if (
+        !Number.isFinite(caloriesInput.value) ||
+        caloriesInput.value <= 0 ||
+        caloriesInput.value > 15000
+      ) {
         setError('Las calorías quemadas deben estar entre 1 y 15.000 kcal.');
         return;
       }
@@ -301,7 +289,11 @@ function LogWorkoutModalContent({
 
     const distanceInput = parseOptionalPositive(distanceKm);
     if (distanceInput.present) {
-      if (!Number.isFinite(distanceInput.value) || distanceInput.value <= 0 || distanceInput.value > 500) {
+      if (
+        !Number.isFinite(distanceInput.value) ||
+        distanceInput.value <= 0 ||
+        distanceInput.value > 500
+      ) {
         setError('La distancia debe estar entre 0,1 y 500 km.');
         return;
       }
@@ -377,8 +369,23 @@ function LogWorkoutModalContent({
     ? REDUCED_MOTION_TRANSITION
     : { type: 'spring' as const, bounce: 0, duration: 0.32 };
 
-  const EnvBadgeIcon = ENVIRONMENT_META[environment].icon;
   const supportsDistance = sport !== 'strength' && sport !== 'yoga';
+  const safeDuration = Number.isFinite(durationMin) && durationMin > 0 ? Math.round(durationMin) : 0;
+  const remainingGoalMin = Math.max(1, DAILY_GOAL_MINUTES - safeDuration);
+
+  const selectedGoalTitle = useMemo(() => {
+    if (linkedGoalId) {
+      return dailyGoals.find((g) => g.id === linkedGoalId)?.title ?? null;
+    }
+    return autoMatchedGoal?.title ?? null;
+  }, [linkedGoalId, dailyGoals, autoMatchedGoal]);
+
+  const optionalFilledCount = [
+    title.trim(),
+    caloriesBurned.trim(),
+    supportsDistance ? distanceKm.trim() : '',
+    notes.trim(),
+  ].filter(Boolean).length;
 
   return (
     <motion.div
@@ -426,19 +433,19 @@ function LogWorkoutModalContent({
               : { y: '100%', transition: exitTransition }
         }
         transition={enterTransition}
-        className="relative flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[2rem] border border-zinc-800 bg-zinc-950 shadow-2xl sm:rounded-[24px]"
+        className="relative flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] border-t border-zinc-800/80 bg-zinc-950 shadow-2xl sm:rounded-[24px] sm:border sm:border-zinc-800"
       >
-        {/* Drag Handle + Header */}
+        {/* Drag Handle + Clean Header */}
         <div
           onPointerDown={(e) => {
             if (!isDesktop && !reduceMotion) {
               dragControls.start(e);
             }
           }}
-          className="shrink-0 touch-pan-x select-none border-b border-zinc-900 bg-zinc-900/30 px-5 pt-2.5 pb-3.5"
+          className="shrink-0 touch-pan-x select-none px-5 pt-2.5 pb-2"
         >
           {!isDesktop && (
-            <div className="mb-2.5 flex justify-center">
+            <div className="mb-3 flex justify-center">
               <span
                 aria-hidden="true"
                 className="h-1 w-9 rounded-full bg-zinc-500/35"
@@ -447,41 +454,20 @@ function LogWorkoutModalContent({
           )}
 
           <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              {!initialData ? (
-                <div className="mb-1 flex items-center gap-2">
-                  {step === 'details' ? (
-                    <button
-                      type="button"
-                      onClick={goBackToEnvironment}
-                      className="-ml-1 inline-flex cursor-pointer items-center gap-0.5 rounded-lg px-1 py-0.5 text-[11px] font-bold text-rose-500 transition-transform duration-100 active:scale-95 hover:text-rose-400"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                      <span>Entorno</span>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-rose-500">
-                      Anotar actividad
-                    </span>
-                  )}
-                  <div className="flex items-center gap-1" aria-hidden="true">
-                    <span className="h-1 w-4 rounded-full bg-rose-500" />
-                    <span
-                      className={`h-1 w-4 rounded-full transition-colors duration-200 ${
-                        step === 'details' ? 'bg-rose-500' : 'bg-zinc-700'
-                      }`}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <p className="mb-0.5 text-[11px] font-bold uppercase tracking-[0.14em] text-rose-500">
-                  Anotar actividad
-                </p>
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              {step === 'details' && !initialData && !quickLog && (
+                <button
+                  type="button"
+                  onClick={goBackToEnvironment}
+                  aria-label="Volver a elegir entorno"
+                  className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-zinc-900 text-zinc-400 transition-transform duration-100 hover:bg-zinc-800 hover:text-white active:scale-90"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
               )}
-
               <h2
                 id="workout-modal-title"
-                className="truncate text-[19px] font-bold tracking-tight text-white"
+                className="truncate text-[20px] font-bold tracking-[-0.02em] text-white"
               >
                 {initialData
                   ? 'Editar actividad'
@@ -495,7 +481,7 @@ function LogWorkoutModalContent({
               type="button"
               aria-label="Cerrar registro de entrenamiento"
               onClick={onClose}
-              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-zinc-900/80 text-zinc-400 transition-transform duration-100 hover:bg-zinc-800 hover:text-white active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-zinc-900 text-zinc-400 transition-transform duration-100 hover:bg-zinc-800 hover:text-white active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
             >
               <X className="h-4 w-4" />
             </button>
@@ -503,7 +489,7 @@ function LogWorkoutModalContent({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 py-4">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 pt-2 pb-5">
           {error && (
             <div className="mb-4 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-center text-xs font-medium text-red-400">
               {error}
@@ -526,13 +512,13 @@ function LogWorkoutModalContent({
                     : { opacity: 0, x: -24 }
                 }
                 transition={stepTransition}
-                className="space-y-3"
+                className="space-y-4"
               >
                 <p className="text-xs leading-relaxed text-zinc-400">
-                  Elige el entorno para filtrar las actividades más rápidas:
+                  Elegí el entorno para filtrar las actividades más rápidas:
                 </p>
 
-                <div className="space-y-2.5">
+                <div className="divide-y divide-zinc-800/70">
                   {[
                     {
                       value: 'gym' as const,
@@ -559,10 +545,10 @@ function LogWorkoutModalContent({
                         key={env.value}
                         type="button"
                         onClick={() => goToDetails(env.value)}
-                        className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-zinc-800/90 bg-zinc-900/60 px-4 py-3.5 text-left transition-transform duration-100 hover:border-rose-500/50 hover:bg-zinc-900 active:scale-[0.98]"
+                        className="group flex w-full cursor-pointer items-center justify-between gap-3 py-3.5 text-left transition-opacity active:opacity-80"
                       >
                         <div className="flex items-center gap-3.5">
-                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-600/15 text-rose-500 transition-colors group-hover:bg-rose-600 group-hover:text-white">
+                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-400 transition-colors group-hover:bg-rose-600 group-hover:text-white">
                             <Icon className="h-5 w-5" />
                           </span>
                           <div>
@@ -576,14 +562,14 @@ function LogWorkoutModalContent({
                   })}
                 </div>
 
-                <div className="pt-2 space-y-2">
+                <div className="space-y-2 border-t border-zinc-800/70 pt-3">
                   <button
                     type="button"
                     onClick={handleOpenLiveTracker}
-                    className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-zinc-800/70 bg-zinc-900/40 px-4 py-3 text-left transition-transform duration-100 hover:border-rose-500/40 active:scale-[0.98]"
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl bg-zinc-900/70 px-4 py-3 text-left transition-transform duration-100 hover:bg-zinc-900 active:scale-[0.98]"
                   >
                     <div className="flex items-center gap-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white">
                         <Play className="h-3.5 w-3.5 fill-current" />
                       </span>
                       <span className="text-xs font-semibold text-zinc-200">
@@ -600,7 +586,7 @@ function LogWorkoutModalContent({
                   <button
                     type="button"
                     onClick={() => goToDetails('all')}
-                    className="w-full cursor-pointer py-1.5 text-center text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-200"
+                    className="w-full cursor-pointer py-2 text-center text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-200"
                   >
                     Ver todas las actividades
                   </button>
@@ -623,93 +609,150 @@ function LogWorkoutModalContent({
                     : { opacity: 0, x: 24 }
                 }
                 transition={stepTransition}
-                className="space-y-5"
+                className="space-y-6"
               >
                 <LayoutGroup id="log-workout-controls">
-                  {/* Inline Environment Picker (works in quickLog, normal flow, and edit mode) */}
-                  <div>
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-zinc-400">
-                        Entorno
-                      </span>
-                      {!initialData && environment !== 'all' && (
+                  {/* Block 1: Hero Duration Readout + Live Telemetry + Borderless Presets */}
+                  <div className="flex flex-col items-center pt-1">
+                    <div className="flex items-center gap-6">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEditingDuration(false);
+                          setDurationMin((prev) =>
+                            Math.max(5, (Number.isFinite(prev) ? prev : 45) - 5)
+                          );
+                        }}
+                        aria-label="Restar 5 minutos"
+                        className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-zinc-900 text-zinc-200 transition-transform duration-100 hover:bg-zinc-800 hover:text-white active:scale-90"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+
+                      {isEditingDuration ? (
+                        <div className="flex items-baseline justify-center">
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={1440}
+                            required
+                            autoFocus
+                            value={Number.isFinite(durationMin) && durationMin > 0 ? durationMin : ''}
+                            onChange={(e) => setDurationMin(Number(e.target.value))}
+                            onBlur={() => {
+                              setDurationMin((prev) =>
+                                Number.isFinite(prev) && prev >= 1 ? Math.min(1440, prev) : 45
+                              );
+                              setIsEditingDuration(false);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                setIsEditingDuration(false);
+                              }
+                            }}
+                            aria-label="Duración en minutos"
+                            className="w-28 bg-transparent text-center text-[54px] leading-none font-extrabold tracking-[-0.03em] text-white tabular-nums focus:outline-none"
+                          />
+                          <span className="ml-1 text-base font-semibold text-zinc-400">
+                            min
+                          </span>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={goBackToEnvironment}
-                          className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-rose-400 hover:text-rose-300"
+                          onClick={() => setIsEditingDuration(true)}
+                          title="Tocar para ingresar minutos exactos"
+                          className="flex cursor-pointer items-baseline justify-center rounded-2xl px-2 py-1 transition-opacity hover:opacity-85 active:scale-[0.98]"
                         >
-                          <EnvBadgeIcon className="h-3 w-3" />
-                          <span>Cambiar paso</span>
+                          <span className="text-[54px] leading-none font-extrabold tracking-[-0.03em] text-white tabular-nums">
+                            {safeDuration}
+                          </span>
+                          <span className="ml-1.5 text-base font-semibold text-zinc-400">
+                            min
+                          </span>
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEditingDuration(false);
+                          setDurationMin((prev) =>
+                            Math.min(1440, (Number.isFinite(prev) ? prev : 45) + 5)
+                          );
+                        }}
+                        aria-label="Sumar 5 minutos"
+                        className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-zinc-900 text-zinc-200 transition-transform duration-100 hover:bg-zinc-800 hover:text-white active:scale-90"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(
-                        [
-                          { value: 'gym' as const, label: 'En gimnasio', icon: Dumbbell },
-                          { value: 'home' as const, label: 'En casa', icon: Home },
-                          { value: 'outdoor' as const, label: 'Al aire libre', icon: Trees },
-                        ] as const
-                      ).map((envOpt) => {
-                        const Icon = envOpt.icon;
-                        const active = environment === envOpt.value;
+
+                    {/* Live Telemetry Subline */}
+                    <div className="mt-2.5 flex items-center justify-center gap-2.5 text-xs font-semibold tabular-nums">
+                      <span className="inline-flex items-center gap-1 text-amber-400">
+                        <Flame className="h-3.5 w-3.5" />
+                        ~{caloriesBurned ? Number(caloriesBurned) : estimatedCalories} kcal
+                      </span>
+                      <span className="text-zinc-700" aria-hidden="true">
+                        ·
+                      </span>
+                      {safeDuration >= DAILY_GOAL_MINUTES ? (
+                        <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                          Meta {DAILY_GOAL_MINUTES}m cumplida
+                        </span>
+                      ) : (
+                        <span className="text-zinc-400">
+                          Faltan {remainingGoalMin}m para la meta
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Borderless Typographic Preset Strip */}
+                    <div className="mt-4 flex items-center justify-center gap-3">
+                      {DURATION_PRESETS.map((preset) => {
+                        const active = safeDuration === preset && !isEditingDuration;
                         return (
                           <button
-                            key={envOpt.value}
+                            key={preset}
                             type="button"
-                            aria-pressed={active}
-                            onClick={() =>
-                              setEnvironment((prev) =>
-                                prev === envOpt.value ? 'all' : envOpt.value
-                              )
-                            }
-                            className={`flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition-transform duration-100 active:scale-95 ${
+                            onClick={() => {
+                              setDurationMin(preset);
+                              setIsEditingDuration(false);
+                            }}
+                            className={`relative cursor-pointer px-3 py-1.5 text-sm font-semibold tabular-nums transition-colors active:scale-95 ${
                               active
-                                ? 'border-rose-500/60 bg-rose-600/15 text-rose-400'
-                                : 'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700'
+                                ? 'text-white'
+                                : 'text-zinc-500 hover:text-zinc-300'
                             }`}
                           >
-                            <Icon className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">{envOpt.label}</span>
+                            <span>{preset}</span>
+                            {active && (
+                              <motion.span
+                                layoutId="workout-duration-dot"
+                                transition={
+                                  reduceMotion
+                                    ? REDUCED_MOTION_TRANSITION
+                                    : { type: 'spring', bounce: 0.2, duration: 0.3 }
+                                }
+                                className="absolute bottom-0 left-1/2 h-[5px] w-[5px] -translate-x-1/2 rounded-full bg-rose-500"
+                              />
+                            )}
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  {/* Optional Linked Goal */}
-                  {dailyGoals.length > 0 && (
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="ml-auto flex max-w-full items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/70 px-2.5 py-1">
-                        <Link2 className="h-3 w-3 shrink-0 text-rose-500" />
-                        <select
-                          id="workout-linked-goal"
-                          aria-label="Cuenta para meta"
-                          value={linkedGoalId ?? ''}
-                          onChange={(e) => setLinkedGoalId(e.target.value || null)}
-                          className="max-w-[200px] cursor-pointer truncate bg-transparent text-[11px] font-semibold text-zinc-200 focus:outline-none"
-                        >
-                          <option value="">
-                            {autoMatchedGoal
-                              ? `Meta: ${autoMatchedGoal.title}`
-                              : 'Sin meta asociada'}
-                          </option>
-                          {dailyGoals.map((g) => (
-                            <option key={g.id} value={g.id}>
-                              {g.title}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Sport Pills */}
+                  {/* Block 2: Actividad (Borderless Horizontal Icon Rail) */}
                   <div>
-                    <span className="mb-2.5 block text-xs font-semibold text-zinc-400">
+                    <span className="mb-3 block text-[11px] font-bold uppercase tracking-[0.08em] text-zinc-400">
                       Actividad
                     </span>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       {visibleSports.map((opt) => {
                         const Icon = opt.icon;
                         const active = sport === opt.value;
@@ -718,141 +761,51 @@ function LogWorkoutModalContent({
                             key={opt.value}
                             type="button"
                             onClick={() => setSport(opt.value)}
-                            className={`relative inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-transform duration-100 active:scale-95 ${
-                              active
-                                ? 'border-rose-500/60 text-rose-400'
-                                : 'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700'
-                            }`}
+                            className="flex min-w-[62px] shrink-0 cursor-pointer flex-col items-center gap-1.5 transition-transform duration-100 active:scale-95"
                           >
-                            {active && (
-                              <motion.span
-                                layoutId="workout-sport-pill"
-                                transition={
-                                  reduceMotion
-                                    ? REDUCED_MOTION_TRANSITION
-                                    : { type: 'spring', bounce: 0.15, duration: 0.35 }
-                                }
-                                className="absolute inset-0 rounded-full bg-rose-600/15"
+                            <span className="relative flex h-12 w-12 items-center justify-center rounded-full">
+                              {active ? (
+                                <motion.span
+                                  layoutId="workout-sport-circle"
+                                  transition={
+                                    reduceMotion
+                                      ? REDUCED_MOTION_TRANSITION
+                                      : { type: 'spring', bounce: 0.15, duration: 0.32 }
+                                  }
+                                  className="absolute inset-0 rounded-full bg-rose-500/15"
+                                />
+                              ) : (
+                                <span className="absolute inset-0 rounded-full bg-zinc-900 transition-colors hover:bg-zinc-800" />
+                              )}
+                              <Icon
+                                className={`relative z-10 h-5 w-5 transition-colors ${
+                                  active ? 'text-rose-400' : 'text-zinc-400'
+                                }`}
                               />
-                            )}
-                            <Icon className="relative z-10 h-3.5 w-3.5" />
-                            <span className="relative z-10">{opt.label}</span>
+                            </span>
+                            <span
+                              className={`text-[11.5px] font-semibold transition-colors ${
+                                active ? 'text-white' : 'text-zinc-400'
+                              }`}
+                            >
+                              {opt.label}
+                            </span>
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  {/* Duration: Single Clean Row + Collapsible Stepper */}
+                  {/* Block 3: Intensidad (Minimalist 3-Node Track) */}
                   <div>
-                    <div className="mb-2.5 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-zinc-400">
-                          Duración
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setShowCustomDuration((prev) => !prev)}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-zinc-900 px-2.5 py-0.5 text-xs font-bold text-white tabular-nums transition-transform duration-100 active:scale-95"
-                          title="Ajustar minutos exactos"
-                        >
-                          <Clock className="h-3 w-3 text-zinc-400" />
-                          <span>{durationMin} min</span>
-                        </button>
-                      </div>
-
-                      <span className="flex items-center gap-1 text-xs font-semibold text-amber-400 tabular-nums">
-                        <Flame className="h-3.5 w-3.5" />
-                        ~{caloriesBurned ? Number(caloriesBurned) : estimatedCalories} kcal
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      {DURATION_PRESETS.map((preset) => {
-                        const active = durationMin === preset && !showCustomDuration;
-                        return (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => {
-                              setDurationMin(preset);
-                              setShowCustomDuration(false);
-                            }}
-                            className={`min-h-10 flex-1 cursor-pointer rounded-xl border text-xs font-bold tabular-nums transition-transform duration-100 active:scale-95 ${
-                              active
-                                ? 'border-rose-600 bg-rose-600 text-white shadow-sm shadow-rose-600/20'
-                                : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700'
-                            }`}
-                          >
-                            {preset}m
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => setShowCustomDuration((prev) => !prev)}
-                        className={`min-h-10 cursor-pointer rounded-xl border px-3 text-xs font-bold transition-transform duration-100 active:scale-95 ${
-                          showCustomDuration || !DURATION_PRESETS.includes(durationMin)
-                            ? 'border-rose-500/60 bg-rose-600/15 text-rose-400'
-                            : 'border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                        }`}
-                      >
-                        Otro
-                      </button>
-                    </div>
-
-                    <AnimatePresence initial={false}>
-                      {showCustomDuration && (
-                        <motion.div
-                          initial={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                          animate={reduceMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
-                          exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                          className="overflow-hidden"
-                        >
-                          <div className="mt-2.5 flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/70 p-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setDurationMin((prev) => Math.max(5, prev - 5))}
-                              aria-label="Restar 5 minutos"
-                              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-zinc-800 text-white transition-transform duration-100 active:scale-90 hover:bg-zinc-700"
-                            >
-                              <Minus className="h-4 w-4" />
-                            </button>
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="number"
-                                inputMode="numeric"
-                                min="1"
-                                max="1440"
-                                required
-                                value={durationMin}
-                                onChange={(e) => setDurationMin(Number(e.target.value))}
-                                aria-label="Duración en minutos"
-                                className="w-16 bg-transparent text-center text-lg font-bold text-white tabular-nums focus:outline-none"
-                              />
-                              <span className="text-xs font-medium text-zinc-400">min</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setDurationMin((prev) => Math.min(1440, prev + 5))}
-                              aria-label="Sumar 5 minutos"
-                              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-zinc-800 text-white transition-transform duration-100 active:scale-90 hover:bg-zinc-700"
-                            >
-                              <Plus className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-
-                  {/* Intensity: iOS Segmented Control */}
-                  <div>
-                    <span className="mb-2.5 block text-xs font-semibold text-zinc-400">
+                    <span className="mb-3 block text-[11px] font-bold uppercase tracking-[0.08em] text-zinc-400">
                       Intensidad
                     </span>
-                    <div className="grid grid-cols-3 gap-1 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-1">
+                    <div className="relative grid grid-cols-3">
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-[10px] right-[16.66%] left-[16.66%] h-[2px] bg-zinc-800"
+                      />
                       {INTENSITY_OPTIONS.map((opt) => {
                         const active = intensity === opt.value;
                         return (
@@ -860,113 +813,183 @@ function LogWorkoutModalContent({
                             key={opt.value}
                             type="button"
                             onClick={() => setIntensity(opt.value)}
-                            className={`relative min-h-10 cursor-pointer rounded-xl text-xs font-bold transition-colors ${
-                              active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
-                            }`}
+                            className="relative z-10 flex cursor-pointer flex-col items-center gap-2 py-0.5 transition-opacity active:opacity-80"
                           >
-                            {active && (
-                              <motion.span
-                                layoutId="workout-intensity-thumb"
-                                transition={
-                                  reduceMotion
-                                    ? REDUCED_MOTION_TRANSITION
-                                    : { type: 'spring', bounce: 0.12, duration: 0.32 }
-                                }
-                                className="absolute inset-0 rounded-xl bg-zinc-800 shadow-xs"
+                            <span className="flex h-5 w-5 items-center justify-center">
+                              <span
+                                className={`rounded-full transition-all duration-150 ${
+                                  active
+                                    ? 'h-4 w-4 bg-rose-500 shadow-sm ring-4 ring-rose-500/20'
+                                    : 'h-2.5 w-2.5 bg-zinc-700 hover:bg-zinc-500'
+                                }`}
                               />
-                            )}
-                            <span className="relative z-10">{opt.label}</span>
+                            </span>
+                            <span
+                              className={`text-xs font-semibold transition-colors ${
+                                active ? 'text-white' : 'text-zinc-400'
+                              }`}
+                            >
+                              {opt.label}
+                            </span>
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  {/* Optional Detail Chips */}
-                  <div className="space-y-3 pt-1">
-                    <div className="flex flex-wrap gap-2">
-                      {(
-                        [
-                          { key: 'title' as const, label: 'Título', show: true },
-                          { key: 'distance' as const, label: 'Distancia', show: supportsDistance },
-                          { key: 'calories' as const, label: 'Calorías', show: true },
-                          { key: 'notes' as const, label: 'Notas', show: true },
-                        ] as const
-                      )
-                        .filter((item) => item.show)
-                        .map((item) => {
-                          const active = activeOptionalFields[item.key];
-                          return (
-                            <button
-                              key={item.key}
-                              type="button"
-                              onClick={() => toggleOptionalField(item.key)}
-                              className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-transform duration-100 active:scale-95 ${
-                                active
-                                  ? 'border-zinc-700 bg-zinc-800 text-white'
-                                  : 'border-zinc-800/80 bg-zinc-900/40 text-zinc-400 hover:text-zinc-200'
-                              }`}
-                            >
-                              {active ? (
-                                <Minus className="h-3 w-3" />
-                              ) : (
-                                <Plus className="h-3 w-3" />
-                              )}
-                              <span>{item.label}</span>
-                            </button>
-                          );
-                        })}
-                    </div>
+                  {/* Block 4: Single Collapsible Disclosure Row (Más detalles) */}
+                  <div className="border-t border-zinc-800/80 pt-3.5">
+                    <button
+                      type="button"
+                      aria-expanded={showMoreDetails}
+                      onClick={() => setShowMoreDetails((prev) => !prev)}
+                      className="flex w-full cursor-pointer items-center justify-between gap-3 py-1 text-left transition-opacity hover:opacity-90"
+                    >
+                      <span className="truncate text-[13px] text-zinc-400">
+                        <span className="font-semibold text-zinc-200">
+                          {ENVIRONMENT_SHORT_LABELS[environment]}
+                        </span>
+                        {selectedGoalTitle && (
+                          <>
+                            <span className="mx-1.5 text-zinc-600">·</span>
+                            <span>Meta: {selectedGoalTitle}</span>
+                          </>
+                        )}
+                        <span className="mx-1.5 text-zinc-600">·</span>
+                        <span>
+                          {optionalFilledCount > 0
+                            ? `${optionalFilledCount} ${optionalFilledCount === 1 ? 'extra' : 'extras'}`
+                            : '+ Notas'}
+                        </span>
+                      </span>
+                      <ChevronRight
+                        className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-200 ${
+                          showMoreDetails ? 'rotate-90 text-zinc-300' : ''
+                        }`}
+                      />
+                    </button>
 
                     <AnimatePresence initial={false}>
-                      {(activeOptionalFields.title ||
-                        activeOptionalFields.calories ||
-                        (activeOptionalFields.distance && supportsDistance) ||
-                        activeOptionalFields.notes) && (
+                      {showMoreDetails && (
                         <motion.div
                           initial={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
                           animate={reduceMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
                           exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
                           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                          className="space-y-2.5 overflow-hidden"
+                          className="overflow-hidden"
                         >
-                          {activeOptionalFields.title && (
-                            <input
-                              type="text"
-                              maxLength={120}
-                              value={title}
-                              onChange={(e) => setTitle(e.target.value)}
-                              placeholder="Título (ej: Corrida en el parque)"
-                              className="min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
-                            />
-                          )}
+                          <div className="space-y-3.5 pt-3.5">
+                            {/* Entorno inline segmented bar */}
+                            <div>
+                              <span className="mb-1.5 block text-[11px] font-medium text-zinc-400">
+                                Entorno
+                              </span>
+                              <div className="grid grid-cols-4 gap-1 rounded-xl bg-zinc-900/70 p-1">
+                                {(
+                                  ['all', 'gym', 'home', 'outdoor'] as const
+                                ).map((envKey) => {
+                                  const active = environment === envKey;
+                                  return (
+                                    <button
+                                      key={envKey}
+                                      type="button"
+                                      onClick={() => selectEnvironment(envKey)}
+                                      className={`min-h-8 cursor-pointer rounded-lg px-2 text-[11px] font-semibold transition-colors ${
+                                        active
+                                          ? 'bg-zinc-800 text-white shadow-xs'
+                                          : 'text-zinc-400 hover:text-zinc-200'
+                                      }`}
+                                    >
+                                      {ENVIRONMENT_SHORT_LABELS[envKey]}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
 
-                          {(activeOptionalFields.calories ||
-                            (activeOptionalFields.distance && supportsDistance)) && (
-                            <div className="grid grid-cols-2 gap-2.5">
-                              {activeOptionalFields.calories && (
-                                <div>
-                                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">
-                                    Calorías manuales
-                                  </label>
-                                  <input
-                                    type="number"
-                                    inputMode="numeric"
-                                    min="1"
-                                    placeholder={`Auto (${estimatedCalories})`}
-                                    value={caloriesBurned}
-                                    onChange={(e) => setCaloriesBurned(e.target.value)}
-                                    className="min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-white placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
-                                  />
-                                </div>
-                              )}
+                            {/* Full-width Meta select (never truncated) */}
+                            {dailyGoals.length > 0 && (
+                              <div>
+                                <label
+                                  htmlFor="workout-linked-goal"
+                                  className="mb-1.5 block text-[11px] font-medium text-zinc-400"
+                                >
+                                  Meta asociada
+                                </label>
+                                <select
+                                  id="workout-linked-goal"
+                                  value={linkedGoalId ?? ''}
+                                  onChange={(e) => setLinkedGoalId(e.target.value || null)}
+                                  className="min-h-10 w-full cursor-pointer rounded-xl bg-zinc-900 px-3 text-xs font-medium text-zinc-100 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                                >
+                                  <option value="">
+                                    {autoMatchedGoal
+                                      ? `Automática: ${autoMatchedGoal.title}`
+                                      : 'Sin meta asociada'}
+                                  </option>
+                                  {dailyGoals.map((g) => (
+                                    <option key={g.id} value={g.id}>
+                                      {g.title}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
 
-                              {activeOptionalFields.distance && supportsDistance && (
+                            {/* Título */}
+                            <div>
+                              <label
+                                htmlFor="workout-title-input"
+                                className="mb-1.5 block text-[11px] font-medium text-zinc-400"
+                              >
+                                Título
+                              </label>
+                              <input
+                                id="workout-title-input"
+                                type="text"
+                                maxLength={120}
+                                value={title}
+                                onChange={(e) => setTitle(e.target.value)}
+                                placeholder="Título opcional (ej: Piernas en gym)"
+                                className="min-h-10 w-full rounded-xl bg-zinc-900 px-3.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                              />
+                            </div>
+
+                            {/* Calorías manuales & Distancia */}
+                            <div
+                              className={`grid gap-2.5 ${
+                                supportsDistance ? 'grid-cols-2' : 'grid-cols-1'
+                              }`}
+                            >
+                              <div>
+                                <label
+                                  htmlFor="workout-calories-input"
+                                  className="mb-1.5 block text-[11px] font-medium text-zinc-400"
+                                >
+                                  Calorías manuales
+                                </label>
+                                <input
+                                  id="workout-calories-input"
+                                  type="number"
+                                  inputMode="numeric"
+                                  min="1"
+                                  placeholder={`Auto (${estimatedCalories})`}
+                                  value={caloriesBurned}
+                                  onChange={(e) => setCaloriesBurned(e.target.value)}
+                                  className="min-h-10 w-full rounded-xl bg-zinc-900 px-3 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                                />
+                              </div>
+
+                              {supportsDistance && (
                                 <div>
-                                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                                  <label
+                                    htmlFor="workout-distance-input"
+                                    className="mb-1.5 block text-[11px] font-medium text-zinc-400"
+                                  >
                                     Distancia (km)
                                   </label>
                                   <input
+                                    id="workout-distance-input"
                                     type="number"
                                     inputMode="decimal"
                                     step="0.1"
@@ -974,23 +997,31 @@ function LogWorkoutModalContent({
                                     placeholder="0.0"
                                     value={distanceKm}
                                     onChange={(e) => setDistanceKm(e.target.value)}
-                                    className="min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-white placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
+                                    className="min-h-10 w-full rounded-xl bg-zinc-900 px-3 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-rose-500"
                                   />
                                 </div>
                               )}
                             </div>
-                          )}
 
-                          {activeOptionalFields.notes && (
-                            <textarea
-                              rows={2}
-                              maxLength={500}
-                              value={notes}
-                              onChange={(e) => setNotes(e.target.value)}
-                              placeholder="Notas rápidas..."
-                              className="w-full resize-none rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
-                            />
-                          )}
+                            {/* Notas */}
+                            <div>
+                              <label
+                                htmlFor="workout-notes-input"
+                                className="mb-1.5 block text-[11px] font-medium text-zinc-400"
+                              >
+                                Notas
+                              </label>
+                              <textarea
+                                id="workout-notes-input"
+                                rows={2}
+                                maxLength={500}
+                                value={notes}
+                                onChange={(e) => setNotes(e.target.value)}
+                                placeholder="Notas rápidas..."
+                                className="w-full resize-none rounded-xl bg-zinc-900 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                              />
+                            </div>
+                          </div>
                         </motion.div>
                       )}
                     </AnimatePresence>
@@ -1003,13 +1034,13 @@ function LogWorkoutModalContent({
 
         {/* Footer (only when on Step 2 or editing) */}
         {(step === 'details' || Boolean(initialData)) && (
-          <div className="flex shrink-0 gap-2.5 border-t border-zinc-900 bg-zinc-900/30 p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+          <div className="flex shrink-0 gap-2.5 border-t border-zinc-900 px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
             {initialData && (
               <button
                 type="button"
                 onClick={handleDelete}
                 aria-label="Eliminar entrenamiento"
-                className="flex min-h-12 cursor-pointer items-center justify-center rounded-2xl border border-red-500/30 px-4 text-sm font-semibold text-red-400 transition-transform duration-100 hover:bg-red-500/10 active:scale-95"
+                className="flex min-h-[50px] cursor-pointer items-center justify-center rounded-full border border-red-500/30 px-4 text-sm font-semibold text-red-400 transition-transform duration-100 hover:bg-red-500/10 active:scale-95"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -1017,7 +1048,7 @@ function LogWorkoutModalContent({
             <button
               type="submit"
               form="workout-form"
-              className="min-h-12 flex-1 cursor-pointer rounded-2xl bg-rose-600 px-4 text-sm font-bold text-white shadow-lg shadow-rose-600/20 transition-transform duration-100 hover:bg-rose-700 active:scale-[0.98]"
+              className="min-h-[50px] flex-1 cursor-pointer rounded-full bg-rose-600 px-4 text-sm font-bold text-white shadow-[0_8px_20px_rgba(225,29,72,0.25)] transition-transform duration-100 hover:bg-rose-700 active:scale-[0.98]"
             >
               {initialData ? 'Actualizar actividad' : 'Guardar actividad'}
             </button>

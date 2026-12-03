@@ -252,37 +252,22 @@ export default function FoodScalePicker({
 
   return (
     <div className="space-y-3 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4">
-      {/* Top Bar: Scale title + Reset + Compact Unit Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-            <Scale
-              className="h-3.5 w-3.5 text-[var(--accent-text)]"
-              strokeWidth={2.2}
-              aria-hidden="true"
-            />
-            Balanza de porción
-          </span>
-          {isModified ? (
-            <button
-              type="button"
-              onClick={() => {
-                stopAnimation();
-                onReset();
-              }}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] active:scale-95"
-            >
-              <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
-              Original
-            </button>
-          ) : null}
-        </div>
+      {/* Top Bar: Scale title + Compact Unit Switcher */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-[var(--text-secondary)]">
+          <Scale
+            className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]"
+            strokeWidth={2.2}
+            aria-hidden="true"
+          />
+          Balanza de porción
+        </span>
 
         {/* Unit Selector Pills */}
         <div
           role="radiogroup"
           aria-label="Unidad de porción"
-          className="inline-flex items-center rounded-full bg-[var(--surface-inset)] p-0.5"
+          className="inline-flex shrink-0 items-center rounded-full bg-[var(--surface-inset)] p-0.5"
         >
           {SERVING_UNITS_ORDER.map((u) => {
             const uCfg = SERVING_UNIT_CONFIGS[u];
@@ -299,7 +284,7 @@ export default function FoodScalePicker({
                     onUnitChange(u);
                   }
                 }}
-                className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all active:scale-95 ${
+                className={`cursor-pointer whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold transition-all active:scale-95 sm:px-2.5 ${
                   active
                     ? 'bg-[var(--accent-fill)] text-[var(--on-accent)] shadow-xs'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -314,16 +299,33 @@ export default function FoodScalePicker({
 
       {/* Digital Kitchen Scale Readout: Left = Portion Weight, Right = Live Calories */}
       <div className="flex items-end justify-between gap-3 px-0.5">
-        <div className="flex items-baseline gap-1.5">
-          <span
-            className="text-[32px] font-extrabold leading-none tracking-[-0.03em] text-[var(--text-primary)] tabular-nums"
-            data-testid="food-scale-amount"
-          >
-            {formattedAmount}
-          </span>
-          <span className="text-sm font-semibold text-[var(--text-muted)]">
-            {cfg.shortLabel}
-          </span>
+        <div className="flex flex-col items-start">
+          <div className="flex items-baseline gap-1.5">
+            <span
+              className="text-[32px] font-extrabold leading-none tracking-[-0.03em] text-[var(--text-primary)] tabular-nums"
+              data-testid="food-scale-amount"
+            >
+              {formattedAmount}
+            </span>
+            <span className="text-sm font-semibold text-[var(--text-muted)]">
+              {cfg.shortLabel}
+            </span>
+          </div>
+          <div className="mt-1 flex h-5 items-center">
+            {isModified ? (
+              <button
+                type="button"
+                onClick={() => {
+                  stopAnimation();
+                  onReset();
+                }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] active:scale-95"
+              >
+                <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
+                Original
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div className="flex flex-col items-end">

@@ -5,6 +5,7 @@ import type {
   ProfileSharePayload,
   ShareCardFormat,
   ShareCardTheme,
+  WeeklySharePayload,
 } from './shareCardData';
 
 interface Palette {
@@ -90,6 +91,41 @@ const LIGHT_PALETTE: Palette = {
 
 const FONT_STACK =
   '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+function parseHexRgb(hex: string): { r: number; g: number; b: number } | null {
+  const cleaned = hex.trim().replace(/^#/, '');
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : cleaned;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
+  return {
+    r: parseInt(full.slice(0, 2), 16),
+    g: parseInt(full.slice(2, 4), 16),
+    b: parseInt(full.slice(4, 6), 16),
+  };
+}
+
+function hexToRgba(hex: string, alpha: number, fallback: string): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return fallback;
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+}
+
+function resolvePalette(theme: ShareCardTheme, accentHex?: string): Palette {
+  const base = theme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
+  if (!accentHex || !parseHexRgb(accentHex)) return base;
+  return {
+    ...base,
+    accentRose: accentHex,
+    accentRoseSoft: hexToRgba(accentHex, theme === 'dark' ? 0.17 : 0.12, base.accentRoseSoft),
+    bgGlowTop: hexToRgba(accentHex, theme === 'dark' ? 0.24 : 0.12, base.bgGlowTop),
+    bgGlowBottom: hexToRgba(accentHex, theme === 'dark' ? 0.18 : 0.1, base.bgGlowBottom),
+  };
+}
 
 export function getCanvasDimensions(format: ShareCardFormat): { width: number; height: number } {
   return format === 'story' ? { width: 1080, height: 1920 } : { width: 1080, height: 1350 };
@@ -361,6 +397,38 @@ function drawSmallCross(
   ctx.stroke();
 }
 
+function drawDynamicTelemetryBand(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  label: string,
+  value: string,
+  accentColor: string,
+  palette: Palette
+) {
+  fillRoundedRect(ctx, x, y, w, h, 20, palette.cardBg, palette.cardBorder, 1.5);
+
+  ctx.beginPath();
+  ctx.arc(x + 28, y + h / 2, 7, 0, Math.PI * 2);
+  ctx.fillStyle = accentColor;
+  ctx.fill();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `700 22px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textSecondary;
+  const maxLabelW = w * 0.44;
+  ctx.fillText(truncateText(ctx, label, maxLabelW), x + 50, y + h / 2 + 1);
+
+  ctx.textAlign = 'right';
+  ctx.font = `800 23px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textPrimary;
+  const maxValW = w * 0.48;
+  ctx.fillText(truncateText(ctx, value, maxValW), x + w - 26, y + h / 2 + 1);
+}
+
 export function renderDailyShareCard(
   canvas: HTMLCanvasElement,
   payload: DailySharePayload,
@@ -368,6 +436,7 @@ export function renderDailyShareCard(
     format: ShareCardFormat;
     theme: ShareCardTheme;
     showGoalTitles: boolean;
+    accentHex?: string;
   }
 ): HTMLCanvasElement {
   const { width, height } = getCanvasDimensions(options.format);
@@ -377,582 +446,301 @@ export function renderDailyShareCard(
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
-  const palette = options.theme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
+  const palette = resolvePalette(options.theme, options.accentHex);
   const accent = payload.isComplete ? palette.accentEmerald : palette.accentRose;
   const accentSoft = payload.isComplete ? palette.accentEmeraldSoft : palette.accentRoseSoft;
-  const padX = 64;
-  const contentW = width - padX * 2;
   const isStory = options.format === 'story';
-  const cardRadius = 30;
+  const padX = 68;
+  const contentW = width - padX * 2;
 
   drawBackground(ctx, width, height, palette, accent);
 
-  // --- Layout budget (optical vertical centering, zero dead void) ---
-  const sectionGap = isStory ? 24 : 18;
-  const headerH = isStory ? 112 : 94;
-  const kpiRowH = isStory ? 216 : 178;
-  const bottomBentoH = isStory ? 296 : 242;
-  const footerReserve = isStory ? 124 : 104;
-  const topMinY = isStory ? 72 : 52;
-  const usableH = height - footerReserve - topMinY;
-
-  const fixedNonTaskH = headerH + sectionGap + kpiRowH + sectionGap + sectionGap + bottomBentoH;
-  const maxTasksCardH = Math.max(180, usableH - fixedNonTaskH);
-
-  // Determine task row sizing & natural Tasks Card height
-  const innerHeaderH = isStory ? 76 : 64;
-  const innerBottomPad = isStory ? 30 : 22;
-  let rowH = isStory ? 80 : 64;
-  let rowGap = isStory ? 12 : 10;
-
-  if (payload.items.length > 8) {
-    rowH = isStory ? 64 : 52;
-    rowGap = isStory ? 10 : 8;
-  } else if (payload.items.length > 6) {
-    rowH = isStory ? 72 : 58;
-    rowGap = isStory ? 11 : 9;
-  }
-
-  let visibleItems = payload.items;
-  let hiddenCount = 0;
-  let tasksCardH: number;
-
-  if (payload.totalCount === 0) {
-    tasksCardH = isStory ? 190 : 156;
-  } else if (!options.showGoalTitles) {
-    tasksCardH = isStory ? 248 : 204;
-  } else {
-    const availForRows = maxTasksCardH - innerHeaderH - innerBottomPad;
-    const maxFitAll = Math.max(1, Math.floor((availForRows + rowGap) / (rowH + rowGap)));
-    if (payload.items.length <= maxFitAll) {
-      visibleItems = payload.items;
-      hiddenCount = 0;
-    } else {
-      const maxWithOverflow = Math.max(
-        1,
-        Math.floor((availForRows - 38 + rowGap) / (rowH + rowGap))
-      );
-      visibleItems = payload.items.slice(0, maxWithOverflow);
-      hiddenCount = Math.max(0, payload.items.length - visibleItems.length);
-    }
-
-    const rowsBlockH =
-      visibleItems.length * rowH +
-      Math.max(0, visibleItems.length - 1) * rowGap +
-      (hiddenCount > 0 ? 40 : 0);
-    tasksCardH = Math.min(maxTasksCardH, innerHeaderH + rowsBlockH + innerBottomPad);
-  }
-
-  const totalStackH = fixedNonTaskH + tasksCardH;
-  let cursorY = topMinY + Math.max(0, Math.round((usableH - totalStackH) * 0.44));
-
-  // --- 1. Compact Top Header ---
-  // Top micro-rail: status dot + date on left, plan pill on right
-  ctx.beginPath();
-  ctx.arc(padX + 6, cursorY + 13, 5, 0, Math.PI * 2);
-  ctx.fillStyle = accent;
-  ctx.fill();
-
-  ctx.font = `700 ${isStory ? 20 : 18}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textMuted;
-  ctx.textAlign = 'left';
+  // 1. Header
+  let cursorY = isStory ? 84 : 58;
   ctx.textBaseline = 'middle';
-  ctx.fillText(
-    `ESTADO DEL DÍA  ·  ${payload.formattedDate.toUpperCase()}`,
-    padX + 20,
-    cursorY + 13
-  );
+  ctx.textAlign = 'left';
+  ctx.font = `800 22px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textSecondary;
+  ctx.fillText('75 DAYS CHALLENGE', padX, cursorY + 18);
 
-  const planText = `PLAN ${payload.difficultyLabel.toUpperCase()}`;
-  ctx.font = `700 ${isStory ? 18 : 16}px ${FONT_STACK}`;
-  const planBadgeW = ctx.measureText(planText).width + 36;
+  const dayPillText = `DÍA ${payload.dayNumber}/${payload.totalDays} · ${payload.difficultyLabel.toUpperCase()}`;
+  ctx.font = `800 20px ${FONT_STACK}`;
+  const pillW = ctx.measureText(dayPillText).width + 40;
   drawCompactBadge(
     ctx,
-    width - padX - planBadgeW,
-    cursorY - 5,
-    planText,
-    palette.pillBg,
-    palette.pillBorder,
-    palette.textSecondary,
-    isStory ? 18 : 16,
-    18,
+    width - padX - pillW,
+    cursorY,
+    dayPillText,
+    palette.accentRoseSoft,
+    palette.accentRose,
+    palette.textPrimary,
+    20,
+    20,
     9
   );
 
-  // Main title row: Día X / 75 on left, status pill on right
-  const titleY = cursorY + (isStory ? 44 : 38);
-  ctx.textBaseline = 'top';
-  ctx.textAlign = 'left';
-  ctx.font = `800 ${isStory ? 60 : 50}px ${FONT_STACK}`;
+  // 2. Monumental Hero Metric
+  cursorY += isStory ? 74 : 54;
+  const heroFontSize = isStory ? 196 : 152;
+  ctx.font = `900 ${heroFontSize}px ${FONT_STACK}`;
   ctx.fillStyle = palette.textPrimary;
-  const dayTitle = `Día ${payload.dayNumber}`;
-  ctx.fillText(dayTitle, padX, titleY);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(`${payload.progressPercent}%`, padX - 6, cursorY);
 
-  const dayTextW = ctx.measureText(dayTitle).width;
-  ctx.font = `700 ${isStory ? 32 : 28}px ${FONT_STACK}`;
+  // Right-side streak & date stack aligned to hero
+  ctx.textAlign = 'right';
+  ctx.font = `700 22px ${FONT_STACK}`;
   ctx.fillStyle = palette.textMuted;
-  ctx.fillText(` / ${payload.totalDays}`, padX + dayTextW + 4, titleY + (isStory ? 22 : 17));
+  ctx.fillText(payload.formattedDate.toUpperCase(), width - padX, cursorY + 16);
 
-  ctx.font = `700 ${isStory ? 18 : 16}px ${FONT_STACK}`;
-  const statusBadgeW = ctx.measureText(payload.statusLabel).width + 36;
+  const streakText = `RACHA ${payload.streak}D`;
+  ctx.font = `800 21px ${FONT_STACK}`;
+  const streakW = ctx.measureText(streakText).width + 62;
+  const streakPillX = width - padX - streakW;
+  const streakPillY = cursorY + (isStory ? 56 : 46);
+  fillRoundedRect(
+    ctx,
+    streakPillX,
+    streakPillY,
+    streakW,
+    46,
+    23,
+    palette.accentAmberSoft,
+    palette.accentAmber,
+    1.5
+  );
+  drawFlameIcon(ctx, streakPillX + 26, streakPillY + 23, 22, palette.accentAmber);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `800 21px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textPrimary;
+  ctx.fillText(streakText, streakPillX + 44, streakPillY + 24);
+
+  cursorY += heroFontSize + (isStory ? 10 : 4);
+  const statusLine =
+    payload.totalCount > 0
+      ? `${payload.completedCount}/${payload.totalCount} TAREAS · ${payload.statusLabel}`
+      : payload.statusLabel;
   drawCompactBadge(
     ctx,
-    width - padX - statusBadgeW,
-    titleY + (isStory ? 12 : 8),
-    payload.statusLabel,
+    padX,
+    cursorY,
+    statusLine,
     accentSoft,
     accent,
     accent,
-    isStory ? 18 : 16,
-    18,
+    isStory ? 22 : 20,
+    22,
     10
   );
 
-  cursorY += headerH + sectionGap;
+  cursorY += isStory ? 72 : 58;
 
-  // --- 2. Asymmetric Bento KPI Row (Today Progress 63% | Streak 37%) ---
-  const kpiGap = isStory ? 20 : 16;
-  const leftKpiW = Math.round((contentW - kpiGap) * 0.63);
-  const rightKpiW = contentW - kpiGap - leftKpiW;
-
-  // Left Bento Card: Compact Progress Ring + Daily Summary
-  fillRoundedRect(
-    ctx,
-    padX,
-    cursorY,
-    leftKpiW,
-    kpiRowH,
-    cardRadius,
-    palette.cardBg,
-    palette.cardBorder,
-    2
-  );
-
-  const ringRadius = isStory ? 64 : 52;
-  const ringStroke = isStory ? 14 : 12;
-  const ringCx = padX + (isStory ? 40 : 32) + ringRadius;
-  const ringCy = cursorY + kpiRowH / 2;
-
-  ctx.beginPath();
-  ctx.arc(ringCx, ringCy, ringRadius, 0, Math.PI * 2);
-  ctx.strokeStyle = palette.track;
-  ctx.lineWidth = ringStroke;
-  ctx.stroke();
-
-  if (payload.progressPercent > 0) {
-    const startAngle = -Math.PI / 2;
-    const endAngle = startAngle + (Math.PI * 2 * payload.progressPercent) / 100;
-    ctx.beginPath();
-    ctx.arc(ringCx, ringCy, ringRadius, startAngle, endAngle);
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = ringStroke;
-    ctx.lineCap = 'round';
-    ctx.stroke();
+  // 3. Conditional Telemetry Bands (only rendered when real data exists)
+  const bands: Array<{ label: string; value: string; color: string }> = [];
+  if (payload.workoutSummary) {
+    const w = payload.workoutSummary;
+    const label = w.primarySportLabel ? `Entreno · ${w.primarySportLabel}` : 'Entrenamiento';
+    const parts: string[] = [];
+    if (w.totalMinutes > 0) parts.push(`${w.totalMinutes} min`);
+    if (w.caloriesBurned > 0) parts.push(`${w.caloriesBurned} kcal`);
+    if (w.distanceKm && w.distanceKm > 0) parts.push(`${w.distanceKm} km`);
+    bands.push({
+      label,
+      value: parts.join(' · ') || `${w.sessionsCount} ses.`,
+      color: palette.accentRose,
+    });
   }
 
-  ctx.font = `800 ${isStory ? 34 : 28}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textPrimary;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`${payload.progressPercent}%`, ringCx, ringCy + 1);
+  if (payload.nutritionSummary || payload.fastingSummary) {
+    const parts: string[] = [];
+    if (payload.fastingSummary) {
+      parts.push(`Ayuno ${payload.fastingSummary.durationHours}h`);
+    }
+    if (payload.nutritionSummary) {
+      if (payload.nutritionSummary.proteinG > 0) {
+        parts.push(`${payload.nutritionSummary.proteinG}g prot`);
+      }
+      if (payload.nutritionSummary.caloriesConsumed > 0) {
+        parts.push(`${payload.nutritionSummary.caloriesConsumed} kcal`);
+      }
+    }
+    bands.push({
+      label: payload.fastingSummary && payload.nutritionSummary ? 'Ayuno & Nutrición' : payload.fastingSummary ? 'Ayuno' : 'Nutrición',
+      value: parts.join(' · '),
+      color: palette.accentAmber,
+    });
+  }
 
-  const kpiInfoX = ringCx + ringRadius + (isStory ? 32 : 24);
-  const kpiInfoMaxW = padX + leftKpiW - 28 - kpiInfoX;
+  if (payload.weightKg !== null) {
+    bands.push({
+      label: 'Peso registrado',
+      value: `${payload.weightKg} kg`,
+      color: palette.accentSky,
+    });
+  }
 
-  ctx.textAlign = 'left';
+  const bandH = isStory ? 68 : 56;
+  const bandGap = isStory ? 14 : 10;
+  bands.forEach((band) => {
+    drawDynamicTelemetryBand(ctx, padX, cursorY, contentW, bandH, band.label, band.value, band.color, palette);
+    cursorY += bandH + bandGap;
+  });
+
+  if (bands.length > 0) {
+    cursorY += isStory ? 12 : 6;
+  }
+
+  // 4. Tasks Card + 7-Day Rhythm Strip (occupies remaining budget cleanly)
+  const footerTop = height - 132;
+  const rhythmStripH = isStory ? 128 : 104;
+  const rhythmGap = isStory ? 20 : 14;
+  const rhythmY = footerTop - rhythmStripH - 12;
+  const tasksAvailH = Math.max(170, rhythmY - rhythmGap - cursorY);
+
+  fillRoundedRect(ctx, padX, cursorY, contentW, tasksAvailH, 26, palette.cardBg, palette.cardBorder, 1.5);
+  const innerPadX = padX + 28;
+  const innerW = contentW - 56;
+
   ctx.textBaseline = 'top';
-  ctx.font = `700 ${isStory ? 17 : 15}px ${FONT_STACK}`;
+  ctx.textAlign = 'left';
+  ctx.font = `800 20px ${FONT_STACK}`;
   ctx.fillStyle = palette.textMuted;
-  ctx.fillText('CUMPLIMIENTO', kpiInfoX, cursorY + (isStory ? 50 : 38));
-
-  ctx.font = `800 ${isStory ? 38 : 32}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textPrimary;
-  const summaryMain =
-    payload.totalCount === 0
-      ? 'Sin tareas'
-      : `${payload.completedCount} de ${payload.totalCount} tareas`;
-  ctx.fillText(truncateText(ctx, summaryMain, kpiInfoMaxW), kpiInfoX, cursorY + (isStory ? 82 : 64));
-
-  ctx.font = `500 ${isStory ? 22 : 19}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textSecondary;
-  const subSummary =
-    payload.totalCount === 0
-      ? 'Enfoque semanal / mensual'
-      : payload.isComplete
-        ? '¡Todas las metas cumplidas!'
-        : `${payload.remainingCount} ${payload.remainingCount === 1 ? 'pendiente hoy' : 'pendientes hoy'}`;
-  ctx.fillText(truncateText(ctx, subSummary, kpiInfoMaxW), kpiInfoX, cursorY + (isStory ? 134 : 108));
-
-  // Right Bento Card: Streak Spotlight
-  const rightKpiX = padX + leftKpiW + kpiGap;
-  fillRoundedRect(
-    ctx,
-    rightKpiX,
-    cursorY,
-    rightKpiW,
-    kpiRowH,
-    cardRadius,
-    palette.cardBg,
-    palette.cardBorder,
-    2
-  );
-
-  const streakPadX = isStory ? 32 : 26;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.font = `700 ${isStory ? 17 : 15}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textMuted;
-  ctx.fillText('RACHA ACTUAL', rightKpiX + streakPadX, cursorY + (isStory ? 36 : 28));
-
-  // Amber flame badge top-right inside Streak card
-  const flameBadgeR = isStory ? 22 : 18;
-  const flameCx = rightKpiX + rightKpiW - streakPadX - flameBadgeR;
-  const flameCy = cursorY + (isStory ? 46 : 36);
-  ctx.beginPath();
-  ctx.arc(flameCx, flameCy, flameBadgeR, 0, Math.PI * 2);
-  ctx.fillStyle = palette.accentAmberSoft;
-  ctx.fill();
-  drawFlameIcon(ctx, flameCx, flameCy, isStory ? 24 : 20, palette.accentAmber);
-
-  ctx.font = `800 ${isStory ? 62 : 52}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.accentAmber;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(`${payload.streak}`, rightKpiX + streakPadX, cursorY + (isStory ? 76 : 60));
-
-  ctx.font = `600 ${isStory ? 22 : 19}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textSecondary;
   ctx.fillText(
-    payload.streak === 1 ? 'día seguido' : 'días seguidos',
-    rightKpiX + streakPadX,
-    cursorY + (isStory ? 152 : 124)
-  );
-
-  cursorY += kpiRowH + sectionGap;
-
-  // --- 3. Compact Capsule Tasks Bento Card ---
-  fillRoundedRect(
-    ctx,
-    padX,
-    cursorY,
-    contentW,
-    tasksCardH,
-    cardRadius,
-    palette.cardBg,
-    palette.cardBorder,
-    2
-  );
-
-  const innerPadX = padX + (isStory ? 36 : 30);
-  const innerWidth = width - innerPadX * 2;
-  const cardTopY = cursorY + (isStory ? 28 : 22);
-
-  ctx.font = `700 ${isStory ? 18 : 16}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textMuted;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(
-    options.showGoalTitles ? 'DETALLE DE TAREAS' : 'RESUMEN DE CUMPLIMIENTO',
+    options.showGoalTitles ? 'TAREAS DEL DÍA' : 'RESUMEN PRIVADO DEL DÍA',
     innerPadX,
-    cardTopY
+    cursorY + 24
   );
-
-  if (payload.totalCount > 0) {
-    ctx.font = `700 ${isStory ? 18 : 16}px ${FONT_STACK}`;
-    ctx.fillStyle = accent;
-    ctx.textAlign = 'right';
-    ctx.fillText(
-      `${payload.completedCount}/${payload.totalCount} LISTAS`,
-      innerPadX + innerWidth,
-      cardTopY
-    );
-  }
-
-  const taskListStartY = cursorY + innerHeaderH;
 
   if (payload.totalCount === 0) {
-    ctx.font = `500 ${isStory ? 26 : 22}px ${FONT_STACK}`;
-    ctx.fillStyle = palette.textSecondary;
-    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(
-      'No hay tareas diarias configuradas para este día.',
-      innerPadX,
-      taskListStartY + (tasksCardH - innerHeaderH - innerBottomPad) / 2
-    );
+    ctx.textAlign = 'center';
+    ctx.font = `600 24px ${FONT_STACK}`;
+    ctx.fillStyle = palette.textSecondary;
+    ctx.fillText('Sin tareas configuradas para este día', width / 2, cursorY + tasksAvailH / 2 + 12);
   } else if (!options.showGoalTitles) {
-    // Privacy mode: segmented bar + summary without exposing task names
-    ctx.font = `700 ${isStory ? 30 : 25}px ${FONT_STACK}`;
+    const centerY = cursorY + tasksAvailH / 2 + 14;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.font = `800 32px ${FONT_STACK}`;
     ctx.fillStyle = palette.textPrimary;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
     ctx.fillText(
-      `${payload.completedCount} completadas · ${payload.remainingCount} pendientes`,
-      innerPadX,
-      taskListStartY + 4
+      `${payload.completedCount} de ${payload.totalCount} completadas`,
+      width / 2,
+      centerY - 16
     );
-
-    const segGap = 12;
-    const segCount = payload.items.length;
-    const segWidth = Math.max(22, (innerWidth - segGap * (segCount - 1)) / segCount);
-    const segY = taskListStartY + (isStory ? 60 : 48);
-    const segH = isStory ? 32 : 26;
-
-    payload.items.forEach((item, idx) => {
-      const sx = innerPadX + idx * (segWidth + segGap);
+    const barW = Math.min(480, innerW);
+    const barX = width / 2 - barW / 2;
+    fillRoundedRect(ctx, barX, centerY + 18, barW, 14, 7, palette.track);
+    if (payload.progressPercent > 0) {
       fillRoundedRect(
         ctx,
-        sx,
-        segY,
-        segWidth,
-        segH,
-        10,
-        item.completed ? palette.accentEmerald : palette.track,
-        item.completed ? undefined : palette.cardBorder,
-        1.5
+        barX,
+        centerY + 18,
+        Math.max(14, (barW * payload.progressPercent) / 100),
+        14,
+        7,
+        accent
       );
-    });
-
-    ctx.font = `500 ${isStory ? 21 : 18}px ${FONT_STACK}`;
-    ctx.fillStyle = palette.textMuted;
-    ctx.fillText('Nombres de tareas ocultos por privacidad.', innerPadX, segY + segH + 18);
+    }
   } else {
-    visibleItems.forEach((item, idx) => {
-      const rowY = taskListStartY + idx * (rowH + rowGap);
-      const centerY = rowY + rowH / 2;
+    const listTop = cursorY + 66;
+    const listBottom = cursorY + tasksAvailH - 22;
+    const rowGap = isStory ? 12 : 9;
+    const targetRowH = isStory ? 74 : 58;
+    const maxFit = Math.max(1, Math.floor((listBottom - listTop + rowGap) / (targetRowH + rowGap)));
+    const hasMore = payload.items.length > maxFit;
+    const visibleCount = hasMore ? Math.max(1, maxFit - 1) : payload.items.length;
+    const visibleItems = payload.items.slice(0, visibleCount);
+    const rowH = Math.min(
+      targetRowH,
+      Math.floor((listBottom - listTop - rowGap * Math.max(0, visibleCount - 1 + (hasMore ? 1 : 0))) /
+        Math.max(1, visibleCount + (hasMore ? 1 : 0)))
+    );
 
+    visibleItems.forEach((item, idx) => {
+      const ry = listTop + idx * (rowH + rowGap);
       fillRoundedRect(
         ctx,
         innerPadX,
-        rowY,
-        innerWidth,
+        ry,
+        innerW,
         rowH,
-        isStory ? 20 : 16,
+        16,
         item.completed ? palette.rowCompletedBg : palette.rowBg,
         item.completed ? palette.rowCompletedBorder : palette.cardBorder,
-        1.5
+        1.2
       );
+      drawCheckIcon(ctx, innerPadX + 30, ry + rowH / 2, 16, item.completed, palette);
 
-      const checkRadius = isStory ? 16 : 14;
-      drawCheckIcon(ctx, innerPadX + 22 + checkRadius, centerY, checkRadius, item.completed, palette);
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.font = `700 ${isStory ? 23 : 20}px ${FONT_STACK}`;
+      ctx.fillStyle = item.completed ? palette.textPrimary : palette.textSecondary;
 
       let rightReserve = 24;
       if (item.progressText) {
-        const pillFontSize = isStory ? 20 : 17;
-        ctx.font = `700 ${pillFontSize}px ${FONT_STACK}`;
-        const pillTextW = ctx.measureText(item.progressText).width;
-        const pillPadX = 16;
-        const pillW = pillTextW + pillPadX * 2;
-        const pillH = pillFontSize + 18;
-        const pillX = innerPadX + innerWidth - 18 - pillW;
-        const pillY = centerY - pillH / 2;
-
-        fillRoundedRect(
-          ctx,
-          pillX,
-          pillY,
-          pillW,
-          pillH,
-          pillH / 2,
-          item.completed ? palette.accentEmeraldSoft : palette.pillBg,
-          item.completed ? palette.rowCompletedBorder : palette.pillBorder,
-          1.5
-        );
-
-        ctx.fillStyle = item.completed ? palette.accentEmerald : palette.textSecondary;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(item.progressText, pillX + pillW / 2, centerY + 1);
-        rightReserve = pillW + 34;
+        ctx.font = `700 19px ${FONT_STACK}`;
+        rightReserve = ctx.measureText(item.progressText).width + 44;
       }
 
-      const titleX = innerPadX + 22 + checkRadius * 2 + 18;
-      const titleMaxW = innerPadX + innerWidth - rightReserve - titleX;
-      ctx.font = `${item.completed ? '600' : '500'} ${isStory ? 25 : 22}px ${FONT_STACK}`;
-      ctx.fillStyle = item.completed ? palette.textPrimary : palette.textSecondary;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(truncateText(ctx, item.title, titleMaxW), titleX, centerY + 1);
+      ctx.font = `700 ${isStory ? 23 : 20}px ${FONT_STACK}`;
+      const maxTitleW = innerW - 64 - rightReserve;
+      ctx.fillText(truncateText(ctx, item.title, maxTitleW), innerPadX + 60, ry + rowH / 2 + 1);
+
+      if (item.progressText) {
+        ctx.textAlign = 'right';
+        ctx.font = `700 19px ${FONT_STACK}`;
+        ctx.fillStyle = item.completed ? palette.accentEmerald : palette.accentRose;
+        ctx.fillText(item.progressText, innerPadX + innerW - 22, ry + rowH / 2 + 1);
+      }
     });
 
-    if (hiddenCount > 0) {
-      ctx.font = `600 ${isStory ? 20 : 18}px ${FONT_STACK}`;
-      ctx.fillStyle = palette.textMuted;
-      ctx.textAlign = 'center';
+    if (hasMore) {
+      const extra = payload.items.length - visibleCount;
+      const moreY = listTop + visibleCount * (rowH + rowGap) + rowH / 2;
       ctx.textBaseline = 'middle';
-      ctx.fillText(
-        `+${hiddenCount} ${hiddenCount === 1 ? 'tarea más' : 'tareas más'}`,
-        width / 2,
-        cursorY + tasksCardH - 26
-      );
+      ctx.textAlign = 'center';
+      ctx.font = `700 20px ${FONT_STACK}`;
+      ctx.fillStyle = palette.textMuted;
+      ctx.fillText(`+ ${extra} tarea${extra === 1 ? '' : 's'} más`, width / 2, moreY);
     }
   }
 
-  cursorY += tasksCardH + sectionGap;
-
-  // --- 4. Bottom Bento Card: 7-Day Activity Strip + 75-Day Challenge Progress Bar ---
-  fillRoundedRect(
-    ctx,
-    padX,
-    cursorY,
-    contentW,
-    bottomBentoH,
-    cardRadius,
-    palette.cardBg,
-    palette.cardBorder,
-    2
-  );
-
-  const bottomTopY = cursorY + (isStory ? 28 : 22);
+  // 5. Compact 7-day Rhythm Strip
+  fillRoundedRect(ctx, padX, rhythmY, contentW, rhythmStripH, 24, palette.cardBg, palette.cardBorder, 1.5);
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  ctx.font = `700 ${isStory ? 18 : 16}px ${FONT_STACK}`;
+  ctx.font = `800 18px ${FONT_STACK}`;
   ctx.fillStyle = palette.textMuted;
-  ctx.fillText(payload.recentDaysLabel, innerPadX, bottomTopY);
+  ctx.fillText(payload.recentDaysLabel, innerPadX, rhythmY + 18);
 
-  ctx.textAlign = 'right';
-  ctx.fillStyle = palette.textSecondary;
-  ctx.fillText(
-    `${payload.recentCompletedCount}/${payload.recentDays.length} completados`,
-    innerPadX + innerWidth,
-    bottomTopY
-  );
+  const cellGap = 12;
+  const cellW = (innerW - cellGap * 6) / 7;
+  const cellY = rhythmY + 48;
+  const cellH = rhythmStripH - 64;
+  payload.recentDays.slice(0, 7).forEach((day, idx) => {
+    const cx = innerPadX + idx * (cellW + cellGap);
+    const isOk = day.status === 'success';
+    const isCur = day.isTargetDay;
+    const bg = isOk
+      ? palette.accentEmeraldSoft
+      : isCur
+        ? palette.accentRoseSoft
+        : palette.rowBg;
+    const border = isOk
+      ? palette.accentEmerald
+      : isCur
+        ? palette.accentRose
+        : palette.cardBorder;
+    fillRoundedRect(ctx, cx, cellY, cellW, cellH, 14, bg, border, isCur ? 2 : 1);
 
-  // 7-day strip tiles
-  const days = payload.recentDays;
-  const dayCount = Math.max(1, days.length);
-  const slotW = innerWidth / dayCount;
-  const tileSize = isStory ? 58 : 48;
-  const weekdayY = bottomTopY + (isStory ? 38 : 30);
-  const tileY = weekdayY + (isStory ? 28 : 24);
-  const dayNumY = tileY + tileSize + (isStory ? 12 : 10);
-
-  days.forEach((day, idx) => {
-    const slotCenterX = innerPadX + slotW * idx + slotW / 2;
-    const tileX = slotCenterX - tileSize / 2;
-    const tileCenterY = tileY + tileSize / 2;
-
-    // Weekday label above tile
-    ctx.font = `${day.isTargetDay ? '700' : '600'} ${isStory ? 18 : 16}px ${FONT_STACK}`;
-    ctx.fillStyle = day.isTargetDay ? accent : palette.textMuted;
+    ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillText(day.weekdayLabel, slotCenterX, weekdayY);
-
-    // Optional outer highlight ring for the target day
-    if (day.isTargetDay) {
-      roundedRectPath(ctx, tileX - 5, tileY - 5, tileSize + 10, tileSize + 10, 18);
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-    }
-
-    // Tile fill & icon/number
-    const tileRadius = isStory ? 15 : 13;
-    if (day.status === 'success') {
-      fillRoundedRect(ctx, tileX, tileY, tileSize, tileSize, tileRadius, palette.accentEmerald);
-      drawSmallCheck(ctx, slotCenterX, tileCenterY, tileSize * 0.44, '#FFFFFF');
-    } else if (day.status === 'current') {
-      fillRoundedRect(
-        ctx,
-        tileX,
-        tileY,
-        tileSize,
-        tileSize,
-        tileRadius,
-        palette.accentRoseSoft,
-        palette.accentRose,
-        2
-      );
-      ctx.font = `800 ${isStory ? 22 : 19}px ${FONT_STACK}`;
-      ctx.fillStyle = palette.accentRose;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`${day.dayNumber}`, slotCenterX, tileCenterY + 1);
-    } else if (day.status === 'fail') {
-      fillRoundedRect(ctx, tileX, tileY, tileSize, tileSize, tileRadius, palette.gridFail);
-      drawSmallCross(ctx, slotCenterX, tileCenterY, tileSize * 0.44, '#FFFFFF');
-    } else if (day.status === 'rest') {
-      fillRoundedRect(ctx, tileX, tileY, tileSize, tileSize, tileRadius, palette.accentSky);
-      ctx.font = `700 ${isStory ? 20 : 17}px ${FONT_STACK}`;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('R', slotCenterX, tileCenterY + 1);
-    } else {
-      fillRoundedRect(
-        ctx,
-        tileX,
-        tileY,
-        tileSize,
-        tileSize,
-        tileRadius,
-        day.status === 'pending' ? palette.gridPending : palette.gridFuture
-      );
-      ctx.font = `600 ${isStory ? 20 : 17}px ${FONT_STACK}`;
-      ctx.fillStyle = palette.textMuted;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`${day.dayNumber}`, slotCenterX, tileCenterY + 1);
-    }
-
-    // Day index label below tile
-    ctx.font = `${day.isTargetDay ? '700' : '600'} ${isStory ? 17 : 15}px ${FONT_STACK}`;
-    ctx.fillStyle = day.isTargetDay ? palette.textPrimary : palette.textMuted;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillText(`D${day.dayNumber}`, slotCenterX, dayNumY);
-  });
-
-  // Subtle divider inside Bottom Bento Card
-  const dividerY = dayNumY + (isStory ? 34 : 28);
-  ctx.strokeStyle = palette.cardBorder;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(innerPadX, dividerY);
-  ctx.lineTo(innerPadX + innerWidth, dividerY);
-  ctx.stroke();
-
-  // Overall 75-day Challenge Progress Bar
-  const progressLabelY = dividerY + (isStory ? 22 : 16);
-  ctx.textBaseline = 'top';
-  ctx.textAlign = 'left';
-  ctx.font = `700 ${isStory ? 18 : 16}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textMuted;
-  ctx.fillText('AVANCE DEL RETO', innerPadX, progressLabelY);
-
-  const pctText = `${payload.challengeProgressPercent}%`;
-  ctx.font = `800 ${isStory ? 20 : 18}px ${FONT_STACK}`;
-  const pctW = ctx.measureText(pctText).width;
-  ctx.fillStyle = accent;
-  ctx.textAlign = 'right';
-  ctx.fillText(pctText, innerPadX + innerWidth, progressLabelY - 1);
-
-  ctx.font = `600 ${isStory ? 19 : 17}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textSecondary;
-  ctx.fillText(
-    `Día ${payload.dayNumber}/${payload.totalDays}  ·  `,
-    innerPadX + innerWidth - pctW,
-    progressLabelY
-  );
-
-  const barY = progressLabelY + (isStory ? 32 : 26);
-  const barH = isStory ? 16 : 13;
-  fillRoundedRect(ctx, innerPadX, barY, innerWidth, barH, barH / 2, palette.track);
-  if (payload.challengeProgressPercent > 0) {
-    const fillW = Math.max(barH, (innerWidth * payload.challengeProgressPercent) / 100);
-    fillRoundedRect(ctx, innerPadX, barY, fillW, barH, barH / 2, accent);
-  }
-
-  // Subtle 25%, 50%, 75% milestone markers on track
-  [0.25, 0.5, 0.75].forEach((mark) => {
-    const mx = innerPadX + innerWidth * mark;
-    ctx.strokeStyle = palette.cardBg;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(mx, barY);
-    ctx.lineTo(mx, barY + barH);
-    ctx.stroke();
+    ctx.font = `800 17px ${FONT_STACK}`;
+    ctx.fillStyle = isOk ? palette.accentEmerald : isCur ? palette.accentRose : palette.textMuted;
+    ctx.fillText(day.weekdayLabel.toUpperCase(), cx + cellW / 2, cellY + cellH / 2);
   });
 
   drawFooter(ctx, width, height, padX, payload.handle, palette);
@@ -977,12 +765,13 @@ function getGridCellColor(status: ChallengeGridStatus, palette: Palette): string
   }
 }
 
-export function renderChallengeShareCard(
+export function renderWeeklyShareCard(
   canvas: HTMLCanvasElement,
-  payload: ChallengeSharePayload,
+  payload: WeeklySharePayload,
   options: {
     format: ShareCardFormat;
     theme: ShareCardTheme;
+    accentHex?: string;
   }
 ): HTMLCanvasElement {
   const { width, height } = getCanvasDimensions(options.format);
@@ -992,189 +781,372 @@ export function renderChallengeShareCard(
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
-  const palette = options.theme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
-  const accent = payload.progressPercent === 100 ? palette.accentEmerald : palette.accentRose;
-  const padX = 76;
+  const palette = resolvePalette(options.theme, options.accentHex);
+  const accent = payload.consistencyPercent >= 85 ? palette.accentEmerald : palette.accentRose;
+  const accentSoft =
+    payload.consistencyPercent >= 85 ? palette.accentEmeraldSoft : palette.accentRoseSoft;
   const isStory = options.format === 'story';
+  const padX = 68;
+  const contentW = width - padX * 2;
 
   drawBackground(ctx, width, height, palette, accent);
 
-  let cursorY = isStory ? 96 : 74;
-  ctx.font = `700 24px ${FONT_STACK}`;
-  ctx.fillStyle = accent;
+  // 1. Header
+  let cursorY = isStory ? 84 : 58;
+  ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText('PROGRESO DEL RETO', padX, cursorY);
+  ctx.font = `800 22px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textSecondary;
+  ctx.fillText('75 DAYS CHALLENGE', padX, cursorY + 18);
 
-  const planText = `PLAN ${payload.difficultyLabel.toUpperCase()}`;
-  ctx.font = `700 22px ${FONT_STACK}`;
-  const planWidth = ctx.measureText(planText).width + 52;
-  drawBadge(
+  const weekPillText = `SEMANA ${payload.weekNumber} · ${payload.difficultyLabel.toUpperCase()}`;
+  ctx.font = `800 20px ${FONT_STACK}`;
+  const pillW = ctx.measureText(weekPillText).width + 40;
+  drawCompactBadge(
     ctx,
-    width - padX - planWidth,
-    cursorY - 8,
-    planText,
-    palette.pillBg,
-    palette.pillBorder,
-    palette.textSecondary,
-    22
+    width - padX - pillW,
+    cursorY,
+    weekPillText,
+    palette.accentRoseSoft,
+    palette.accentRose,
+    palette.textPrimary,
+    20,
+    20,
+    9
   );
 
-  // Big Hero Day Counter
-  cursorY += isStory ? 64 : 48;
-  ctx.textBaseline = 'top';
-  ctx.textAlign = 'left';
-  ctx.font = `800 ${isStory ? 148 : 120}px ${FONT_STACK}`;
+  // 2. Monumental Hero Metric (X/7)
+  cursorY += isStory ? 74 : 54;
+  const heroFontSize = isStory ? 196 : 152;
+  ctx.font = `900 ${heroFontSize}px ${FONT_STACK}`;
   ctx.fillStyle = palette.textPrimary;
-  const dayStr = `${payload.currentDay}`;
-  ctx.fillText(dayStr, padX, cursorY);
-  const dayWidth = ctx.measureText(dayStr).width;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(`${payload.completedDaysCount}/${payload.elapsedDaysCount}`, padX - 6, cursorY);
 
-  ctx.font = `700 ${isStory ? 48 : 40}px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textMuted;
-  ctx.fillText(` / ${payload.totalDays} días`, padX + dayWidth + 8, cursorY + (isStory ? 84 : 66));
-
-  // Progress bar + percentage
-  cursorY += isStory ? 186 : 148;
-  ctx.font = `700 28px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textSecondary;
-  ctx.fillText('Avance general', padX, cursorY);
-
-  ctx.font = `800 34px ${FONT_STACK}`;
-  ctx.fillStyle = accent;
+  // Right-side date range + streak
   ctx.textAlign = 'right';
-  ctx.fillText(`${payload.progressPercent}%`, width - padX, cursorY - 4);
+  ctx.font = `700 22px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textMuted;
+  ctx.fillText(payload.dateRangeLabel.toUpperCase(), width - padX, cursorY + 16);
 
-  cursorY += 48;
-  const barWidth = width - padX * 2;
-  fillRoundedRect(ctx, padX, cursorY, barWidth, 24, 12, palette.track);
-  if (payload.progressPercent > 0) {
-    const fillW = Math.max(24, (barWidth * payload.progressPercent) / 100);
-    fillRoundedRect(ctx, padX, cursorY, fillW, 24, 12, accent);
-  }
-
-  // 3 Stats cards
-  cursorY += isStory ? 64 : 48;
-  const statGap = 24;
-  const statWidth = (barWidth - statGap * 2) / 3;
-  const statHeight = isStory ? 176 : 148;
-  const stats = [
-    {
-      label: 'RACHA ACTUAL',
-      value: `${payload.streak}`,
-      sub: payload.streak === 1 ? 'día seguido' : 'días seguidos',
-      color: palette.accentAmber,
-    },
-    {
-      label: 'COMPLETADOS',
-      value: `${payload.completedDaysCount}`,
-      sub: 'días al 100%',
-      color: palette.accentEmerald,
-    },
-    {
-      label: 'PUNTOS',
-      value: `${payload.points}`,
-      sub: payload.difficultyLabel,
-      color: palette.accentRose,
-    },
-  ];
-
-  stats.forEach((stat, idx) => {
-    const sx = padX + idx * (statWidth + statGap);
-    fillRoundedRect(
-      ctx,
-      sx,
-      cursorY,
-      statWidth,
-      statHeight,
-      28,
-      palette.cardBg,
-      palette.cardBorder,
-      2
-    );
-
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.font = `700 18px ${FONT_STACK}`;
-    ctx.fillStyle = palette.textMuted;
-    ctx.fillText(stat.label, sx + 26, cursorY + 26);
-
-    ctx.font = `800 ${isStory ? 54 : 46}px ${FONT_STACK}`;
-    ctx.fillStyle = stat.color;
-    ctx.fillText(stat.value, sx + 26, cursorY + (isStory ? 60 : 52));
-
-    ctx.font = `500 22px ${FONT_STACK}`;
-    ctx.fillStyle = palette.textSecondary;
-    ctx.fillText(stat.sub, sx + 26, cursorY + (isStory ? 126 : 106));
-  });
-
-  // 75 Days Matrix Grid
-  cursorY += statHeight + (isStory ? 44 : 32);
-  const footerReserve = 148;
-  const matrixHeight = height - footerReserve - cursorY;
-
+  const streakText = `RACHA ${payload.streak}D`;
+  ctx.font = `800 21px ${FONT_STACK}`;
+  const streakW = ctx.measureText(streakText).width + 62;
+  const streakPillX = width - padX - streakW;
+  const streakPillY = cursorY + (isStory ? 56 : 46);
   fillRoundedRect(
+    ctx,
+    streakPillX,
+    streakPillY,
+    streakW,
+    46,
+    23,
+    palette.accentAmberSoft,
+    palette.accentAmber,
+    1.5
+  );
+  drawFlameIcon(ctx, streakPillX + 26, streakPillY + 23, 22, palette.accentAmber);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `800 21px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textPrimary;
+  ctx.fillText(streakText, streakPillX + 44, streakPillY + 24);
+
+  cursorY += heroFontSize + (isStory ? 10 : 4);
+  drawCompactBadge(
     ctx,
     padX,
     cursorY,
-    barWidth,
-    matrixHeight,
-    40,
-    palette.cardBg,
-    palette.cardBorder,
-    2
+    `${payload.consistencyPercent}% CONSISTENCIA · ${payload.statusLabel}`,
+    accentSoft,
+    accent,
+    accent,
+    isStory ? 22 : 20,
+    22,
+    10
   );
 
-  const innerPadX = padX + 44;
-  const innerW = width - innerPadX * 2;
-  ctx.textAlign = 'left';
+  cursorY += isStory ? 78 : 62;
+
+  // 3. 7-Day Visual Chart / Status Columns
+  const chartCardH = isStory ? 440 : 330;
+  fillRoundedRect(ctx, padX, cursorY, contentW, chartCardH, 28, palette.cardBg, palette.cardBorder, 1.5);
+  const innerPadX = padX + 32;
+  const innerW = contentW - 64;
+
+  const hasWorkoutBars = Boolean(payload.workoutSummary && payload.workoutSummary.totalMinutes > 0);
   ctx.textBaseline = 'top';
-  ctx.font = `700 22px ${FONT_STACK}`;
+  ctx.textAlign = 'left';
+  ctx.font = `800 20px ${FONT_STACK}`;
   ctx.fillStyle = palette.textMuted;
-  ctx.fillText('MAPA DE 75 DÍAS', innerPadX, cursorY + 36);
+  ctx.fillText(
+    hasWorkoutBars ? 'MINUTOS DE ENTRENO POR DÍA' : 'RITMO DE LA SEMANA (7 DÍAS)',
+    innerPadX,
+    cursorY + 26
+  );
 
-  // Optional period summaries on top right of matrix card
-  const periodBadges: string[] = [];
-  if (payload.weeklySummary) {
-    periodBadges.push(`Sem: ${payload.weeklySummary.completed}/${payload.weeklySummary.total}`);
-  }
-  if (payload.monthlySummary) {
-    periodBadges.push(`Mes: ${payload.monthlySummary.completed}/${payload.monthlySummary.total}`);
-  }
-  if (periodBadges.length > 0) {
-    ctx.font = `600 22px ${FONT_STACK}`;
-    ctx.fillStyle = palette.accentSky;
-    ctx.textAlign = 'right';
-    ctx.fillText(periodBadges.join(' · '), innerPadX + innerW, cursorY + 36);
-  }
+  const barGap = 18;
+  const colW = (innerW - barGap * 6) / 7;
+  const chartTop = cursorY + 84;
+  const chartBottom = cursorY + chartCardH - 72;
+  const maxBarH = chartBottom - chartTop;
+  const maxMinutes = Math.max(
+    45,
+    ...payload.days.map((d) => d.workoutMinutes)
+  );
 
-  // Grid: 15 columns x 5 rows = 75 cells
-  const cols = 15;
-  const rows = 5;
-  const gridTop = cursorY + 92;
-  const gridBottom = cursorY + matrixHeight - 78;
-  const availGridH = Math.max(120, gridBottom - gridTop);
-  const cellGap = 12;
-  const cellSizeW = (innerW - cellGap * (cols - 1)) / cols;
-  const cellSizeH = (availGridH - cellGap * (rows - 1)) / rows;
-  const cellSize = Math.min(cellSizeW, cellSizeH, isStory ? 56 : 44);
-  const totalGridW = cols * cellSize + (cols - 1) * cellGap;
-  const totalGridH = rows * cellSize + (rows - 1) * cellGap;
-  const gridStartX = innerPadX + (innerW - totalGridW) / 2;
-  const gridStartY = gridTop + (availGridH - totalGridH) / 2;
+  payload.days.slice(0, 7).forEach((day, idx) => {
+    const bx = innerPadX + idx * (colW + barGap);
+    const isOk = day.status === 'success';
+    const isCur = day.isTargetDay;
+    const isFuture = day.status === 'future';
 
-  payload.dayGrid.slice(0, 75).forEach((status, index) => {
-    const row = Math.floor(index / cols);
-    const col = index % cols;
-    const cx = gridStartX + col * (cellSize + cellGap);
-    const cy = gridStartY + row * (cellSize + cellGap);
-    const color = getGridCellColor(status, palette);
-    fillRoundedRect(ctx, cx, cy, cellSize, cellSize, 10, color);
+    if (hasWorkoutBars) {
+      // Track
+      fillRoundedRect(ctx, bx, chartTop, colW, maxBarH, 16, palette.rowBg, palette.cardBorder, 1);
+      if (day.workoutMinutes > 0) {
+        const barH = Math.max(28, Math.round((day.workoutMinutes / maxMinutes) * maxBarH));
+        const by = chartBottom - barH;
+        const barColor = isOk ? palette.accentEmerald : isCur ? palette.accentRose : palette.accentRose;
+        fillRoundedRect(ctx, bx, by, colW, barH, 16, barColor);
+
+        ctx.textBaseline = 'bottom';
+        ctx.textAlign = 'center';
+        ctx.font = `800 19px ${FONT_STACK}`;
+        ctx.fillStyle = palette.textPrimary;
+        ctx.fillText(`${day.workoutMinutes}m`, bx + colW / 2, Math.max(chartTop + 26, by - 8));
+      }
+    } else {
+      const bg = isOk
+        ? palette.accentEmeraldSoft
+        : isCur
+          ? palette.accentRoseSoft
+          : isFuture
+            ? palette.rowBg
+            : palette.pillBg;
+      const border = isOk
+        ? palette.accentEmerald
+        : isCur
+          ? palette.accentRose
+          : palette.cardBorder;
+      fillRoundedRect(ctx, bx, chartTop, colW, maxBarH, 18, bg, border, isCur ? 2 : 1.2);
+      if (isOk) {
+        drawSmallCheck(ctx, bx + colW / 2, chartTop + maxBarH / 2, 34, palette.accentEmerald);
+      } else if (day.status === 'fail') {
+        drawSmallCross(ctx, bx + colW / 2, chartTop + maxBarH / 2, 28, palette.gridFail);
+      } else {
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        ctx.font = `800 22px ${FONT_STACK}`;
+        ctx.fillStyle = isCur ? palette.accentRose : palette.textMuted;
+        ctx.fillText(`D${day.dayNumber}`, bx + colW / 2, chartTop + maxBarH / 2);
+      }
+    }
+
+    // Weekday label below
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'center';
+    ctx.font = `800 21px ${FONT_STACK}`;
+    ctx.fillStyle = isCur ? palette.accentRose : isOk ? palette.textPrimary : palette.textMuted;
+    ctx.fillText(day.weekdayLabel.toUpperCase(), bx + colW / 2, chartBottom + 18);
   });
 
-  // Legend
-  const legendY = cursorY + matrixHeight - 44;
-  const legendItems = [
+  cursorY += chartCardH + (isStory ? 24 : 16);
+
+  // 4. Conditional Weekly Bands
+  const bands: Array<{ label: string; value: string; color: string }> = [];
+  if (payload.workoutSummary) {
+    const w = payload.workoutSummary;
+    const parts = [`${w.totalMinutes} min`, `${w.sessionsCount} ses.`];
+    if (w.caloriesBurned > 0) parts.push(`${w.caloriesBurned} kcal`);
+    bands.push({
+      label: 'Entrenamiento semanal',
+      value: parts.join(' · '),
+      color: palette.accentRose,
+    });
+  }
+
+  if (payload.weeklyGoals) {
+    const wg = payload.weeklyGoals;
+    bands.push({
+      label: 'Metas semanales',
+      value: `${wg.completed}/${wg.total} cumplidas`,
+      color: palette.accentEmerald,
+    });
+  }
+
+  if (payload.nutritionSummary || payload.fastingSummary) {
+    const parts: string[] = [];
+    if (payload.fastingSummary) {
+      parts.push(`Prom. ${payload.fastingSummary.avgHours}h ayuno`);
+    }
+    if (payload.nutritionSummary) {
+      if (payload.nutritionSummary.avgProteinG > 0) {
+        parts.push(`${payload.nutritionSummary.avgProteinG}g prot/día`);
+      }
+      if (payload.nutritionSummary.avgCalories > 0) {
+        parts.push(`${payload.nutritionSummary.avgCalories} kcal/día`);
+      }
+    }
+    bands.push({
+      label: 'Nutrición & Ayuno',
+      value: parts.join(' · '),
+      color: palette.accentAmber,
+    });
+  }
+
+  const bandH = isStory ? 76 : 60;
+  const bandGap = isStory ? 16 : 10;
+  bands.forEach((band) => {
+    if (cursorY + bandH < height - 138) {
+      drawDynamicTelemetryBand(ctx, padX, cursorY, contentW, bandH, band.label, band.value, band.color, palette);
+      cursorY += bandH + bandGap;
+    }
+  });
+
+  drawFooter(ctx, width, height, padX, payload.handle, palette);
+  return canvas;
+}
+
+export function renderChallengeShareCard(
+  canvas: HTMLCanvasElement,
+  payload: ChallengeSharePayload,
+  options: {
+    format: ShareCardFormat;
+    theme: ShareCardTheme;
+    accentHex?: string;
+  }
+): HTMLCanvasElement {
+  const { width, height } = getCanvasDimensions(options.format);
+  canvas.width = width;
+  canvas.height = height;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const palette = resolvePalette(options.theme, options.accentHex);
+  const accent = payload.progressPercent === 100 ? palette.accentEmerald : palette.accentRose;
+  const accentSoft =
+    payload.progressPercent === 100 ? palette.accentEmeraldSoft : palette.accentRoseSoft;
+  const isStory = options.format === 'story';
+  const padX = 68;
+  const contentW = width - padX * 2;
+
+  drawBackground(ctx, width, height, palette, accent);
+
+  // 1. Header
+  let cursorY = isStory ? 84 : 58;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `800 22px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textSecondary;
+  ctx.fillText('75 DAYS CHALLENGE', padX, cursorY + 18);
+
+  const planText = `PLAN ${payload.difficultyLabel.toUpperCase()}`;
+  ctx.font = `800 20px ${FONT_STACK}`;
+  const planW = ctx.measureText(planText).width + 40;
+  drawCompactBadge(
+    ctx,
+    width - padX - planW,
+    cursorY,
+    planText,
+    palette.accentRoseSoft,
+    palette.accentRose,
+    palette.textPrimary,
+    20,
+    20,
+    9
+  );
+
+  // 2. Monumental Hero Metric (X/75)
+  cursorY += isStory ? 72 : 52;
+  const heroFontSize = isStory ? 188 : 146;
+  ctx.font = `900 ${heroFontSize}px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textPrimary;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(`${payload.currentDay}/${payload.totalDays}`, padX - 6, cursorY);
+
+  // Right-side Streak badge
+  const streakText = `RACHA ${payload.streak}D`;
+  ctx.font = `800 21px ${FONT_STACK}`;
+  const streakW = ctx.measureText(streakText).width + 62;
+  const streakPillX = width - padX - streakW;
+  const streakPillY = cursorY + 20;
+  fillRoundedRect(
+    ctx,
+    streakPillX,
+    streakPillY,
+    streakW,
+    46,
+    23,
+    palette.accentAmberSoft,
+    palette.accentAmber,
+    1.5
+  );
+  drawFlameIcon(ctx, streakPillX + 26, streakPillY + 23, 22, palette.accentAmber);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `800 21px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textPrimary;
+  ctx.fillText(streakText, streakPillX + 44, streakPillY + 24);
+
+  cursorY += heroFontSize + (isStory ? 8 : 2);
+  drawCompactBadge(
+    ctx,
+    padX,
+    cursorY,
+    `${payload.progressPercent}% COMPLETADO · ${payload.completedDaysCount} DÍAS CERRADOS`,
+    accentSoft,
+    accent,
+    accent,
+    isStory ? 22 : 20,
+    22,
+    10
+  );
+
+  cursorY += isStory ? 76 : 60;
+
+  // 3. Full-width 75-Day Matrix (15 x 5)
+  const matrixH = isStory ? 540 : 410;
+  fillRoundedRect(ctx, padX, cursorY, contentW, matrixH, 28, palette.cardBg, palette.cardBorder, 1.5);
+  const innerPadX = padX + 30;
+  const innerW = contentW - 60;
+
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.font = `800 20px ${FONT_STACK}`;
+  ctx.fillStyle = palette.textMuted;
+  ctx.fillText('MATRIZ DE LOS 75 DÍAS', innerPadX, cursorY + 26);
+
+  const cols = 15;
+  const rows = 5;
+  const gridTop = cursorY + 76;
+  const gridBottom = cursorY + matrixH - 68;
+  const availH = Math.max(120, gridBottom - gridTop);
+  const cellGap = 11;
+  const cellSize = Math.min(
+    (innerW - cellGap * (cols - 1)) / cols,
+    (availH - cellGap * (rows - 1)) / rows,
+    isStory ? 54 : 42
+  );
+  const totalGridW = cols * cellSize + (cols - 1) * cellGap;
+  const totalGridH = rows * cellSize + (rows - 1) * cellGap;
+  const gridX = innerPadX + (innerW - totalGridW) / 2;
+  const gridY = gridTop + (availH - totalGridH) / 2;
+
+  payload.dayGrid.slice(0, 75).forEach((status, idx) => {
+    const r = Math.floor(idx / cols);
+    const c = idx % cols;
+    const cx = gridX + c * (cellSize + cellGap);
+    const cy = gridY + r * (cellSize + cellGap);
+    fillRoundedRect(ctx, cx, cy, cellSize, cellSize, 9, getGridCellColor(status, palette));
+  });
+
+  // Compact Legend
+  const legendY = cursorY + matrixH - 36;
+  const legend = [
     { label: 'Completado', color: palette.accentEmerald },
     { label: 'Actual', color: palette.accentRose },
     { label: 'Pendiente', color: palette.gridPending },
@@ -1183,12 +1155,87 @@ export function renderChallengeShareCard(
   let lx = innerPadX;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.font = `600 20px ${FONT_STACK}`;
-  legendItems.forEach((item) => {
-    fillRoundedRect(ctx, lx, legendY - 8, 16, 16, 5, item.color);
+  ctx.font = `600 18px ${FONT_STACK}`;
+  legend.forEach((item) => {
+    fillRoundedRect(ctx, lx, legendY - 7, 14, 14, 4, item.color);
     ctx.fillStyle = palette.textMuted;
-    ctx.fillText(item.label, lx + 24, legendY);
-    lx += ctx.measureText(item.label).width + 54;
+    ctx.fillText(item.label, lx + 22, legendY);
+    lx += ctx.measureText(item.label).width + 48;
+  });
+
+  cursorY += matrixH + (isStory ? 22 : 16);
+
+  // 4. Primary KPI Row (3 tiles)
+  const kpiH = isStory ? 132 : 108;
+  const kpiGap = 16;
+  const kpiW = (contentW - kpiGap * 2) / 3;
+  const kpis = [
+    { label: 'CONSISTENCIA', value: `${payload.consistencyPercent}%`, color: palette.accentEmerald },
+    { label: 'RACHA ACTUAL', value: `${payload.streak} d`, color: palette.accentAmber },
+    { label: 'PUNTOS', value: payload.points.toLocaleString('es-ES'), color: palette.accentRose },
+  ];
+
+  kpis.forEach((kpi, idx) => {
+    const kx = padX + idx * (kpiW + kpiGap);
+    fillRoundedRect(ctx, kx, cursorY, kpiW, kpiH, 22, palette.cardBg, palette.cardBorder, 1.5);
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.font = `800 17px ${FONT_STACK}`;
+    ctx.fillStyle = palette.textMuted;
+    ctx.fillText(kpi.label, kx + 22, cursorY + (isStory ? 24 : 18));
+
+    ctx.font = `900 ${isStory ? 44 : 36}px ${FONT_STACK}`;
+    ctx.fillStyle = kpi.color;
+    ctx.fillText(kpi.value, kx + 22, cursorY + (isStory ? 56 : 44));
+  });
+
+  cursorY += kpiH + (isStory ? 18 : 12);
+
+  // 5. Conditional Milestone Bands (only rendered when real data exists)
+  const extraBands: Array<{ label: string; value: string; color: string }> = [];
+  if (payload.totalWorkoutMinutes > 0 || payload.totalWorkoutsCount > 0) {
+    extraBands.push({
+      label: 'Entrenamientos acumulados',
+      value: `${payload.totalWorkoutMinutes} min · ${payload.totalWorkoutsCount} ses.`,
+      color: palette.accentRose,
+    });
+  }
+  if (payload.weightDeltaKg !== null || payload.unlockedAchievementsCount !== null) {
+    const parts: string[] = [];
+    if (payload.weightDeltaKg !== null) {
+      const sign = payload.weightDeltaKg > 0 ? '+' : '';
+      parts.push(`Peso ${sign}${payload.weightDeltaKg} kg`);
+    }
+    if (payload.unlockedAchievementsCount !== null) {
+      parts.push(`${payload.unlockedAchievementsCount} logros`);
+    }
+    extraBands.push({
+      label: 'Hitos del reto',
+      value: parts.join(' · '),
+      color: palette.accentSky,
+    });
+  } else if (payload.weeklySummary || payload.monthlySummary) {
+    const parts: string[] = [];
+    if (payload.weeklySummary) {
+      parts.push(`Semanal ${payload.weeklySummary.completed}/${payload.weeklySummary.total}`);
+    }
+    if (payload.monthlySummary) {
+      parts.push(`Mensual ${payload.monthlySummary.completed}/${payload.monthlySummary.total}`);
+    }
+    extraBands.push({
+      label: 'Metas de período',
+      value: parts.join(' · '),
+      color: palette.accentSky,
+    });
+  }
+
+  const bandH = isStory ? 72 : 58;
+  const bandGap = isStory ? 14 : 10;
+  extraBands.forEach((band) => {
+    if (cursorY + bandH < height - 136) {
+      drawDynamicTelemetryBand(ctx, padX, cursorY, contentW, bandH, band.label, band.value, band.color, palette);
+      cursorY += bandH + bandGap;
+    }
   });
 
   drawFooter(ctx, width, height, padX, payload.handle, palette);
@@ -1454,6 +1501,7 @@ export async function renderProfileShareCard(
   options: {
     format: ShareCardFormat;
     theme: ShareCardTheme;
+    accentHex?: string;
     isCancelled?: () => boolean;
   }
 ): Promise<HTMLCanvasElement> {
@@ -1472,7 +1520,7 @@ export async function renderProfileShareCard(
   if (!ctx) return canvas;
 
   const isDark = options.theme === 'dark';
-  const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
+  const palette = resolvePalette(options.theme, options.accentHex);
   const isStory = options.format === 'story';
   const padX = isStory ? 72 : 68;
   const contentW = width - padX * 2;

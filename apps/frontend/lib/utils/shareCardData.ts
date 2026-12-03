@@ -1,12 +1,42 @@
 import { addDays, format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import type { DailyLog, Goal, PeriodGoalProgress } from '@/store/useChallengeStore';
+import type { DailyStats, FastingSession } from '@/lib/api/health';
 import { difficultyLabel, getInitial, getNameHandle } from '@/lib/utils/display';
 import { parseLocalDate } from '@/lib/utils/date';
 
-export type ShareCardKind = 'daily' | 'challenge' | 'profile';
+export type ShareCardKind = 'daily' | 'weekly' | 'challenge' | 'profile';
 export type ShareCardFormat = 'story' | 'post';
 export type ShareCardTheme = 'dark' | 'light';
+
+export interface ShareWorkoutInput {
+  date?: string;
+  sport?: string;
+  durationMin?: number;
+  caloriesBurned?: number;
+  distanceKm?: number | null;
+}
+
+export interface DailyWorkoutSummary {
+  totalMinutes: number;
+  sessionsCount: number;
+  caloriesBurned: number;
+  primarySportLabel: string | null;
+  distanceKm: number | null;
+}
+
+export interface DailyNutritionSummary {
+  caloriesConsumed: number;
+  calorieGoal: number;
+  proteinG: number;
+  mealsCount: number;
+}
+
+export interface DailyFastingSummary {
+  durationHours: number;
+  targetHours: number | null;
+  completed: boolean;
+}
 
 export interface DailyShareGoalItem {
   id: string;
@@ -42,18 +72,72 @@ export interface DailySharePayload {
   recentDaysLabel: string;
   recentCompletedCount: number;
   handle: string | null;
+  workoutSummary: DailyWorkoutSummary | null;
+  nutritionSummary: DailyNutritionSummary | null;
+  fastingSummary: DailyFastingSummary | null;
+  weightKg: number | null;
+  activeModulesCount: number;
 }
 
 export type ChallengeGridStatus = 'success' | 'fail' | 'rest' | 'pending' | 'current' | 'future';
+
+export interface WeeklyShareDayItem {
+  dayNumber: number;
+  date: string | null;
+  weekdayLabel: string;
+  status: ChallengeGridStatus;
+  workoutMinutes: number;
+  caloriesBurned: number;
+  goalsCompleted: number;
+  goalsTotal: number;
+  isTargetDay: boolean;
+}
+
+export interface WeeklySharePayload {
+  weekNumber: number;
+  dateRangeLabel: string;
+  elapsedDaysCount: number;
+  completedDaysCount: number;
+  consistencyPercent: number;
+  statusLabel: string;
+  difficultyLabel: string;
+  streak: number;
+  days: WeeklyShareDayItem[];
+  workoutSummary: {
+    totalMinutes: number;
+    sessionsCount: number;
+    caloriesBurned: number;
+  } | null;
+  weeklyGoals: {
+    completed: number;
+    total: number;
+    items: Array<{ title: string; completed: boolean }>;
+  } | null;
+  nutritionSummary: {
+    avgCalories: number;
+    avgProteinG: number;
+    loggedDays: number;
+  } | null;
+  fastingSummary: {
+    avgHours: number;
+    completedCount: number;
+  } | null;
+  handle: string | null;
+}
 
 export interface ChallengeSharePayload {
   currentDay: number;
   totalDays: number;
   progressPercent: number;
+  consistencyPercent: number;
   difficultyLabel: string;
   streak: number;
   completedDaysCount: number;
   points: number;
+  totalWorkoutMinutes: number;
+  totalWorkoutsCount: number;
+  weightDeltaKg: number | null;
+  unlockedAchievementsCount: number | null;
   weeklySummary: { completed: number; total: number } | null;
   monthlySummary: { completed: number; total: number } | null;
   dayGrid: ChallengeGridStatus[];
@@ -178,6 +262,27 @@ function buildRecentDaysWindow(params: {
   return { recentDays, recentDaysLabel, recentCompletedCount };
 }
 
+const SPORT_LABELS: Record<string, string> = {
+  strength: 'Fuerza',
+  running: 'Running',
+  cycling: 'Ciclismo',
+  walking: 'Caminata',
+  yoga: 'Yoga',
+  swimming: 'Natación',
+};
+
+function mapSportLabel(sport?: string | null): string {
+  if (!sport) return 'Entreno';
+  return SPORT_LABELS[sport.toLowerCase()] ?? 'Entreno';
+}
+
+function normalizeDateKey(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (trimmed.length >= 10) return trimmed.slice(0, 10);
+  return trimmed || null;
+}
+
 export function buildDailySharePayload(params: {
   date: string;
   dayNumber: number;
@@ -187,6 +292,10 @@ export function buildDailySharePayload(params: {
   streak: number;
   logs?: Record<string, DailyLog>;
   userName?: string | null;
+  dailyStats?: DailyStats | null;
+  workouts?: ShareWorkoutInput[];
+  fastingSessions?: FastingSession[];
+  weightKg?: number | null;
 }): DailySharePayload {
   const totalDays = params.totalDays ?? 75;
   const goals = params.goals || [];
@@ -217,6 +326,70 @@ export function buildDailySharePayload(params: {
 
   const rawHandle = getNameHandle(params.userName);
 
+  const dayWorkouts = (params.workouts || []).filter((w) => {
+    const key = normalizeDateKey(w.date);
+    return !key || key === params.date;
+  });
+  const statsWorkoutMin = Math.max(0, Math.round(params.dailyStats?.totalWorkoutMin ?? 0));
+  const statsWorkoutsCount = Math.max(0, params.dailyStats?.workoutsCount ?? 0);
+  const statsBurned = Math.max(0, Math.round(params.dailyStats?.burned ?? 0));
+  const listMinutes = dayWorkouts.reduce((acc, w) => acc + Math.max(0, Math.round(w.durationMin ?? 0)), 0);
+  const listBurned = dayWorkouts.reduce((acc, w) => acc + Math.max(0, Math.round(w.caloriesBurned ?? 0)), 0);
+  const totalMinutes = Math.max(statsWorkoutMin, listMinutes);
+  const sessionsCount = Math.max(statsWorkoutsCount, dayWorkouts.length);
+  const caloriesBurned = Math.max(statsBurned, listBurned);
+  const totalDistance = dayWorkouts.reduce((acc, w) => acc + Math.max(0, w.distanceKm ?? 0), 0);
+
+  const workoutSummary: DailyWorkoutSummary | null =
+    totalMinutes > 0 || sessionsCount > 0 || caloriesBurned > 0
+      ? {
+          totalMinutes,
+          sessionsCount: Math.max(1, sessionsCount),
+          caloriesBurned,
+          primarySportLabel: dayWorkouts[0]?.sport ? mapSportLabel(dayWorkouts[0].sport) : null,
+          distanceKm: totalDistance > 0 ? Math.round(totalDistance * 10) / 10 : null,
+        }
+      : null;
+
+  const consumed = Math.round(params.dailyStats?.consumed ?? 0);
+  const mealsCount = params.dailyStats?.meals?.length ?? 0;
+  const nutritionSummary: DailyNutritionSummary | null =
+    consumed > 0 || mealsCount > 0
+      ? {
+          caloriesConsumed: Math.max(0, consumed),
+          calorieGoal: Math.max(0, Math.round(params.dailyStats?.dailyGoal ?? 0)),
+          proteinG: Math.max(0, Math.round(params.dailyStats?.macros?.proteinG ?? 0)),
+          mealsCount,
+        }
+      : null;
+
+  const allFasting = [
+    ...(params.dailyStats?.fastingSessions || []),
+    ...(params.fastingSessions || []),
+  ].filter((f) => normalizeDateKey(f.date) === params.date && (f.durationMin ?? 0) > 0);
+  const bestFasting = allFasting.reduce<FastingSession | null>(
+    (best, cur) => (!best || (cur.durationMin ?? 0) > (best.durationMin ?? 0) ? cur : best),
+    null
+  );
+  const fastingSummary: DailyFastingSummary | null =
+    bestFasting && (bestFasting.durationMin ?? 0) > 0
+      ? {
+          durationHours: Math.round(((bestFasting.durationMin ?? 0) / 60) * 10) / 10,
+          targetHours: bestFasting.targetHours ?? null,
+          completed: bestFasting.status === 'completed',
+        }
+      : null;
+
+  const logWeight = params.logs?.[params.date]?.weight;
+  const rawWeight = params.weightKg ?? logWeight ?? null;
+  const weightKg = typeof rawWeight === 'number' && rawWeight > 0 ? Math.round(rawWeight * 10) / 10 : null;
+
+  const activeModulesCount =
+    (workoutSummary ? 1 : 0) +
+    (nutritionSummary ? 1 : 0) +
+    (fastingSummary ? 1 : 0) +
+    (weightKg !== null ? 1 : 0);
+
   return {
     date: params.date,
     formattedDate: safeFormatDate(params.date),
@@ -242,6 +415,227 @@ export function buildDailySharePayload(params: {
     recentDaysLabel,
     recentCompletedCount,
     handle: rawHandle ? `@${rawHandle}` : null,
+    workoutSummary,
+    nutritionSummary,
+    fastingSummary,
+    weightKg,
+    activeModulesCount,
+  };
+}
+
+export function buildWeeklySharePayload(params: {
+  referenceDate: string;
+  currentDay: number;
+  totalDays?: number;
+  startDate: string | null;
+  difficulty: string | null | undefined;
+  streak: number;
+  logs: Record<string, DailyLog>;
+  periodGoals?: PeriodGoalProgress[];
+  dailyStatsByDate?: Record<string, DailyStats>;
+  recentWorkouts?: ShareWorkoutInput[];
+  fastingHistory?: FastingSession[];
+  userName?: string | null;
+}): WeeklySharePayload {
+  const totalDays = params.totalDays ?? 75;
+  const clampedDay = Math.max(1, Math.min(totalDays, params.currentDay || 1));
+  const weekNumber = Math.floor((clampedDay - 1) / 7) + 1;
+  const weekStartDay = (weekNumber - 1) * 7 + 1;
+  const weekEndDay = weekStartDay + 6;
+  const logs = params.logs || {};
+  const statsByDate = params.dailyStatsByDate || {};
+  const workouts = params.recentWorkouts || [];
+  const fasting = params.fastingHistory || [];
+
+  const parsedStart = params.startDate ? parseLocalDate(params.startDate) : null;
+  const hasValidStart = parsedStart !== null && !Number.isNaN(parsedStart.getTime());
+  const parsedRef = parseLocalDate(params.referenceDate);
+  const hasValidRef = !Number.isNaN(parsedRef.getTime());
+
+  const days: WeeklyShareDayItem[] = [];
+  const dateKeysInWeek: string[] = [];
+
+  for (let offset = 0; offset < 7; offset++) {
+    const dayNumber = weekStartDay + offset;
+    const dayDate = hasValidStart && parsedStart
+      ? addDays(parsedStart, dayNumber - 1)
+      : hasValidRef
+        ? addDays(parsedRef, dayNumber - clampedDay)
+        : null;
+    const dateKey = dayDate ? format(dayDate, 'yyyy-MM-dd') : null;
+    if (dateKey) dateKeysInWeek.push(dateKey);
+
+    const weekdayLabel = dayDate ? safeFormatWeekday(dayDate) : `D${dayNumber}`;
+    const isTargetDay = dayNumber === clampedDay;
+    const log = dateKey ? logs[dateKey] : undefined;
+
+    let status: ChallengeGridStatus;
+    if (dayNumber > clampedDay || dayNumber > totalDays) {
+      status = 'future';
+    } else if (log?.status === 'success') {
+      status = 'success';
+    } else if (log?.status === 'fail') {
+      status = 'fail';
+    } else if (log?.status === 'rest') {
+      status = 'rest';
+    } else if (isTargetDay) {
+      status = 'current';
+    } else {
+      status = 'pending';
+    }
+
+    const dayStats = dateKey ? statsByDate[dateKey] : undefined;
+    const dayWorkouts = dateKey
+      ? workouts.filter((w) => normalizeDateKey(w.date) === dateKey)
+      : [];
+    const workoutMinFromList = dayWorkouts.reduce(
+      (acc, w) => acc + Math.max(0, Math.round(w.durationMin ?? 0)),
+      0
+    );
+    const caloriesFromList = dayWorkouts.reduce(
+      (acc, w) => acc + Math.max(0, Math.round(w.caloriesBurned ?? 0)),
+      0
+    );
+    const workoutMinutes = Math.max(
+      Math.round(dayStats?.totalWorkoutMin ?? 0),
+      workoutMinFromList
+    );
+    const caloriesBurned = Math.max(
+      Math.round(dayStats?.burned ?? 0),
+      caloriesFromList
+    );
+
+    const goalsList = log?.goals || [];
+    const goalsTotal = goalsList.length;
+    const goalsCompleted = goalsList.filter((g) => Boolean(g.completed)).length;
+
+    days.push({
+      dayNumber,
+      date: dateKey,
+      weekdayLabel,
+      status,
+      workoutMinutes,
+      caloriesBurned,
+      goalsCompleted,
+      goalsTotal,
+      isTargetDay,
+    });
+  }
+
+  const elapsedDaysCount = Math.max(1, Math.min(7, clampedDay - weekStartDay + 1));
+  const completedDaysCount = days.filter((d) => d.status === 'success').length;
+  const consistencyPercent = Math.round((completedDaysCount / elapsedDaysCount) * 100);
+
+  let statusLabel = 'EN CURSO';
+  if (completedDaysCount === 7) {
+    statusLabel = 'SEMANA PERFECTA';
+  } else if (consistencyPercent >= 80 && elapsedDaysCount >= 3) {
+    statusLabel = 'SEMANA SÓLIDA';
+  } else if (elapsedDaysCount === 1 && completedDaysCount === 0) {
+    statusLabel = 'INICIO DE SEMANA';
+  }
+
+  let dateRangeLabel = `Días ${weekStartDay}–${Math.min(totalDays, weekEndDay)}`;
+  if (days[0]?.date && days[6]?.date) {
+    try {
+      const startObj = parseLocalDate(days[0].date);
+      const endObj = parseLocalDate(days[6].date);
+      if (!Number.isNaN(startObj.getTime()) && !Number.isNaN(endObj.getTime())) {
+        dateRangeLabel = `${format(startObj, 'd MMM', { locale: es })} – ${format(endObj, 'd MMM', { locale: es })}`;
+      }
+    } catch {
+      // keep fallback
+    }
+  }
+
+  const totalWorkoutMinutes = days.reduce((acc, d) => acc + d.workoutMinutes, 0);
+  const totalCaloriesBurned = days.reduce((acc, d) => acc + d.caloriesBurned, 0);
+  const weekDateSet = new Set(dateKeysInWeek);
+  const weekWorkouts = workouts.filter((w) => {
+    const k = normalizeDateKey(w.date);
+    return Boolean(k && weekDateSet.has(k));
+  });
+  const sessionsFromStats = dateKeysInWeek.reduce(
+    (acc, k) => acc + Math.max(0, statsByDate[k]?.workoutsCount ?? 0),
+    0
+  );
+  const sessionsCount = Math.max(weekWorkouts.length, sessionsFromStats);
+
+  const workoutSummary =
+    totalWorkoutMinutes > 0 || sessionsCount > 0 || totalCaloriesBurned > 0
+      ? {
+          totalMinutes: totalWorkoutMinutes,
+          sessionsCount: Math.max(1, sessionsCount),
+          caloriesBurned: totalCaloriesBurned,
+        }
+      : null;
+
+  const periodGoals = (params.periodGoals || []).filter(
+    (pg) => pg.cadence === 'weekly' && pg.periodNumber === weekNumber
+  );
+  const weeklyGoals =
+    periodGoals.length > 0
+      ? {
+          completed: periodGoals.filter((g) => g.status === 'success').length,
+          total: periodGoals.length,
+          items: periodGoals.slice(0, 3).map((g) => ({
+            title: g.title,
+            completed: g.status === 'success',
+          })),
+        }
+      : null;
+
+  const nutritionDays = dateKeysInWeek
+    .map((k) => statsByDate[k])
+    .filter((s): s is DailyStats => Boolean(s && s.consumed > 0));
+  const nutritionSummary =
+    nutritionDays.length > 0
+      ? {
+          avgCalories: Math.round(
+            nutritionDays.reduce((acc, s) => acc + s.consumed, 0) / nutritionDays.length
+          ),
+          avgProteinG: Math.round(
+            nutritionDays.reduce((acc, s) => acc + (s.macros?.proteinG ?? 0), 0) /
+              nutritionDays.length
+          ),
+          loggedDays: nutritionDays.length,
+        }
+      : null;
+
+  const weekFasting = fasting.filter((f) => {
+    const k = normalizeDateKey(f.date);
+    return Boolean(k && weekDateSet.has(k) && (f.durationMin ?? 0) > 0);
+  });
+  const fastingSummary =
+    weekFasting.length > 0
+      ? {
+          avgHours:
+            Math.round(
+              (weekFasting.reduce((acc, f) => acc + (f.durationMin ?? 0) / 60, 0) /
+                weekFasting.length) *
+                10
+            ) / 10,
+          completedCount: weekFasting.filter((f) => f.status === 'completed').length,
+        }
+      : null;
+
+  const rawHandle = getNameHandle(params.userName);
+
+  return {
+    weekNumber,
+    dateRangeLabel,
+    elapsedDaysCount,
+    completedDaysCount,
+    consistencyPercent,
+    statusLabel,
+    difficultyLabel: difficultyLabel(params.difficulty),
+    streak: Math.max(0, params.streak || 0),
+    days,
+    workoutSummary,
+    weeklyGoals,
+    nutritionSummary,
+    fastingSummary,
+    handle: rawHandle ? `@${rawHandle}` : null,
   };
 }
 
@@ -255,6 +649,9 @@ export function buildChallengeSharePayload(params: {
   points?: number;
   periodGoals?: PeriodGoalProgress[];
   userName?: string | null;
+  dailyStatsByDate?: Record<string, DailyStats>;
+  recentWorkouts?: ShareWorkoutInput[];
+  achievementsCount?: number;
 }): ChallengeSharePayload {
   const totalDays = params.totalDays ?? 75;
   const clampedDay = Math.max(0, Math.min(totalDays, params.currentDay || 0));
@@ -296,6 +693,41 @@ export function buildChallengeSharePayload(params: {
     completedDaysFromLogs,
     dayGrid.filter((status) => status === 'success').length
   );
+  const consistencyPercent =
+    clampedDay > 0 ? Math.min(100, Math.round((completedDaysCount / clampedDay) * 100)) : 0;
+
+  const statsEntries = Object.values(params.dailyStatsByDate || {});
+  const statsMinutes = statsEntries.reduce(
+    (acc, s) => acc + Math.max(0, Math.round(s?.totalWorkoutMin ?? 0)),
+    0
+  );
+  const statsWorkouts = statsEntries.reduce(
+    (acc, s) => acc + Math.max(0, s?.workoutsCount ?? 0),
+    0
+  );
+  const listMinutes = (params.recentWorkouts || []).reduce(
+    (acc, w) => acc + Math.max(0, Math.round(w?.durationMin ?? 0)),
+    0
+  );
+  const totalWorkoutMinutes = Math.max(statsMinutes, listMinutes);
+  const totalWorkoutsCount = Math.max(statsWorkouts, (params.recentWorkouts || []).length);
+
+  const weightEntries = Object.entries(logs)
+    .filter(([, l]) => typeof l?.weight === 'number' && (l.weight ?? 0) > 0)
+    .sort(([a], [b]) => a.localeCompare(b));
+  const weightDeltaKg =
+    weightEntries.length >= 2
+      ? Math.round(
+          ((weightEntries[weightEntries.length - 1][1].weight ?? 0) -
+            (weightEntries[0][1].weight ?? 0)) *
+            10
+        ) / 10
+      : null;
+
+  const unlockedAchievementsCount =
+    typeof params.achievementsCount === 'number' && params.achievementsCount > 0
+      ? params.achievementsCount
+      : null;
 
   const currentWeekNumber = Math.floor((Math.max(1, clampedDay) - 1) / 7) + 1;
   const currentMonthNumber = Math.floor((Math.max(1, clampedDay) - 1) / 30) + 1;
@@ -314,10 +746,15 @@ export function buildChallengeSharePayload(params: {
     currentDay: clampedDay,
     totalDays,
     progressPercent,
+    consistencyPercent,
     difficultyLabel: difficultyLabel(params.difficulty),
     streak: Math.max(0, params.streak || 0),
     completedDaysCount,
     points: Math.max(0, params.points || 0),
+    totalWorkoutMinutes,
+    totalWorkoutsCount,
+    weightDeltaKg,
+    unlockedAchievementsCount,
     weeklySummary:
       weeklyGoals.length > 0
         ? {

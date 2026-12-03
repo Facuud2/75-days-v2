@@ -12,6 +12,7 @@ import {
   Coffee,
   ImagePlus,
   Loader2,
+  Maximize2,
   Moon,
   Pencil,
   Trash2,
@@ -119,7 +120,7 @@ function EditMealModalContent({
   const [portionAmount, setPortionAmount] = useState<number>(initialPortion.amount);
   const [isModified, setIsModified] = useState(false);
 
-  const [showPhotoMenu, setShowPhotoMenu] = useState(false);
+  const [isPhotoViewerOpen, setIsPhotoViewerOpen] = useState(false);
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [showExtraNutrients, setShowExtraNutrients] = useState(
     () => (meal.fiberG ?? 0) > 0 || (meal.sugarG ?? 0) > 0
@@ -144,11 +145,17 @@ function EditMealModalContent({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        if (isPhotoViewerOpen) {
+          setIsPhotoViewerOpen(false);
+        } else {
+          onClose();
+        }
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, isPhotoViewerOpen]);
 
   const handleAmountChange = (nextAmount: number) => {
     setPortionAmount(nextAmount);
@@ -223,7 +230,7 @@ function EditMealModalContent({
   const handlePhotoButtonClick = () => {
     if (isProcessingPhoto) return;
     if (formData.photoUrl) {
-      setShowPhotoMenu((prev) => !prev);
+      setIsPhotoViewerOpen(true);
     } else {
       photoInputRef.current?.click();
     }
@@ -235,7 +242,6 @@ function EditMealModalContent({
     if (!file) return;
 
     setIsProcessingPhoto(true);
-    setShowPhotoMenu(false);
     try {
       const compressed = await compressImageForAI(file, {
         maxDimension: 640,
@@ -251,7 +257,7 @@ function EditMealModalContent({
 
   const handleRemovePhoto = () => {
     setFormData((prev) => ({ ...prev, photoUrl: null }));
-    setShowPhotoMenu(false);
+    setIsPhotoViewerOpen(false);
   };
 
   const macroDistribution = useMemo(() => {
@@ -349,6 +355,7 @@ function EditMealModalContent({
     '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
   const content = (
+    <>
     <div
       className="mobile-sheet-root fixed inset-0 z-[100] flex items-end justify-center bg-black/65 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
@@ -441,7 +448,7 @@ function EditMealModalContent({
               <button
                 type="button"
                 onClick={handlePhotoButtonClick}
-                aria-label={formData.photoUrl ? 'Opciones de foto del plato' : 'Agregar foto del plato'}
+                aria-label={formData.photoUrl ? 'Ver foto del plato en grande' : 'Agregar foto del plato'}
                 className="group relative shrink-0 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:scale-95"
               >
                 {formData.photoUrl ? (
@@ -463,6 +470,8 @@ function EditMealModalContent({
                 >
                   {isProcessingPhoto ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : formData.photoUrl ? (
+                    <Maximize2 className="h-3 w-3" />
                   ) : (
                     <Camera className="h-3 w-3" />
                   )}
@@ -488,25 +497,6 @@ function EditMealModalContent({
                 />
               </div>
             </div>
-
-            {showPhotoMenu && formData.photoUrl ? (
-              <div className="flex items-center gap-2 pl-1">
-                <button
-                  type="button"
-                  onClick={() => photoInputRef.current?.click()}
-                  className="cursor-pointer rounded-full bg-[var(--surface-inset)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-card)] active:scale-95"
-                >
-                  Cambiar foto
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRemovePhoto}
-                  className="cursor-pointer rounded-full px-3 py-1 text-xs font-semibold text-[var(--status-danger)] transition-colors hover:bg-red-500/10 active:scale-95"
-                >
-                  Quitar foto
-                </button>
-              </div>
-            ) : null}
           </div>
 
           {/* 2. Compact Context: Single Segmented Meal Slot + Inline Metadata Row */}
@@ -789,6 +779,59 @@ function EditMealModalContent({
         </div>
       </div>
     </div>
+
+    {isPhotoViewerOpen && formData.photoUrl ? (
+      <div
+        className="fixed inset-0 z-[110] flex flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Foto del plato en grande"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setIsPhotoViewerOpen(false);
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setIsPhotoViewerOpen(false)}
+          aria-label="Cerrar vista ampliada"
+          className="fixed top-4 right-4 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 active:scale-95"
+        >
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={formData.photoUrl}
+          alt={formData.name || 'Foto del plato'}
+          className="max-h-[75dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+        />
+
+        {formData.name.trim() ? (
+          <p className="mt-3 max-w-md text-center text-sm font-semibold text-white/90">
+            {formData.name}
+          </p>
+        ) : null}
+
+        <div className="mt-4 flex items-center gap-2">
+          <button
+            type="button"
+            disabled={isProcessingPhoto}
+            onClick={() => photoInputRef.current?.click()}
+            className="cursor-pointer rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/25 active:scale-95 disabled:opacity-50"
+          >
+            Cambiar foto
+          </button>
+          <button
+            type="button"
+            onClick={handleRemovePhoto}
+            className="cursor-pointer rounded-full bg-red-500/20 px-3.5 py-1.5 text-xs font-semibold text-red-200 transition-colors hover:bg-red-500/30 active:scale-95"
+          >
+            Quitar foto
+          </button>
+        </div>
+      </div>
+    ) : null}
+    </>
   );
 
   if (typeof document === 'undefined') return content;
