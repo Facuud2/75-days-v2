@@ -195,14 +195,18 @@ function NutritionPageInner() {
     dailyGoal > 0 ? Math.round((consumed / dailyGoal) * 100) : 0;
   const progressPct = Math.min(100, Math.max(0, rawProgressPct));
 
-  const macros = effectiveStats?.macros ?? {
-    proteinG: 0,
-    carbG: 0,
-    fatG: 0,
-    fiberG: 0,
-    sugarG: 0,
-    goals: { proteinG: 150, carbG: 200, fatG: 65 },
-  };
+  const macros = useMemo(
+    () =>
+      effectiveStats?.macros ?? {
+        proteinG: 0,
+        carbG: 0,
+        fatG: 0,
+        fiberG: 0,
+        sugarG: 0,
+        goals: { proteinG: 150, carbG: 200, fatG: 65 },
+      },
+    [effectiveStats?.macros]
+  );
 
   const meals = useMemo(() => effectiveStats?.meals ?? [], [effectiveStats?.meals]);
 

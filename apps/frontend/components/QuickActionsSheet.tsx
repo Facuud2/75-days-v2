@@ -37,10 +37,7 @@ export default function QuickActionsSheet({
   const endFasting = useHealthStore((s) => s.endFasting);
   const [confirmBreakFast, setConfirmBreakFast] = useState(false);
   const [breakingFast, setBreakingFast] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen) setConfirmBreakFast(false);
-  }, [isOpen]);
+  const showConfirmBreakFast = isOpen && confirmBreakFast;
 
   const fastingElapsedLabel = activeFasting
     ? formatDurationShort(computeFastingClock(activeFasting).elapsedMinutes)
@@ -132,7 +129,7 @@ export default function QuickActionsSheet({
             </div>
 
             <div className="mt-4 grid gap-2">
-              {confirmBreakFast && activeFasting ? (
+              {showConfirmBreakFast && activeFasting ? (
                 <div className="space-y-3 rounded-2xl border border-[#b8d420]/35 bg-[var(--surface-inset)] p-4">
                   <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
                     <Flame size={16} className="text-[#b8d420]" aria-hidden="true" />

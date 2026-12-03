@@ -74,9 +74,8 @@ export default function MonthCalendarCard({
   const activeWeekIndex = Math.min(weekIndex, Math.max(0, weeks.length - 1));
   const activeWeek = weeks[activeWeekIndex] ?? [];
   const activeWeekNumber = activeWeek[0]?.weekNumber ?? activeWeekIndex + 1;
-  const weekGoals = useMemo(
-    () => (periodGoals || []).filter((pg) => pg.cadence === 'weekly' && pg.periodNumber === activeWeekNumber),
-    [periodGoals, activeWeekNumber],
+  const weekGoals = (periodGoals || []).filter(
+    (pg) => pg.cadence === 'weekly' && pg.periodNumber === activeWeekNumber,
   );
 
   const moveFocus = (targetDay: number) => {

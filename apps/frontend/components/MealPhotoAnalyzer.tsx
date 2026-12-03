@@ -167,7 +167,7 @@ export default function MealPhotoAnalyzer({
 
   useEffect(() => {
     if (!keepCameraAlive) {
-      stopCameraStream();
+      stopCameraTracks();
       return;
     }
 
@@ -232,7 +232,10 @@ export default function MealPhotoAnalyzer({
     return () => {
       cancelled = true;
     };
-  }, [keepCameraAlive, stopCameraStream]);
+  }, [keepCameraAlive, stopCameraTracks]);
+
+  const effectiveFlashOn = keepCameraAlive && flashOn;
+  const effectiveFlashSupported = keepCameraAlive && flashSupported;
 
   useEffect(() => {
     return () => {
@@ -704,8 +707,8 @@ export default function MealPhotoAnalyzer({
         <MealScannerCamera
           videoRef={videoRef}
           cameraStatus={cameraStatus}
-          flashOn={flashOn}
-          flashSupported={flashSupported}
+          flashOn={effectiveFlashOn}
+          flashSupported={effectiveFlashSupported}
           onToggleFlash={() => void handleToggleFlash()}
           onClose={onClose}
           onShutter={handleShutterPress}

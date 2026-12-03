@@ -57,7 +57,6 @@ export default function FastingActiveStage({
   const customGoalsTemplate = useChallengeStore((s) => s.customGoalsTemplate);
 
   useEffect(() => {
-    setNowMs(Date.now());
     const id = window.setInterval(() => {
       setNowMs(Date.now());
     }, 1000);

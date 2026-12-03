@@ -194,41 +194,51 @@ export default function Onboarding() {
     if (typeof window === 'undefined') return;
     if (hydratedDraftKey === draftStorageKey) return;
 
-    try {
-      const raw = sessionStorage.getItem(draftStorageKey);
-      if (raw) {
-        const draft = JSON.parse(raw);
-        if (typeof draft.step === 'number') {
-          setStep(Math.max(0, Math.min(totalSteps - 1, draft.step)));
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const raw = sessionStorage.getItem(draftStorageKey);
+        if (raw) {
+          const draft = JSON.parse(raw);
+          if (typeof draft.step === 'number') {
+            setStep(Math.max(0, Math.min(totalSteps - 1, draft.step)));
+          }
+          if (typeof draft.profileName === 'string' && draft.profileName.trim()) {
+            setProfileName(draft.profileName);
+          }
+          if (typeof draft.profileQuote === 'string') {
+            setProfileQuote(draft.profileQuote);
+          }
+          if (typeof draft.age === 'number') setAge(draft.age);
+          if (typeof draft.weight === 'number') setWeight(draft.weight);
+          if (draft.targetWeight === null || typeof draft.targetWeight === 'number') {
+            setTargetWeight(draft.targetWeight);
+          }
+          if (typeof draft.height === 'number') setHeight(draft.height);
+          if (typeof draft.skippedPhysicalData === 'boolean') {
+            setSkippedPhysicalData(draft.skippedPhysicalData);
+          }
+          if (Array.isArray(draft.selectedQuests)) setSelectedQuests(draft.selectedQuests);
+          if (Array.isArray(draft.pendingCustomQuests)) setPendingCustomQuests(draft.pendingCustomQuests);
+          if (draft.difficulty) setDifficulty(draft.difficulty);
+          if (Array.isArray(draft.customTasks)) setCustomTasks(draft.customTasks);
+          if (typeof draft.isAiPlanSheetOpen === 'boolean') {
+            setIsAiPlanSheetOpen(draft.isAiPlanSheetOpen);
+          }
         }
-        if (typeof draft.profileName === 'string' && draft.profileName.trim()) {
-          setProfileName(draft.profileName);
-        }
-        if (typeof draft.profileQuote === 'string') {
-          setProfileQuote(draft.profileQuote);
-        }
-        if (typeof draft.age === 'number') setAge(draft.age);
-        if (typeof draft.weight === 'number') setWeight(draft.weight);
-        if (draft.targetWeight === null || typeof draft.targetWeight === 'number') {
-          setTargetWeight(draft.targetWeight);
-        }
-        if (typeof draft.height === 'number') setHeight(draft.height);
-        if (typeof draft.skippedPhysicalData === 'boolean') {
-          setSkippedPhysicalData(draft.skippedPhysicalData);
-        }
-        if (Array.isArray(draft.selectedQuests)) setSelectedQuests(draft.selectedQuests);
-        if (Array.isArray(draft.pendingCustomQuests)) setPendingCustomQuests(draft.pendingCustomQuests);
-        if (draft.difficulty) setDifficulty(draft.difficulty);
-        if (Array.isArray(draft.customTasks)) setCustomTasks(draft.customTasks);
-        if (typeof draft.isAiPlanSheetOpen === 'boolean') {
-          setIsAiPlanSheetOpen(draft.isAiPlanSheetOpen);
+      } catch {
+        // Ignorar borrador corrupto
+      } finally {
+        if (!cancelled) {
+          setHydratedDraftKey(draftStorageKey);
         }
       }
-    } catch {
-      // Ignorar borrador corrupto
-    } finally {
-      setHydratedDraftKey(draftStorageKey);
-    }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [draftStorageKey, hydratedDraftKey, totalSteps]);
 
   useEffect(() => {

@@ -46,22 +46,18 @@ export function MealScannerConfirmation({
   onDone,
 }: MealScannerConfirmationProps) {
   const reduceMotion = useReducedMotion();
-  const [displayedDelta, setDisplayedDelta] = useState(
-    reduceMotion ? totals.calories : 0
-  );
-  const [showCoachBubble, setShowCoachBubble] = useState(Boolean(coachComment?.trim()));
+  const [animatedDelta, setAnimatedDelta] = useState(0);
+  const [dismissedComment, setDismissedComment] = useState<string | null>(null);
+  const trimmedComment = coachComment?.trim() || '';
+  const showCoachBubble = Boolean(trimmedComment) && dismissedComment !== trimmedComment;
+  const displayedDelta =
+    reduceMotion || totals.calories <= 0 ? Math.max(0, totals.calories) : animatedDelta;
 
   // Smooth +kcal counter animation
   useEffect(() => {
-    if (reduceMotion) {
-      setDisplayedDelta(totals.calories);
-      return;
-    }
+    if (reduceMotion) return;
     const target = Math.max(0, totals.calories);
-    if (target === 0) {
-      setDisplayedDelta(0);
-      return;
-    }
+    if (target === 0) return;
     const durationMs = 550;
     const start = performance.now();
     let rafId = 0;
@@ -70,7 +66,7 @@ export function MealScannerConfirmation({
       const elapsed = now - start;
       const t = Math.min(1, elapsed / durationMs);
       const eased = 1 - Math.pow(1 - t, 3);
-      setDisplayedDelta(Math.round(target * eased));
+      setAnimatedDelta(Math.round(target * eased));
       if (t < 1) {
         rafId = requestAnimationFrame(tick);
       }
@@ -81,14 +77,10 @@ export function MealScannerConfirmation({
 
   // Ephemeral AI coach speech bubble (auto-dismisses gently)
   useEffect(() => {
-    if (!coachComment?.trim()) {
-      setShowCoachBubble(false);
-      return;
-    }
-    setShowCoachBubble(true);
-    const timer = window.setTimeout(() => setShowCoachBubble(false), 5500);
+    if (!trimmedComment) return;
+    const timer = window.setTimeout(() => setDismissedComment(trimmedComment), 5500);
     return () => window.clearTimeout(timer);
-  }, [coachComment]);
+  }, [trimmedComment]);
 
   const dailyGoal = Math.max(1, Math.round(dailyProgress?.dailyGoal ?? 2000));
   const consumedAfter = Math.round(dailyProgress?.consumed ?? totals.calories);
@@ -172,10 +164,10 @@ export function MealScannerConfirmation({
             </div>
 
             <AnimatePresence>
-              {showCoachBubble && coachComment?.trim() ? (
+              {showCoachBubble ? (
                 <motion.button
                   type="button"
-                  onClick={() => setShowCoachBubble(false)}
+                  onClick={() => setDismissedComment(trimmedComment)}
                   initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.96 }}

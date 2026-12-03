@@ -52,9 +52,10 @@ export default function FoodScalePicker({
   const tickSpacing = TICK_SPACING_BY_UNIT[unit];
   const { min, max, step, majorEvery, midEvery } = cfg;
 
-  const [visualValue, setVisualValue] = useState(amount);
+  const [dragVisualValue, setVisualValue] = useState(amount);
   const [isDragging, setIsDragging] = useState(false);
   const [isCoasting, setIsCoasting] = useState(false);
+  const visualValue = isDragging || isCoasting ? dragVisualValue : amount;
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -83,12 +84,11 @@ export default function FoodScalePicker({
     };
   }, []);
 
-  // Keep dial synchronized when unit or amount changes externally (reset, unit switch)
+  // Keep dial refs synchronized when unit or amount changes externally (reset, unit switch)
   useEffect(() => {
     if (!isDragging && !isCoasting) {
       visualRef.current = amount;
       lastEmittedRef.current = amount;
-      setVisualValue(amount);
     }
   }, [amount, unit, isDragging, isCoasting]);
 

@@ -25,23 +25,21 @@ export function MealScannerPreparing({
   const [almostReady, setAlmostReady] = useState(false);
 
   useEffect(() => {
-    if (saveStatus !== 'saving') {
-      setAlmostReady(false);
-      return;
-    }
+    if (saveStatus !== 'saving') return;
     const timer = window.setTimeout(() => setAlmostReady(true), 650);
     return () => window.clearTimeout(timer);
   }, [saveStatus]);
 
+  const isAlmostReady = saveStatus === 'saving' && almostReady;
   const progressLength =
-    saveStatus === 'saved' ? 1 : almostReady ? 0.82 : 0.35;
+    saveStatus === 'saved' ? 1 : isAlmostReady ? 0.82 : 0.35;
 
   const statusText =
     saveStatus === 'error'
       ? 'No pudimos guardar tu comida'
       : saveStatus === 'saved'
         ? 'Casi listo...'
-        : almostReady
+        : isAlmostReady
           ? 'Casi listo...'
           : 'Preparando información...';
 
@@ -167,7 +165,10 @@ export function MealScannerPreparing({
               </button>
               <button
                 type="button"
-                onClick={onRetry}
+                onClick={() => {
+                  setAlmostReady(false);
+                  onRetry();
+                }}
                 className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--accent-fill)] px-4 text-[13px] font-semibold text-[var(--on-accent)] active:scale-95"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
