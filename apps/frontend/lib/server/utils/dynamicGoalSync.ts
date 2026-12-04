@@ -26,7 +26,7 @@ import {
 import { getPeriodPoints } from './periodRules';
 import { localChallengeDate, parseTimezoneOffset } from './challengeDate';
 
-export type DynamicSyncSource = 'workout' | 'nutrition' | 'weight';
+export type DynamicSyncSource = 'workout' | 'nutrition' | 'weight' | 'steps';
 
 export interface DynamicSyncResult {
   synced: boolean;
@@ -64,6 +64,11 @@ interface MealRow {
   fatG: number;
   fiberG: number;
   sugarG: number;
+}
+
+interface DailyStepsRow {
+  date: string;
+  steps: number;
 }
 
 const UPPER_BOUND_NUTRITION_REGEX =
@@ -117,6 +122,7 @@ function computeMetricValueForRange(params: {
   sportFilter: string | null;
   workouts: WorkoutRow[];
   meals: MealRow[];
+  dailySteps?: DailyStepsRow[];
   startDate: string;
   endDate: string;
   startWeight: number | null;
@@ -127,6 +133,7 @@ function computeMetricValueForRange(params: {
     sportFilter,
     workouts,
     meals,
+    dailySteps = [],
     startDate,
     endDate,
     startWeight,
@@ -147,7 +154,31 @@ function computeMetricValueForRange(params: {
       return roundDynamicValue(total);
     }
     case 'workout_steps': {
-      const total = inRangeWorkouts.reduce((acc, w) => acc + estimateStepsFromWorkout(w), 0);
+      if (sportFilter) {
+        const total = inRangeWorkouts.reduce((acc, w) => acc + estimateStepsFromWorkout(w), 0);
+        return Math.round(total);
+      }
+      const workoutStepsByDate = new Map<string, number>();
+      for (const w of inRangeWorkouts) {
+        workoutStepsByDate.set(
+          w.date,
+          (workoutStepsByDate.get(w.date) ?? 0) + estimateStepsFromWorkout(w)
+        );
+      }
+      const dailyStepsByDate = new Map<string, number>();
+      for (const s of dailySteps) {
+        if (s.date >= startDate && s.date <= endDate) {
+          dailyStepsByDate.set(s.date, Math.max(dailyStepsByDate.get(s.date) ?? 0, s.steps ?? 0));
+        }
+      }
+      const allDates = new Set<string>([
+        ...workoutStepsByDate.keys(),
+        ...dailyStepsByDate.keys(),
+      ]);
+      let total = 0;
+      for (const d of allDates) {
+        total += Math.max(dailyStepsByDate.get(d) ?? 0, workoutStepsByDate.get(d) ?? 0);
+      }
       return Math.round(total);
     }
     case 'workout_minutes': {
@@ -202,6 +233,9 @@ function sourceMatchesFilter(
   metricSource: DynamicMetricSource,
   allowedSources: Set<DynamicSyncSource>
 ): boolean {
+  if (metricSource === 'workout_steps') {
+    return allowedSources.has('workout') || allowedSources.has('steps');
+  }
   if (metricSource.startsWith('workout_')) return allowedSources.has('workout');
   if (metricSource.startsWith('nutrition_')) return allowedSources.has('nutrition');
   if (metricSource.startsWith('weight_')) return allowedSources.has('weight');
@@ -360,7 +394,8 @@ export async function syncHealthMetricsToGoals(params: {
   }
 
   // Fetch health data needed
-  const [workouts, meals, healthProfile, weightLogs] = await Promise.all([
+  const needsSteps = needsWorkout || allowedSources.has('steps');
+  const [workouts, meals, healthProfile, weightLogs, dailySteps] = await Promise.all([
     needsWorkout
       ? healthPrisma.workoutEntry.findMany({
           where: { userId, date: { gte: earliestDate, lte: date } },
@@ -401,6 +436,12 @@ export async function syncHealthMetricsToGoals(params: {
           select: { date: true, weight: true },
         })
       : Promise.resolve([] as Array<{ date: string; weight: number | null }>),
+    needsSteps && healthPrisma.dailySteps?.findMany
+      ? healthPrisma.dailySteps.findMany({
+          where: { userId, date: { gte: earliestDate, lte: date } },
+          select: { date: true, steps: true },
+        })
+      : Promise.resolve([] as DailyStepsRow[]),
   ]);
 
   const dailyCalorieGoal = healthProfile?.dailyCalorieGoal ?? 2000;
@@ -462,13 +503,18 @@ export async function syncHealthMetricsToGoals(params: {
         sportFilter,
         workouts,
         meals,
+        dailySteps,
         startDate: date,
         endDate: date,
         startWeight,
         currentWeight,
       });
       if (computed === null) continue;
-      if (metricSource === 'workout_steps' && computed <= (goal.currentValue ?? 0)) {
+      if (
+        metricSource === 'workout_steps' &&
+        !allowedSources.has('steps') &&
+        computed <= (goal.currentValue ?? 0)
+      ) {
         continue;
       }
 
@@ -597,13 +643,18 @@ export async function syncHealthMetricsToGoals(params: {
         sportFilter,
         workouts,
         meals,
+        dailySteps,
         startDate: pg.startDate,
         endDate: rangeEnd,
         startWeight,
         currentWeight,
       });
       if (computed === null) continue;
-      if (metricSource === 'workout_steps' && computed <= (pg.currentValue ?? 0)) {
+      if (
+        metricSource === 'workout_steps' &&
+        !allowedSources.has('steps') &&
+        computed <= (pg.currentValue ?? 0)
+      ) {
         continue;
       }
 
@@ -726,13 +777,18 @@ export async function syncHealthMetricsToGoals(params: {
           sportFilter,
           workouts,
           meals,
+          dailySteps,
           startDate: rangeStart,
           endDate: date,
           startWeight,
           currentWeight,
         });
         if (computed === null) continue;
-        if (metricSource === 'workout_steps' && computed <= prevValue) {
+        if (
+          metricSource === 'workout_steps' &&
+          !allowedSources.has('steps') &&
+          computed <= prevValue
+        ) {
           continue;
         }
 

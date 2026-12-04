@@ -131,17 +131,25 @@ export async function syncWorkoutsToChallengeGoals(params: {
 
   const dailyLog = challenge.dailyLogs[0];
 
-  const dayWorkouts = await healthPrisma.workoutEntry.findMany({
-    where: { userId, date },
-    select: {
-      id: true,
-      sport: true,
-      durationMin: true,
-      distanceKm: true,
-      environment: true,
-      linkedGoalId: true,
-    },
-  });
+  const [dayWorkouts, dailyStepsRow] = await Promise.all([
+    healthPrisma.workoutEntry.findMany({
+      where: { userId, date },
+      select: {
+        id: true,
+        sport: true,
+        durationMin: true,
+        distanceKm: true,
+        environment: true,
+        linkedGoalId: true,
+      },
+    }),
+    healthPrisma.dailySteps?.findUnique
+      ? healthPrisma.dailySteps.findUnique({
+          where: { userId_date: { userId, date } },
+          select: { steps: true },
+        })
+      : Promise.resolve(null),
+  ]);
 
   let updatedGoals: ComputedGoalUpdate[] = [];
   let updatedLog: WorkoutGoalSyncResult['updatedLog'];
@@ -149,7 +157,7 @@ export async function syncWorkoutsToChallengeGoals(params: {
   let challengePoints = challenge.points;
 
   if (dailyLog) {
-    let externalSteps = 0;
+    let externalSteps = Math.max(0, dailyStepsRow?.steps ?? 0);
     if (corePrisma.sideQuest?.findMany) {
       const quests = await corePrisma.sideQuest.findMany({
         where: { userId },

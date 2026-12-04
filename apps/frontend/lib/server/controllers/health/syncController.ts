@@ -1,6 +1,7 @@
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { fetchCachedSystemIngredients } from './customFoodController';
+import { computeEffectiveDaySteps, DEFAULT_DAILY_STEP_GOAL } from '../../../utils/steps';
 
 export const getHealthSync = async (
   req: ControllerRequest,
@@ -22,6 +23,7 @@ export const getHealthSync = async (
       meals,
       dayWorkouts,
       recentWorkouts,
+      dailyStepsRow,
       customFoods,
       systemIngredients,
     ] = await Promise.all([
@@ -42,6 +44,10 @@ export const getHealthSync = async (
           },
         },
       }),
+      prisma.dailySteps.findUnique({
+        where: { userId_date: { userId, date } },
+        select: { steps: true },
+      }),
       includeCatalog
         ? prisma.customFood.findMany({
             where: { userId },
@@ -58,8 +64,18 @@ export const getHealthSync = async (
     const fatG = meals.reduce((s, m) => s + m.fatG, 0);
     const fiberG = meals.reduce((s, m) => s + (m.fiberG ?? 0), 0);
     const sugarG = meals.reduce((s, m) => s + (m.sugarG ?? 0), 0);
-    const burned = dayWorkouts.reduce((s, w) => s + w.caloriesBurned, 0);
+    const workoutCalories = dayWorkouts.reduce((s, w) => s + w.caloriesBurned, 0);
     const workoutMin = dayWorkouts.reduce((s, w) => s + w.durationMin, 0);
+
+    const stepSummary = computeEffectiveDaySteps({
+      manualSteps: dailyStepsRow?.steps ?? 0,
+      workouts: dayWorkouts,
+      weightKg: profile?.weightKg,
+      heightCm: profile?.heightCm,
+    });
+    const stepGoal = profile?.dailyStepGoal ?? DEFAULT_DAILY_STEP_GOAL;
+    const stepCalories = stepSummary.extraStepCalories;
+    const burned = workoutCalories + stepCalories;
 
     const goal = profile?.dailyCalorieGoal ?? 2000;
     const netBalance = Math.round((consumed - burned) * 10) / 10;
@@ -68,6 +84,12 @@ export const getHealthSync = async (
       date,
       consumed: Math.round(consumed * 10) / 10,
       burned: Math.round(burned * 10) / 10,
+      workoutCalories: Math.round(workoutCalories * 10) / 10,
+      stepCalories: Math.round(stepCalories * 10) / 10,
+      steps: stepSummary.effectiveSteps,
+      manualSteps: stepSummary.manualSteps,
+      workoutSteps: stepSummary.workoutSteps,
+      stepGoal,
       netBalance,
       dailyGoal: goal,
       remainingToGoal: Math.round((goal - consumed) * 10) / 10,

@@ -89,8 +89,34 @@ export interface DailyStats {
   };
   workoutsCount: number;
   totalWorkoutMin: number;
+  steps?: number;
+  manualSteps?: number;
+  workoutSteps?: number;
+  stepGoal?: number;
+  stepCalories?: number;
+  workoutCalories?: number;
   meals: Meal[];
   fastingSessions?: FastingSession[];
+}
+
+export interface DailyStepsResponse {
+  date: string;
+  stepGoal: number;
+  source: string;
+  manualSteps: number;
+  workoutSteps: number;
+  effectiveSteps: number;
+  extraSteps: number;
+  extraStepCalories: number;
+  goalSync?: any;
+}
+
+export interface LogStepsPayload {
+  date: string;
+  steps: number;
+  mode?: 'set' | 'add';
+  source?: 'manual' | 'workout' | 'strava' | 'apple_health' | 'health_connect';
+  timezoneOffset?: number;
 }
 
 export interface Ingredient {
@@ -637,6 +663,21 @@ export const healthService = {
       }
     );
   },
+
+  getSteps: (date: string) =>
+    healthClient<DailyStepsResponse>(`/steps?date=${encodeURIComponent(date)}`),
+
+  logSteps: (payload: LogStepsPayload) =>
+    healthClient<DailyStepsResponse>('/steps', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  updateStepGoal: (dailyStepGoal: number) =>
+    healthClient<{ dailyStepGoal: number }>('/steps/goal', {
+      method: 'PUT',
+      body: JSON.stringify({ dailyStepGoal }),
+    }),
 };
 
 export type TrainingPlanScheduleType = 'daily' | 'weekly' | 'sequential';

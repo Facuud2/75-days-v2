@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from 'react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { Check, ChevronLeft, ChevronRight, Circle, Flame, Trophy } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Circle, Flame, Footprints, Trophy } from 'lucide-react';
 import type { ChallengeDay } from '@/lib/calendar/challengeDays';
 import { formatDurationShort } from '@/lib/utils/fasting';
 import { useChallengeStore } from '@/store/useChallengeStore';
@@ -216,7 +216,16 @@ export default function SelectedDayPanel({
         })}
       </div>
 
-      {/* Línea compacta de comidas / ayuno / nota si existen */}
+      {/* Línea compacta de pasos / comidas / ayuno / nota si existen */}
+      {!isFuture && dayNutrition && (dayNutrition.steps ?? 0) > 0 && (
+        <p className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)] tabular-nums">
+          <Footprints size={12} className="shrink-0 text-emerald-500" aria-hidden="true" />
+          <span>
+            Pasos: {(dayNutrition.steps ?? 0).toLocaleString('es-AR')} /{' '}
+            {(dayNutrition.stepGoal ?? 8000).toLocaleString('es-AR')}
+          </span>
+        </p>
+      )}
       {!isFuture && dayNutrition && dayNutrition.meals.length > 0 && (
         <p className="mt-2.5 truncate text-[11px] text-[var(--text-muted)]">
           Comidas: {dayNutrition.meals.map((m) => m.name).join(', ')}

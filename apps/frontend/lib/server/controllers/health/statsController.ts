@@ -1,6 +1,7 @@
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { isValidCalendarDate, isValidYearMonth } from '../../utils/validation';
+import { computeEffectiveDaySteps, DEFAULT_DAILY_STEP_GOAL } from '../../../utils/steps';
 
 function dateRange(start: string, days: number): string[] {
   const result: string[] = [];
@@ -22,8 +23,12 @@ function formatDaySummaryFromLists(
     proteinGoalG: number;
     carbGoalG: number;
     fatGoalG: number;
+    dailyStepGoal?: number;
+    weightKg?: number;
+    heightCm?: number;
   } | null,
-  fastingSessions: any[] = []
+  fastingSessions: any[] = [],
+  dailyStepsRow: { steps: number } | null = null
 ) {
   const consumed = meals.reduce((s, m) => s + m.calories, 0);
   const proteinG = meals.reduce((s, m) => s + m.proteinG, 0);
@@ -31,8 +36,18 @@ function formatDaySummaryFromLists(
   const fatG = meals.reduce((s, m) => s + m.fatG, 0);
   const fiberG = meals.reduce((s, m) => s + (m.fiberG ?? 0), 0);
   const sugarG = meals.reduce((s, m) => s + (m.sugarG ?? 0), 0);
-  const burned = workouts.reduce((s, w) => s + w.caloriesBurned, 0);
+  const workoutCalories = workouts.reduce((s, w) => s + w.caloriesBurned, 0);
   const workoutMin = workouts.reduce((s, w) => s + w.durationMin, 0);
+
+  const stepSummary = computeEffectiveDaySteps({
+    manualSteps: dailyStepsRow?.steps ?? 0,
+    workouts,
+    weightKg: profile?.weightKg,
+    heightCm: profile?.heightCm,
+  });
+  const stepGoal = profile?.dailyStepGoal ?? DEFAULT_DAILY_STEP_GOAL;
+  const stepCalories = stepSummary.extraStepCalories;
+  const burned = workoutCalories + stepCalories;
 
   const goal = profile?.dailyCalorieGoal ?? 2000;
   const netBalance = Math.round((consumed - burned) * 10) / 10;
@@ -41,6 +56,12 @@ function formatDaySummaryFromLists(
     date,
     consumed: Math.round(consumed * 10) / 10,
     burned: Math.round(burned * 10) / 10,
+    workoutCalories: Math.round(workoutCalories * 10) / 10,
+    stepCalories: Math.round(stepCalories * 10) / 10,
+    steps: stepSummary.effectiveSteps,
+    manualSteps: stepSummary.manualSteps,
+    workoutSteps: stepSummary.workoutSteps,
+    stepGoal,
     netBalance,
     dailyGoal: goal,
     remainingToGoal: Math.round((goal - consumed) * 10) / 10,
@@ -96,7 +117,7 @@ async function buildRangeSummaries(userId: string, dates: string[]) {
   const startDate = dates[0];
   const endDate = dates[dates.length - 1];
 
-  const [profile, allMeals, allWorkouts, allFasts] = await Promise.all([
+  const [profile, allMeals, allWorkouts, allFasts, allSteps] = await Promise.all([
     prisma.userHealthProfile.findUnique({
       where: { userId },
       select: {
@@ -104,6 +125,9 @@ async function buildRangeSummaries(userId: string, dates: string[]) {
         proteinGoalG: true,
         carbGoalG: true,
         fatGoalG: true,
+        dailyStepGoal: true,
+        weightKg: true,
+        heightCm: true,
       },
     }),
     // Exclude Base64 photoUrl blobs from multi-day range summaries (weekly/monthly)
@@ -129,7 +153,9 @@ async function buildRangeSummaries(userId: string, dates: string[]) {
       where: { userId, date: { gte: startDate, lte: endDate } },
       select: {
         date: true,
+        sport: true,
         durationMin: true,
+        distanceKm: true,
         caloriesBurned: true,
       },
     }),
@@ -140,6 +166,10 @@ async function buildRangeSummaries(userId: string, dates: string[]) {
         status: { in: ['active', 'completed', 'capped'] },
       },
       orderBy: { startedAt: 'asc' },
+    }),
+    prisma.dailySteps.findMany({
+      where: { userId, date: { gte: startDate, lte: endDate } },
+      select: { date: true, steps: true },
     }),
   ]);
 
@@ -164,13 +194,19 @@ async function buildRangeSummaries(userId: string, dates: string[]) {
     else fastsByDate.set(fast.date, [fast]);
   }
 
+  const stepsByDate = new Map<string, { steps: number }>();
+  for (const row of allSteps) {
+    stepsByDate.set(row.date, row);
+  }
+
   return dates.map((d) =>
     formatDaySummaryFromLists(
       d,
       mealsByDate.get(d) ?? [],
       workoutsByDate.get(d) ?? [],
       profile,
-      fastsByDate.get(d) ?? []
+      fastsByDate.get(d) ?? [],
+      stepsByDate.get(d) ?? null
     )
   );
 }
@@ -187,7 +223,7 @@ export const getDailyStats = async (
     return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
   }
 
-  const [profile, meals, workouts, fastingSessions] = await Promise.all([
+  const [profile, meals, workouts, fastingSessions, dailyStepsRow] = await Promise.all([
     prisma.userHealthProfile.findUnique({
       where: { userId },
       select: {
@@ -195,6 +231,9 @@ export const getDailyStats = async (
         proteinGoalG: true,
         carbGoalG: true,
         fatGoalG: true,
+        dailyStepGoal: true,
+        weightKg: true,
+        heightCm: true,
       },
     }),
     prisma.mealEntry.findMany({
@@ -204,7 +243,9 @@ export const getDailyStats = async (
     prisma.workoutEntry.findMany({
       where: { userId, date },
       select: {
+        sport: true,
         durationMin: true,
+        distanceKm: true,
         caloriesBurned: true,
       },
     }),
@@ -216,9 +257,20 @@ export const getDailyStats = async (
       },
       orderBy: { startedAt: 'asc' },
     }),
+    prisma.dailySteps.findUnique({
+      where: { userId_date: { userId, date } },
+      select: { steps: true },
+    }),
   ]);
 
-  const summary = formatDaySummaryFromLists(date, meals, workouts, profile, fastingSessions);
+  const summary = formatDaySummaryFromLists(
+    date,
+    meals,
+    workouts,
+    profile,
+    fastingSessions,
+    dailyStepsRow
+  );
   return res.json(summary);
 };
 
@@ -243,11 +295,21 @@ export const getWeeklyStats = async (
       consumed: acc.consumed + d.consumed,
       burned: acc.burned + d.burned,
       totalWorkoutMin: acc.totalWorkoutMin + d.totalWorkoutMin,
+      totalSteps: acc.totalSteps + d.steps,
+      daysMetStepGoal: acc.daysMetStepGoal + (d.steps >= d.stepGoal ? 1 : 0),
     }),
-    { consumed: 0, burned: 0, totalWorkoutMin: 0 }
+    { consumed: 0, burned: 0, totalWorkoutMin: 0, totalSteps: 0, daysMetStepGoal: 0 }
   );
 
-  return res.json({ startDate, endDate: dates[6], totals, days });
+  return res.json({
+    startDate,
+    endDate: dates[6],
+    totals: {
+      ...totals,
+      avgSteps: Math.round(totals.totalSteps / days.length),
+    },
+    days,
+  });
 };
 
 export const getMonthlyStats = async (
@@ -275,9 +337,19 @@ export const getMonthlyStats = async (
       consumed: acc.consumed + d.consumed,
       burned: acc.burned + d.burned,
       totalWorkoutMin: acc.totalWorkoutMin + d.totalWorkoutMin,
+      totalSteps: acc.totalSteps + d.steps,
+      daysMetStepGoal: acc.daysMetStepGoal + (d.steps >= d.stepGoal ? 1 : 0),
     }),
-    { consumed: 0, burned: 0, totalWorkoutMin: 0 }
+    { consumed: 0, burned: 0, totalWorkoutMin: 0, totalSteps: 0, daysMetStepGoal: 0 }
   );
 
-  return res.json({ month, daysInMonth, totals, days });
+  return res.json({
+    month,
+    daysInMonth,
+    totals: {
+      ...totals,
+      avgSteps: days.length > 0 ? Math.round(totals.totalSteps / days.length) : 0,
+    },
+    days,
+  });
 };

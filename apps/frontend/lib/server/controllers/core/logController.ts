@@ -1,6 +1,6 @@
 import { format, parseISO, subDays } from 'date-fns';
 import { z } from 'zod';
-import { getCorePrisma } from '../../db';
+import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
@@ -11,6 +11,8 @@ import {
 } from '../../utils/periodRules';
 import { isSafeImageUrl } from '../../utils/validation';
 import { MAX_DAILY_PROGRESS_PHOTOS } from '../../../utils/progressPhotos';
+import { detectMetricSource } from '../../../utils/goalInference';
+import { estimateCaloriesFromSteps, MAX_DAILY_STEPS } from '../../../utils/steps';
 
 function getTodayStrFromRequest(req: ControllerRequest): string {
   const rawTz =
@@ -360,8 +362,41 @@ export const updateGoalStatus = async (
         goals: sortDailyGoals(updatedGoals, _challenge.customGoalsTemplate),
       };
 
-      return { updatedLog, streak, points };
+      return { updatedLog, streak, points, targetGoal, nextCurrentValue: nextProgress.currentValue };
     });
+
+    // Bidirectional sync: if the user edited a numeric steps DailyGoal directly, mirror to universal DailySteps
+    try {
+      if (result.targetGoal && (result.targetGoal.measurementType || 'boolean') !== 'boolean') {
+        const metric = detectMetricSource(
+          result.targetGoal.title,
+          result.targetGoal.description,
+          result.targetGoal.targetUnit
+        );
+        if (metric.metricSource === 'workout_steps' && !metric.sportFilter) {
+          const healthPrisma = getHealthPrisma();
+          if (healthPrisma.dailySteps?.upsert) {
+            const clampedSteps = Math.max(0, Math.min(MAX_DAILY_STEPS, Math.round(result.nextCurrentValue)));
+            const profile = await healthPrisma.userHealthProfile.findUnique({
+              where: { userId },
+              select: { weightKg: true, heightCm: true },
+            });
+            const caloriesBurned = estimateCaloriesFromSteps(
+              clampedSteps,
+              profile?.weightKg ?? 70,
+              profile?.heightCm ?? 170
+            );
+            await healthPrisma.dailySteps.upsert({
+              where: { userId_date: { userId, date } },
+              update: { steps: clampedSteps, source: 'manual', caloriesBurned },
+              create: { userId, date, steps: clampedSteps, source: 'manual', caloriesBurned },
+            });
+          }
+        }
+      }
+    } catch (stepSyncErr) {
+      console.warn('[logController.updateGoalStatus] universal steps sync skipped:', stepSyncErr);
+    }
 
     return res.json({
       ...result.updatedLog,

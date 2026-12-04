@@ -20,6 +20,10 @@ interface UIState {
   isLogWeightModalOpen: boolean;
   openLogWeightModal: () => void;
   closeLogWeightModal: () => void;
+  isLogStepsSheetOpen: boolean;
+  logStepsDate: string | null;
+  openLogStepsSheet: (date?: string) => void;
+  closeLogStepsSheet: () => void;
   isTutorialOpen: boolean;
   openTutorial: () => void;
   closeTutorial: () => void;
@@ -50,6 +54,12 @@ export const useUIStore = create<UIState>((set) => ({
   isLogWeightModalOpen: false,
   openLogWeightModal: () => set({ isLogWeightModalOpen: true }),
   closeLogWeightModal: () => set({ isLogWeightModalOpen: false }),
+  isLogStepsSheetOpen: false,
+  logStepsDate: null,
+  openLogStepsSheet: (date) =>
+    set({ isLogStepsSheetOpen: true, logStepsDate: date ?? null }),
+  closeLogStepsSheet: () =>
+    set({ isLogStepsSheetOpen: false, logStepsDate: null }),
   isTutorialOpen: false,
   openTutorial: () => set({ isTutorialOpen: true }),
   closeTutorial: () => set({ isTutorialOpen: false }),

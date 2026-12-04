@@ -16,6 +16,7 @@ model UserHealthProfile {
   proteinGoalG     Float    @default(150)
   carbGoalG        Float    @default(200)
   fatGoalG         Float    @default(65)
+  dailyStepGoal    Int      @default(8000)
   weightKg         Float    @default(70)
   heightCm         Float    @default(170)
 
@@ -298,4 +299,18 @@ model FastingSession {
   @@index([userId, status])
   @@index([userId, date])
   @@index([userId, startedAt])
+}
+
+model DailySteps {
+  id             String   @id @default(uuid())
+  userId         String
+  date           String   // YYYY-MM-DD
+  steps          Int      @default(0)
+  source         String   @default("manual") // manual | workout | strava | apple_health | health_connect
+  caloriesBurned Float    @default(0)
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+
+  @@unique([userId, date])
+  @@index([userId, date])
 }

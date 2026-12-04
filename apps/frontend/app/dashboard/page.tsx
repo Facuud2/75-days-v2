@@ -49,6 +49,7 @@ import {
   Share2,
   ChevronRight,
   Flame,
+  Footprints,
 } from 'lucide-react';
 import { computeFastingClock, formatDurationShort } from '@/lib/utils/fasting';
 import { useRouter } from 'next/navigation';
@@ -140,7 +141,7 @@ export default function Dashboard() {
     progressQuest,
     isLoading: isQuestsLoading,
   } = useQuestStore();
-  const { openPlansModal, openLogWeightModal, isTutorialOpen, openTutorial, closeTutorial } = useUIStore();
+  const { openPlansModal, openLogWeightModal, openLogStepsSheet, isTutorialOpen, openTutorial, closeTutorial } = useUIStore();
   const {
     dailyStatsByDate,
     recentWorkouts,
@@ -354,14 +355,18 @@ export default function Dashboard() {
                 );
               }
               const exClass = classifyExerciseGoal(goal);
-              if (exClass.isExerciseGoal && todayWorkouts.length > 0) {
+              const universalSteps = todayStats?.steps ?? 0;
+              if (exClass.isExerciseGoal && (todayWorkouts.length > 0 || (exClass.altRequiredSteps && universalSteps > 0))) {
                 const matching = todayWorkouts.filter((w) => {
                   if (w.linkedGoalId) return w.linkedGoalId === goal.id;
                   if (exClass.environmentReq === 'any') return true;
                   return resolveEffectiveEnvironment(w.sport, w.environment) === exClass.environmentReq;
                 });
                 const mins = matching.reduce((acc, w) => acc + (Number(w.durationMin) || 0), 0);
-                const steps = matching.reduce((acc, w) => acc + estimateWorkoutStepsForSync(w), 0);
+                const workoutSteps = matching.reduce((acc, w) => acc + estimateWorkoutStepsForSync(w), 0);
+                const steps = exClass.altRequiredSteps
+                  ? Math.max(workoutSteps, universalSteps)
+                  : workoutSteps;
                 if (mins > 0 || steps > 0) {
                   const envLabel =
                     exClass.environmentReq === 'outdoor'
@@ -370,7 +375,9 @@ export default function Dashboard() {
                         ? ' indoor'
                         : '';
                   const metBySteps =
-                    exClass.altRequiredSteps && steps >= exClass.altRequiredSteps;
+                    Boolean(exClass.altRequiredSteps && steps >= exClass.altRequiredSteps);
+                  const showStepsProgress =
+                    metBySteps || (mins === 0 && Boolean(exClass.altRequiredSteps && steps > 0));
                   return (
                     <span
                       className={`mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
@@ -379,10 +386,14 @@ export default function Dashboard() {
                           : 'bg-[var(--surface-inset)] text-[var(--text-secondary)]'
                       }`}
                     >
-                      <Dumbbell className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      {showStepsProgress ? (
+                        <Footprints className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Dumbbell className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      )}
                       <span className="truncate">
-                        {metBySteps
-                          ? `Fitness · ${steps.toLocaleString('es-AR')} pasos`
+                        {showStepsProgress
+                          ? `Pasos · ${steps.toLocaleString('es-AR')} / ${exClass.altRequiredSteps!.toLocaleString('es-AR')} pasos`
                           : `Fitness · ${mins} / ${exClass.requiredMinutes} min${envLabel}`}
                       </span>
                     </span>
@@ -910,6 +921,23 @@ export default function Dashboard() {
               />
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => openLogStepsSheet(todayStr)}
+            className="mt-3 flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-left transition-colors hover:bg-[var(--surface-raised)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Footprints className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
+              <span className="truncate text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
+                {(todayStats?.steps ?? 0).toLocaleString('es-AR')} /{' '}
+                {(todayStats?.stepGoal ?? 8000).toLocaleString('es-AR')} pasos
+              </span>
+            </span>
+            <span className="shrink-0 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              {todayStats?.steps ? 'Editar' : '+ Sumar'}
+            </span>
+          </button>
 
           <div className="mt-3.5 border-t border-[var(--divider)] pt-3.5 sm:mt-5 sm:pt-5">
             <div className="flex items-center justify-between gap-3">

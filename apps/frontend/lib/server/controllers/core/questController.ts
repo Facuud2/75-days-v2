@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { getCorePrisma } from '../../db';
+import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import {
@@ -10,7 +10,8 @@ import {
   getTaskPeriodTarget,
   isDynamicSideQuestTask,
 } from '../../utils/sideQuestRules';
-import { inferGoalMeasurement, roundDynamicValue } from '../../../utils/goalInference';
+import { detectMetricSource, inferGoalMeasurement, roundDynamicValue } from '../../../utils/goalInference';
+import { estimateCaloriesFromSteps, MAX_DAILY_STEPS } from '../../../utils/steps';
 import {
   SIDE_QUEST_DAY_BONUS_POINTS,
   SIDE_QUEST_RUN_BONUS_POINTS,
@@ -579,6 +580,41 @@ export const toggleQuestTask = async (
       });
     } catch (syncError) {
       console.warn('[questController.toggleQuestTask.challengeSync]', syncError);
+    }
+
+    // Bidirectional sync: if a daily steps side quest task was updated, mirror to universal DailySteps
+    try {
+      if ((task.frequency ?? 'daily') === 'daily') {
+        const metric = detectMetricSource(task.title, task.description, task.targetUnit);
+        if (metric.metricSource === 'workout_steps' && !metric.sportFilter) {
+          const healthPrisma = getHealthPrisma();
+          if (healthPrisma.dailySteps?.upsert) {
+            const clampedSteps = Math.max(0, Math.min(MAX_DAILY_STEPS, Math.round(nextValue)));
+            const profile = await healthPrisma.userHealthProfile.findUnique({
+              where: { userId: req.user!.id },
+              select: { weightKg: true, heightCm: true },
+            });
+            const caloriesBurned = estimateCaloriesFromSteps(
+              clampedSteps,
+              profile?.weightKg ?? 70,
+              profile?.heightCm ?? 170
+            );
+            await healthPrisma.dailySteps.upsert({
+              where: { userId_date: { userId: req.user!.id, date: targetDateStr } },
+              update: { steps: clampedSteps, source: 'manual', caloriesBurned },
+              create: {
+                userId: req.user!.id,
+                date: targetDateStr,
+                steps: clampedSteps,
+                source: 'manual',
+                caloriesBurned,
+              },
+            });
+          }
+        }
+      }
+    } catch (stepSyncErr) {
+      console.warn('[questController.toggleQuestTask] universal steps sync skipped:', stepSyncErr);
     }
 
     const updatedQuest = {

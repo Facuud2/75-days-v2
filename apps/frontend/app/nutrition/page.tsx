@@ -152,6 +152,7 @@ function NutritionPageInner() {
   const logMealOptimistic = useHealthStore((s) => s.logMealOptimistic);
   const applyMealRoutineToDate = useHealthStore((s) => s.applyMealRoutineToDate);
   const openLogWorkoutModal = useUIStore((s) => s.openLogWorkoutModal);
+  const openLogStepsSheet = useUIStore((s) => s.openLogStepsSheet);
 
   const { stats: effectiveStats, mealRoutines: effectiveMealRoutines } = useMemo(
     () =>
@@ -212,10 +213,10 @@ function NutritionPageInner() {
 
   const burned = Math.round(effectiveStats?.burned ?? 0);
   const workoutsCount = effectiveStats?.workoutsCount ?? 0;
-  // Meta alcanzada por quema: se muestra cuando hay actividad física registrada.
-  const goalReached = workoutsCount > 0 ? burned : 0;
-  // Pasos: el backend aún no expone este dato; se mantiene en 0 hasta integrarlo.
-  const steps = 0;
+  const steps = effectiveStats?.steps ?? 0;
+  const stepGoal = effectiveStats?.stepGoal ?? 8000;
+  // Meta alcanzada por quema: se muestra cuando hay actividad física o meta de pasos alcanzada.
+  const goalReached = workoutsCount > 0 || steps >= stepGoal ? burned : 0;
 
   const mealsForPhotos = useMemo(() => meals.slice(0, 5), [meals]);
 
@@ -912,8 +913,10 @@ function NutritionPageInner() {
           caloriesBurned={burned}
           goalReached={goalReached}
           steps={steps}
+          stepGoal={stepGoal}
           workoutsCount={workoutsCount}
-          onPressAdd={openLogWorkoutModal}
+          onPressAdd={() => openLogWorkoutModal()}
+          onPressSteps={() => openLogStepsSheet(selectedDate)}
         />
 
         {/* Card 3: Plan de comidas con pills por turno */}

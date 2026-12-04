@@ -37,6 +37,7 @@ const GoalsSchema = z.object({
   proteinGoalG: z.number().positive().max(2000).optional(),
   carbGoalG: z.number().positive().max(2000).optional(),
   fatGoalG: z.number().positive().max(2000).optional(),
+  dailyStepGoal: z.number().int().min(1000).max(100000).optional(),
   weightKg: z.number().min(20).max(500).optional(),
 }).strict();
 
@@ -47,6 +48,7 @@ const PUBLIC_HEALTH_PROFILE_SELECT = {
   proteinGoalG: true,
   carbGoalG: true,
   fatGoalG: true,
+  dailyStepGoal: true,
   weightKg: true,
   heightCm: true,
   stravaAthleteId: true,

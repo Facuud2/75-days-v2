@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'motion/react';
-import { Apple, ChevronRight, Dumbbell, Flame, Target, X } from 'lucide-react';
+import { Apple, ChevronRight, Dumbbell, Flame, Footprints, Target, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useHealthStore } from '@/store/useHealthStore';
 import { computeFastingClock, formatDurationShort } from '@/lib/utils/fasting';
+import { getLocalDateString } from '@/lib/utils/date';
+import { DEFAULT_DAILY_STEP_GOAL } from '@/lib/utils/steps';
 import {
   REDUCED_MOTION_TRANSITION,
   SHEET_ENTER_SPRING,
@@ -19,6 +21,7 @@ interface QuickActionsSheetProps {
   onClose: () => void;
   onMeal: () => void;
   onWorkout: () => void;
+  onSteps: () => void;
   onPlans: () => void;
 }
 
@@ -28,6 +31,7 @@ export default function QuickActionsSheet({
   onClose,
   onMeal,
   onWorkout,
+  onSteps,
   onPlans,
 }: QuickActionsSheetProps) {
   const previousFocusedElement = useRef<HTMLElement | null>(null);
@@ -35,6 +39,10 @@ export default function QuickActionsSheet({
   const reduceMotion = useReducedMotion();
   const activeFasting = useHealthStore((s) => s.activeFasting);
   const endFasting = useHealthStore((s) => s.endFasting);
+  const todayStr = getLocalDateString();
+  const todayStats = useHealthStore((s) => s.dailyStatsByDate[todayStr]);
+  const todaySteps = todayStats?.steps ?? 0;
+  const stepGoal = todayStats?.stepGoal ?? DEFAULT_DAILY_STEP_GOAL;
   const [confirmBreakFast, setConfirmBreakFast] = useState(false);
   const [breakingFast, setBreakingFast] = useState(false);
   const showConfirmBreakFast = isOpen && confirmBreakFast;
@@ -227,6 +235,29 @@ export default function QuickActionsSheet({
 
                   <button
                     type="button"
+                    onClick={() => handleAction(onSteps)}
+                    className="flex min-h-[60px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 text-left transition-colors hover:bg-[var(--surface-raised)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
+                        <Footprints size={20} strokeWidth={2} aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                          Registrar pasos
+                        </span>
+                        <span className="mt-0.5 block text-xs text-[var(--text-muted)] tabular-nums">
+                          {todaySteps > 0
+                            ? `${todaySteps.toLocaleString('es-AR')} / ${stepGoal.toLocaleString('es-AR')} pasos hoy`
+                            : `Meta global: ${stepGoal.toLocaleString('es-AR')} pasos`}
+                        </span>
+                      </span>
+                    </span>
+                    <ChevronRight size={17} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => handleAction(onPlans)}
                     className="flex min-h-[56px] cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 text-left transition-colors hover:bg-[var(--surface-inset)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                   >
@@ -247,9 +278,33 @@ export default function QuickActionsSheet({
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => handleAction(onPlans)}
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleAction(onSteps)}
+                    className="flex min-h-[60px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 text-left transition-colors hover:bg-[var(--surface-raised)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
+                        <Footprints size={20} strokeWidth={2} aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                          Registrar pasos
+                        </span>
+                        <span className="mt-0.5 block text-xs text-[var(--text-muted)] tabular-nums">
+                          {todaySteps > 0
+                            ? `${todaySteps.toLocaleString('es-AR')} / ${stepGoal.toLocaleString('es-AR')} pasos hoy`
+                            : `Meta global: ${stepGoal.toLocaleString('es-AR')} pasos`}
+                        </span>
+                      </span>
+                    </span>
+                    <ChevronRight size={17} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAction(onPlans)}
                   className="flex min-h-[64px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--accent-fill)]/35 bg-[var(--accent-fill)]/10 px-3.5 text-left transition-colors hover:bg-[var(--accent-fill)]/15 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                 >
                   <span className="flex min-w-0 items-center gap-3">
@@ -267,6 +322,7 @@ export default function QuickActionsSheet({
                   </span>
                   <ChevronRight size={17} className="shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
                 </button>
+                </>
               )}
             </div>
           </motion.div>

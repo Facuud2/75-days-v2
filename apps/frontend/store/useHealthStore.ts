@@ -123,6 +123,9 @@ interface HealthStoreState {
   updateWorkoutOptimistic: (id: string, payload: LogWorkoutPayload) => Promise<void>;
   deleteWorkoutOptimistic: (id: string, date: string) => Promise<void>;
 
+  logStepsOptimistic: (payload: { date: string; steps: number; mode?: 'set' | 'add' }) => Promise<void>;
+  updateStepGoal: (dailyStepGoal: number) => Promise<void>;
+
   createCustomFoodOptimistic: (
     payload: CreateCustomFoodPayload,
     computedMacros: { calories: number; proteinG: number; carbG: number; fatG: number }
@@ -155,6 +158,12 @@ function createEmptyDailyStats(date: string): DailyStats {
     },
     workoutsCount: 0,
     totalWorkoutMin: 0,
+    steps: 0,
+    manualSteps: 0,
+    workoutSteps: 0,
+    stepGoal: 8000,
+    stepCalories: 0,
+    workoutCalories: 0,
     meals: [],
   };
 }
@@ -960,6 +969,75 @@ export const useHealthStore = create<HealthStoreState>()(
       },
 
       clearAutoCappedFasting: () => set({ autoCappedFasting: null }),
+
+      logStepsOptimistic: async ({ date, steps, mode = 'set' }) => {
+        const prevMap = get().dailyStatsByDate;
+        const current = prevMap[date] ?? createEmptyDailyStats(date);
+        const workoutSteps = current.workoutSteps ?? 0;
+        const prevEffective = current.steps ?? 0;
+        const targetManual =
+          mode === 'add' ? Math.max(0, prevEffective + steps) : Math.max(0, steps);
+        const nextEffective = Math.max(targetManual, workoutSteps);
+
+        set({
+          dailyStatsByDate: {
+            ...prevMap,
+            [date]: {
+              ...current,
+              steps: nextEffective,
+              manualSteps: targetManual,
+            },
+          },
+        });
+
+        try {
+          const res = await healthService.logSteps({
+            date,
+            steps,
+            mode,
+            source: 'manual',
+            timezoneOffset: new Date().getTimezoneOffset(),
+          });
+
+          if (res?.goalSync) {
+            applyHealthGoalSync(res.goalSync);
+          }
+
+          const latest = get().dailyStatsByDate[date] ?? current;
+          const workoutCalories = latest.workoutCalories ?? latest.burned ?? 0;
+          const nextBurned = Math.round((workoutCalories + res.extraStepCalories) * 10) / 10;
+          const nextNet = Math.round((latest.consumed - nextBurned) * 10) / 10;
+
+          set({
+            dailyStatsByDate: {
+              ...get().dailyStatsByDate,
+              [date]: {
+                ...latest,
+                steps: res.effectiveSteps,
+                manualSteps: res.manualSteps,
+                workoutSteps: res.workoutSteps,
+                stepGoal: res.stepGoal,
+                stepCalories: res.extraStepCalories,
+                workoutCalories,
+                burned: nextBurned,
+                netBalance: nextNet,
+              },
+            },
+          });
+        } catch (err) {
+          set({ dailyStatsByDate: prevMap });
+          throw err;
+        }
+      },
+
+      updateStepGoal: async (dailyStepGoal: number) => {
+        const res = await healthService.updateStepGoal(dailyStepGoal);
+        const nextMap = { ...get().dailyStatsByDate };
+        for (const key of Object.keys(nextMap)) {
+          nextMap[key] = { ...nextMap[key], stepGoal: res.dailyStepGoal };
+        }
+        set({ dailyStatsByDate: nextMap });
+      },
 
       reset: () => {
         ++healthSyncSeq;

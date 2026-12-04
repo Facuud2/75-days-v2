@@ -24,6 +24,7 @@ const LogWorkoutModal = dynamic(() => import('@/components/LogWorkoutModal'), { 
 const LogWeightModal = dynamic(() => import('@/components/LogWeightModal'), { ssr: false });
 const QuickActionsSheet = dynamic(() => import('@/components/QuickActionsSheet'), { ssr: false });
 const LogWorkoutMenu = dynamic(() => import('@/components/LogWorkoutMenu'), { ssr: false });
+const LogStepsSheet = dynamic(() => import('@/components/LogStepsSheet'), { ssr: false });
 const LogoutConfirmSheet = dynamic(() => import('@/components/profile/LogoutConfirmSheet'), { ssr: false });
 const LiveWorkoutOverlay = dynamic(() => import('@/components/fitness/LiveWorkoutOverlay'), { ssr: false });
 const ActiveWorkoutBanner = dynamic(() => import('@/components/fitness/ActiveWorkoutBanner'), { ssr: false });
@@ -69,6 +70,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     isLogWorkoutMenuOpen,
     isQuickLogWorkout,
     isLogWeightModalOpen,
+    isLogStepsSheetOpen,
+    logStepsDate,
+    openLogStepsSheet,
+    closeLogStepsSheet,
     isQuickActionsOpen,
     openQuickActions,
     closeQuickActions,
@@ -375,7 +380,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           onClose={closeQuickActions}
           onMeal={openLogMealModal}
           onWorkout={openLogWorkoutMenu}
+          onSteps={() => openLogStepsSheet()}
           onPlans={openPlansModal}
+        />
+      )}
+      {isAuthenticated && isLogStepsSheetOpen && (
+        <LogStepsSheet
+          isOpen={isLogStepsSheetOpen}
+          date={logStepsDate}
+          onClose={closeLogStepsSheet}
         />
       )}
       {isAuthenticated && (

@@ -10,6 +10,7 @@ import {
   Clock,
   Dumbbell,
   Flame,
+  Footprints,
   Play,
   Plus,
   Sparkles,
@@ -222,10 +223,14 @@ export default function FitnessPage() {
     setMinimized,
   } = useActiveWorkoutStore();
   const openLogWorkoutModal = useUIStore((s) => s.openLogWorkoutModal);
+  const openLogStepsSheet = useUIStore((s) => s.openLogStepsSheet);
 
   const today = useMemo(() => getLocalDateString(), []);
   const storeTodayStats = useHealthStore((s) => s.dailyStatsByDate[today]);
   const storeTodayWorkoutMin = storeTodayStats?.totalWorkoutMin;
+  const todaySteps = storeTodayStats?.steps ?? 0;
+  const stepGoal = storeTodayStats?.stepGoal ?? 8000;
+  const stepProgressPct = stepGoal > 0 ? Math.min(100, Math.round((todaySteps / stepGoal) * 100)) : 0;
   const recentWorkoutsInStore = useHealthStore((s) => s.recentWorkouts);
 
   const devData = useMemo(
@@ -559,6 +564,43 @@ export default function FitnessPage() {
         onOpenTodayDetail={() => setActivitySheetFocus('today')}
         onOpenWeeklyDetail={() => setActivitySheetFocus('week')}
       />
+
+      {/* 1b. STEPS STRIP (BitePal-style secondary telemetry) */}
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-3">
+        <button
+          type="button"
+          onClick={() => openLogStepsSheet(today)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] rounded-xl"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500">
+            <Footprints className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1 tabular-nums">
+            <span className="flex items-baseline gap-1.5">
+              <span className="text-sm font-bold text-[var(--text-primary)]">
+                {todaySteps.toLocaleString('es-AR')}
+              </span>
+              <span className="text-xs text-[var(--text-muted)]">
+                / {stepGoal.toLocaleString('es-AR')} pasos hoy
+              </span>
+            </span>
+            <span className="mt-1.5 block h-1 w-full max-w-[200px] overflow-hidden rounded-full bg-[var(--surface-inset)]">
+              <span
+                className="block h-full rounded-full bg-emerald-500 transition-[width] duration-300"
+                style={{ width: `${stepProgressPct}%` }}
+              />
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => openLogStepsSheet(today)}
+          aria-label="Registrar pasos"
+          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] active:scale-95"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
 
       {/* 2. ACTIVE PLAN & AI COACH */}
       <TodayPlanHeroCard
