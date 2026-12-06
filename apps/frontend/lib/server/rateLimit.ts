@@ -5,6 +5,7 @@ import {
   PLAN_LABELS,
   type PlanTier,
 } from '../plans/entitlements';
+import { logWarn } from './logger';
 
 export type RateLimitKind = 'auth' | 'ai' | 'sensitive' | 'external';
 
@@ -13,6 +14,7 @@ const limiters: Partial<Record<RateLimitKind, Ratelimit>> = {};
 let aiDailyQuotaLimiter: Ratelimit | null = null;
 let aiBurstLimiter: Ratelimit | null = null;
 let upstashDisabledReason: string | null = null;
+let warnedLocalFallback = false;
 
 // Bounded fallback window tracker when Upstash is not configured or token lacks EVALSHA permission
 const MAX_LOCAL_WINDOW_ENTRIES = 10_000;
@@ -23,6 +25,21 @@ export function resetLocalRateLimitersForTest(): void {
   if (process.env.NODE_ENV !== 'test') return;
   localWindows.clear();
   aiInFlightByUser.clear();
+  warnedLocalFallback = false;
+}
+
+function handleRateLimitUnavailable(reason: string): Response | null {
+  if (process.env.RATE_LIMIT_FAIL_CLOSED === 'true') {
+    return Response.json(
+      { error: 'Rate limiting service unavailable' },
+      { status: 503 }
+    );
+  }
+  if (process.env.NODE_ENV === 'production' && !warnedLocalFallback) {
+    warnedLocalFallback = true;
+    logWarn('rate_limit.in_memory_fallback', { reason });
+  }
+  return null;
 }
 
 function pruneLocalWindows(now: number): void {
@@ -232,6 +249,8 @@ export async function enforceUserAiBurst(userId: string): Promise<Response | nul
     if (limiter) {
       result = await limiter.limit(identifier);
     } else {
+      const failClosed = handleRateLimitUnavailable('upstash_unconfigured');
+      if (failClosed) return failClosed;
       result = checkLocalWindow(identifier, burstLimit, AI_BURST_WINDOW_MS);
     }
   } catch (error: any) {
@@ -242,6 +261,8 @@ export async function enforceUserAiBurst(userId: string): Promise<Response | nul
         '[rateLimit] Upstash token lacks EVALSHA write permissions (Read-Only token?). Falling back to in-memory limiter.'
       );
     }
+    const failClosed = handleRateLimitUnavailable('upstash_error');
+    if (failClosed) return failClosed;
     result = checkLocalWindow(identifier, burstLimit, AI_BURST_WINDOW_MS);
   }
 
@@ -354,21 +375,17 @@ export async function enforceUserAiQuota(
     const redis = getRedisClient();
     if (redis) {
       const redisKey = `rl:75days:${identifier}`;
-      const raw = await redis.get<number>(redisKey);
-      currentUsed = typeof raw === 'number' && Number.isFinite(raw) ? raw : Number(raw || 0) || 0;
-      if (currentUsed >= dailyLimit) {
+      newUsed = await redis.incr(redisKey);
+      if (newUsed === 1) {
+        const ttlSec = Math.max(60, Math.ceil((resetAt - Date.now()) / 1000));
+        await redis.expire(redisKey, ttlSec);
+      }
+      if (newUsed > dailyLimit) {
         exceededBeforeIncrement = true;
-      } else {
-        newUsed = await redis.incr(redisKey);
-        if (newUsed === 1) {
-          const ttlSec = Math.max(60, Math.ceil((resetAt - Date.now()) / 1000));
-          await redis.expire(redisKey, ttlSec);
-        }
-        if (newUsed > dailyLimit) {
-          exceededBeforeIncrement = true;
-        }
       }
     } else {
+      const failClosed = handleRateLimitUnavailable('upstash_unconfigured');
+      if (failClosed) return failClosed;
       currentUsed = getLocalDailyCounter(identifier, resetAt);
       if (currentUsed >= dailyLimit) {
         exceededBeforeIncrement = true;
@@ -384,6 +401,8 @@ export async function enforceUserAiQuota(
         '[rateLimit] Upstash token lacks EVALSHA write permissions (Read-Only token?). Falling back to in-memory limiter.'
       );
     }
+    const failClosed = handleRateLimitUnavailable('upstash_error');
+    if (failClosed) return failClosed;
     currentUsed = getLocalDailyCounter(identifier, resetAt);
     if (currentUsed >= dailyLimit) {
       exceededBeforeIncrement = true;
@@ -442,6 +461,8 @@ export async function enforceRateLimit(
     if (limiter) {
       result = await limiter.limit(identifier);
     } else {
+      const failClosed = handleRateLimitUnavailable('upstash_unconfigured');
+      if (failClosed) return failClosed;
       result = checkLocalFallbackLimit(identifier, kind);
     }
   } catch (error: any) {
@@ -454,6 +475,8 @@ export async function enforceRateLimit(
     } else if (!upstashDisabledReason) {
       console.error(`[rateLimit] Upstash error (${kind}):`, error);
     }
+    const failClosed = handleRateLimitUnavailable('upstash_error');
+    if (failClosed) return failClosed;
     result = checkLocalFallbackLimit(identifier, kind);
   }
 

@@ -443,7 +443,7 @@ function NutritionPageInner() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4 pb-6">
+    <div className="mx-auto w-full min-w-0 max-w-3xl space-y-4 overflow-x-clip pb-6">
       {devToggle}
       {activeFasting && !isToday ? (
         <button
@@ -498,7 +498,7 @@ function NutritionPageInner() {
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
           {!isToday ? (
             <button
               type="button"
@@ -509,16 +509,16 @@ function NutritionPageInner() {
             </button>
           ) : null}
 
-          <div className="flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] p-0.5">
+          <div className="flex min-w-0 max-w-full items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] p-0.5">
             <button
               type="button"
               onClick={() => setSelectedDate((d) => shiftDateString(d, -1))}
               aria-label="Día anterior"
-              className="flex h-11 w-11 sm:h-9 sm:w-9 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+              className="flex h-11 w-11 sm:h-9 sm:w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <span className="min-w-[82px] px-2 text-center text-[13px] font-semibold capitalize text-[var(--text-primary)]">
+            <span className="min-w-0 px-2.5 text-center text-[13px] font-semibold capitalize text-[var(--text-primary)]">
               {formatDayLabel(selectedDate, today)}
             </span>
             <button
@@ -526,7 +526,7 @@ function NutritionPageInner() {
               disabled={isToday}
               onClick={() => setSelectedDate((d) => shiftDateString(d, 1))}
               aria-label="Día siguiente"
-              className="flex h-11 w-11 sm:h-9 sm:w-9 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+              className="flex h-11 w-11 sm:h-9 sm:w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -551,7 +551,7 @@ function NutritionPageInner() {
 
           {/* Fila superior: Meta | Arco Radial Central | Restantes */}
           <div
-            className={`relative grid grid-cols-[minmax(0,1fr)_136px_minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_168px_minmax(0,1fr)] items-center gap-1.5 sm:gap-4 tabular-nums transition-opacity ${isLoadingStats && !stats ? 'opacity-60' : ''}`}
+            className={`relative grid grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-1.5 sm:gap-4 tabular-nums transition-opacity ${isLoadingStats && !stats ? 'opacity-60' : ''}`}
           >
             {/* Izquierda: Meta diaria */}
             <button
@@ -563,7 +563,7 @@ function NutritionPageInner() {
               className="group flex min-w-0 cursor-pointer flex-col items-center justify-center rounded-2xl py-2 px-0.5 sm:px-1 text-center transition-colors hover:bg-[var(--surface-inset)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               <span
-                className={`whitespace-nowrap font-extrabold leading-tight tracking-[-0.03em] text-[var(--text-primary)] ${
+                className={`max-w-full truncate font-extrabold leading-tight tracking-[-0.03em] text-[var(--text-primary)] ${
                   dailyGoal >= 10000
                     ? 'text-[13px] sm:text-[18px]'
                     : 'text-[15px] sm:text-[21px]'
@@ -571,7 +571,7 @@ function NutritionPageInner() {
               >
                 {dailyGoal.toLocaleString('es-AR')}
               </span>
-              <span className="mt-0.5 text-[11px] font-semibold text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]">
+              <span className="mt-0.5 max-w-full truncate text-[11px] font-semibold text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]">
                 Meta kcal
               </span>
             </button>
@@ -632,7 +632,7 @@ function NutritionPageInner() {
 
                 <span
                   dir="ltr"
-                  className={`mt-1 whitespace-nowrap font-black leading-none tracking-[-0.04em] text-[var(--text-primary)] ${
+                  className={`mt-1 max-w-full truncate font-black leading-none tracking-[-0.04em] text-[var(--text-primary)] ${
                     (calorieViewMode === 'consumed'
                       ? consumed
                       : overGoal
@@ -667,7 +667,7 @@ function NutritionPageInner() {
             <div className="flex min-w-0 flex-col items-center justify-center py-2 px-0.5 sm:px-1 text-center">
               <span
                 dir="ltr"
-                className={`whitespace-nowrap font-extrabold leading-tight tracking-[-0.03em] ${
+                className={`max-w-full truncate font-extrabold leading-tight tracking-[-0.03em] ${
                   (overGoal ? Math.abs(remaining) : Math.max(0, remaining)) >= 10000
                     ? 'text-[13px] sm:text-[18px]'
                     : 'text-[15px] sm:text-[21px]'
@@ -681,7 +681,7 @@ function NutritionPageInner() {
                   ? `+${Math.abs(remaining).toLocaleString('es-AR')}`
                   : Math.max(0, remaining).toLocaleString('es-AR')}
               </span>
-              <span className="mt-0.5 text-[11px] font-semibold text-[var(--text-muted)]">
+              <span className="mt-0.5 max-w-full truncate text-[11px] font-semibold text-[var(--text-muted)]">
                 {overGoal ? 'Excedidas' : 'Restantes'}
               </span>
             </div>
@@ -729,10 +729,10 @@ function NutritionPageInner() {
                       aria-hidden="true"
                     />
                   </div>
-                  <p className="mt-2 truncate text-[13px] font-bold text-[var(--text-primary)]">
+                  <p className="mt-2 max-w-full truncate text-[13px] font-bold text-[var(--text-primary)]">
                     {label}
                   </p>
-                  <p className="mt-0.5 truncate text-[12px] leading-none">
+                  <p className="mt-0.5 max-w-full truncate text-[12px] leading-none">
                     <span className="font-bold text-[var(--text-primary)]">
                       {val.toLocaleString('es-AR', { maximumFractionDigits: 1 })}
                     </span>
@@ -1057,7 +1057,7 @@ function NutritionPageInner() {
 
 export default function NutritionPage() {
   return (
-    <Suspense fallback={<div className="mx-auto w-full max-w-3xl py-8" aria-busy="true" />}>
+    <Suspense fallback={<div className="mx-auto w-full max-w-3xl py-8" role="status" aria-label="Cargando nutrición" aria-busy="true" />}>
       <NutritionPageInner />
     </Suspense>
   );

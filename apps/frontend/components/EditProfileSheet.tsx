@@ -323,8 +323,8 @@ export default function EditProfileSheet({ mode, onClose, onSaved, initialValues
           {hasCurrentImage && <button type="button" onClick={handleRemoveImage} disabled={saving} className="w-full rounded-xl border border-red-500/30 px-4 py-3 text-sm font-semibold text-red-400 transition hover:border-red-400 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-60">{saving ? 'Quitando...' : `Quitar ${mode === 'avatar' ? 'foto de perfil' : 'banner'}`}</button>}
         </div> : <div className="mt-5">
           <label className="block text-xs font-bold uppercase tracking-[0.14em] text-zinc-500">{mode === 'name' ? 'Nombre' : 'Tu frase'}</label>
-          {mode === 'name' ? <input autoFocus value={value} onChange={(event) => setValue(event.target.value)} maxLength={120} className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-zinc-100 outline-none focus:border-rose-400" /> : <textarea autoFocus value={value} onChange={(event) => setValue(event.target.value)} maxLength={120} rows={3} className="mt-2 w-full resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-zinc-100 outline-none focus:border-rose-400" placeholder="Ej.: Un día a la vez." />}
-          <p className="mt-2 text-right text-xs text-zinc-600">{value.length}/120</p>
+          {mode === 'name' ? <input autoFocus value={value} onChange={(event) => setValue(event.target.value)} maxLength={80} className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-zinc-100 outline-none focus:border-rose-400" /> : <textarea autoFocus value={value} onChange={(event) => setValue(event.target.value)} maxLength={120} rows={3} className="mt-2 w-full resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-zinc-100 outline-none focus:border-rose-400" placeholder="Ej.: Un día a la vez." />}
+          <p className="mt-2 text-right text-xs text-zinc-600">{value.length}/{mode === 'name' ? 80 : 120}</p>
         </div>}
 
         {error && <p className="mt-4 text-sm text-red-400">{error}</p>}

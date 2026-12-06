@@ -12,7 +12,7 @@ export async function GET(req: Request, context: any) {
 
 export async function PATCH(req: Request, context: any) {
   try {
-    return await handleRoute(req, context, updateUserPlan, { auth: true });
+    return await handleRoute(req, context, updateUserPlan, { auth: true, devOnly: true });
   } catch (error) {
     console.error('[/api/users/plan PATCH]', error);
     return Response.json({ error: 'Internal server error' }, { status: 500 });

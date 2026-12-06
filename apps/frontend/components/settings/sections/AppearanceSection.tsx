@@ -70,7 +70,12 @@ export function AppearanceSection() {
       .getCosmetics()
       .then((res) => {
         if (!active) return;
-        setUnlockedThemeIds(new Set(res.unlockedIds || []));
+        const unlocked = new Set(res.unlockedIds || []);
+        setUnlockedThemeIds(unlocked);
+        if (colorPalette in EXCLUSIVE_PALETTES && !unlocked.has(colorPalette)) {
+          setColorPalette('pink-neon');
+          applyPaletteVariables('pink-neon', customPalette);
+        }
       })
       .catch(() => {
         // Silencioso si no hay sesión o en preview
@@ -78,7 +83,7 @@ export function AppearanceSection() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [colorPalette, customPalette, setColorPalette]);
 
   const switchAppearance = (
     mode: AppearanceMode,
@@ -105,10 +110,14 @@ export function AppearanceSection() {
       openUpgrade('Las paletas de color adicionales están disponibles en el plan Pro.');
       return;
     }
+    const wasExclusive = colorPalette in EXCLUSIVE_PALETTES;
     startCircularReveal(e, () => {
       applyPaletteVariables(palette, customPalette);
       setColorPalette(palette);
     });
+    if (wasExclusive) {
+      void userService.equipCosmetics({ globalTheme: null }).catch(() => {});
+    }
   };
 
   const openCustomEditor = () => {
@@ -121,12 +130,16 @@ export function AppearanceSection() {
   };
 
   const saveCustomPalette = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const wasExclusive = colorPalette in EXCLUSIVE_PALETTES;
     startCircularReveal(e, () => {
       applyPaletteVariables('custom', customDraft);
       setCustomPalette(customDraft);
       setColorPalette('custom');
       setIsCustomSheetOpen(false);
     });
+    if (wasExclusive) {
+      void userService.equipCosmetics({ globalTheme: null }).catch(() => {});
+    }
   };
 
   const presetEntries = Object.entries(PALETTES) as [
@@ -250,7 +263,7 @@ export function AppearanceSection() {
                     {locked ? (
                       <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
                     ) : active ? (
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
                         <Check className="h-2.5 w-2.5" strokeWidth={3} />
                       </span>
                     ) : null}
@@ -292,7 +305,7 @@ export function AppearanceSection() {
                     {locked ? (
                       <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
                     ) : active ? (
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
                         <Check className="h-2.5 w-2.5" strokeWidth={3} />
                       </span>
                     ) : null}
@@ -365,7 +378,7 @@ export function AppearanceSection() {
                     {!unlocked ? (
                       <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
                     ) : active ? (
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
                         <Check className="h-2.5 w-2.5" strokeWidth={3} />
                       </span>
                     ) : (

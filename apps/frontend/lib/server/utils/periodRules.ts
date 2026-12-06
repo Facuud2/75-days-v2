@@ -271,7 +271,34 @@ export function computeNextGoalProgress(
   ) {
     nextVal = Math.max(0, roundMetric(input.nextCurrentValue));
   } else if (typeof input.nextCompleted === 'boolean') {
-    nextVal = input.nextCompleted ? safeTarget : 0;
+    const op = input.completionOperator ?? 'gte';
+    if (input.measurementType === 'boolean') {
+      nextVal = input.nextCompleted ? 1 : 0;
+    } else if (op === 'lte') {
+      if (input.nextCompleted) {
+        nextVal = isGoalValueSatisfied(safeCurrent, safeTarget, 'lte')
+          ? safeCurrent
+          : safeTarget;
+      } else {
+        nextVal =
+          input.measurementType === 'count'
+            ? Math.round(safeTarget) + 1
+            : roundMetric(safeTarget + 1);
+      }
+    } else if (op === 'eq') {
+      if (input.nextCompleted) {
+        nextVal = safeTarget;
+      } else {
+        nextVal =
+          Math.abs(safeCurrent - safeTarget) <= 1e-9
+            ? safeTarget === 0
+              ? 1
+              : 0
+            : safeCurrent;
+      }
+    } else {
+      nextVal = input.nextCompleted ? safeTarget : 0;
+    }
   }
 
   if (input.measurementType === 'boolean') {

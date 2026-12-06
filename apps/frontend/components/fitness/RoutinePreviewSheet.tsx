@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'moti
 import { Clock, Dumbbell, Edit3, Play, Sparkles, Trash2, X } from 'lucide-react';
 import type { WorkoutRoutineRecord } from '@/lib/api/health';
 import { formatMuscleLabel } from '@/lib/constants/fitness';
+import { pluralize } from '@/lib/utils/display';
 import {
   REDUCED_MOTION_TRANSITION,
   SHEET_ENTER_SPRING,
@@ -118,9 +119,9 @@ export default function RoutinePreviewSheet({
                     {routine.name}
                   </h2>
                   <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--text-muted)] tabular-nums">
-                    <span>{routine.exercises.length} ejercicios</span>
+                    <span>{pluralize(routine.exercises.length, 'ejercicio', 'ejercicios')}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{totalSets} series</span>
+                    <span>{pluralize(totalSets, 'serie', 'series')}</span>
                     <span aria-hidden="true">·</span>
                     <span className="inline-flex items-center gap-1">
                       <Clock className="h-3 w-3" aria-hidden="true" />~{estMin} min

@@ -8,7 +8,7 @@ import { useUIStore } from '@/store/useUIStore';
 import { userService } from '@/lib/api/users';
 import type { AiSideQuestDraft, AiUserContext } from '@/lib/api/ai';
 import { setPendingTutorial } from '@/lib/tutorial';
-import { getInitial, getNameHandle } from '@/lib/utils/display';
+import { getInitial, getNameHandle, pluralize } from '@/lib/utils/display';
 import { useRouter } from 'next/navigation';
 import {
   ChevronRight,
@@ -114,6 +114,8 @@ export default function Onboarding() {
   const [cropSrc, setCropSrc] = useState<string | null>(null);
   const [cropMode, setCropMode] = useState<'avatar' | 'banner'>('avatar');
   const [imageUploadError, setImageUploadError] = useState('');
+  const [profileNameError, setProfileNameError] = useState('');
+  const profileNameInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bannerFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -495,6 +497,12 @@ export default function Onboarding() {
   };
 
   const handleNext = async () => {
+    if (currentStepId === 'profile' && profileName.trim().length < 2) {
+      setProfileNameError('Ingresá tu nombre (mínimo 2 caracteres) para continuar.');
+      profileNameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      profileNameInputRef.current?.focus();
+      return;
+    }
     if (!canProceed()) return;
 
     if (currentStepId === 'profile') {
@@ -711,6 +719,7 @@ export default function Onboarding() {
             className="h-1.5 flex-1 rounded-full overflow-hidden"
             style={{ backgroundColor: 'var(--progress-track)' }}
             role="progressbar"
+            aria-label="Progreso del onboarding"
             aria-valuenow={step + 1}
             aria-valuemin={1}
             aria-valuemax={totalSteps}
@@ -825,6 +834,7 @@ export default function Onboarding() {
                       <Plus className="h-6 w-6 text-white" />
                     </span>
                     <span
+                      aria-hidden="true"
                       className="absolute top-2.5 right-3 z-10 rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
                       style={{
                         backgroundColor: 'rgb(0 0 0 / 0.45)',
@@ -948,19 +958,39 @@ export default function Onboarding() {
                       Nombre visible
                     </label>
                     <input
+                      ref={profileNameInputRef}
                       id="onboarding-profile-name"
                       type="text"
                       value={profileName}
-                      onChange={(e) => setProfileName(e.target.value)}
+                      onChange={(e) => {
+                        setProfileName(e.target.value);
+                        if (profileNameError && e.target.value.trim().length >= 2) {
+                          setProfileNameError('');
+                        }
+                      }}
                       placeholder="Tu nombre"
                       maxLength={80}
+                      aria-invalid={Boolean(profileNameError)}
+                      aria-describedby={profileNameError ? 'onboarding-profile-name-error' : undefined}
                       className="w-full min-h-[42px] rounded-xl border px-3 py-2 text-sm outline-none"
                       style={{
                         backgroundColor: 'var(--surface-inset)',
-                        borderColor: 'var(--border-subtle)',
+                        borderColor: profileNameError
+                          ? 'var(--status-danger)'
+                          : 'var(--border-subtle)',
                         color: 'var(--text-primary)',
                       }}
                     />
+                    {profileNameError && (
+                      <p
+                        id="onboarding-profile-name-error"
+                        role="alert"
+                        className="text-xs font-medium pt-0.5"
+                        style={{ color: 'var(--status-danger)' }}
+                      >
+                        {profileNameError}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-1">
@@ -1013,6 +1043,7 @@ export default function Onboarding() {
                   ref={fileInputRef}
                   type="file"
                   accept="image/*"
+                  aria-label="Subir foto de perfil"
                   onChange={handleAvatarFileChange}
                   className="sr-only"
                 />
@@ -1020,6 +1051,7 @@ export default function Onboarding() {
                   ref={bannerFileInputRef}
                   type="file"
                   accept="image/*"
+                  aria-label="Subir imagen de portada"
                   onChange={handleBannerFileChange}
                   className="sr-only"
                 />
@@ -1416,9 +1448,9 @@ export default function Onboarding() {
                         className="text-xs mt-0.5 flex items-center gap-1.5"
                         style={{ color: 'var(--text-muted)' }}
                       >
-                        <span>{quest.durationDays} días</span>
+                        <span>{pluralize(quest.durationDays, 'día', 'días')}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{quest.tasks.length} tareas</span>
+                        <span>{pluralize(quest.tasks.length, 'tarea', 'tareas')}</span>
                       </p>
                     </div>
 
@@ -1503,11 +1535,11 @@ export default function Onboarding() {
                             className="text-xs mt-0.5 flex items-center gap-1.5"
                             style={{ color: 'var(--text-muted)' }}
                           >
-                            <span>{quest.durationDays} días</span>
+                            <span>{pluralize(quest.durationDays, 'día', 'días')}</span>
                             {taskCount > 0 && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span>{taskCount} tareas</span>
+                                <span>{pluralize(taskCount, 'tarea', 'tareas')}</span>
                               </>
                             )}
                             <span aria-hidden="true">·</span>
@@ -1792,9 +1824,9 @@ export default function Onboarding() {
           <button
             type="button"
             onClick={handleNext}
-            disabled={!canProceed() || isChallengeLoading}
+            disabled={isChallengeLoading}
             className={`flex-1 min-h-[48px] px-6 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition-transform ${
-              canProceed() && !isChallengeLoading
+              !isChallengeLoading
                 ? 'active:scale-[0.98] cursor-pointer'
                 : 'opacity-50 cursor-not-allowed'
             }`}

@@ -19,7 +19,7 @@ export default function LegalPage() {
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Volver
           </Link>
-          <span className="text-xs text-zinc-500">Versión 1.0 · Noviembre 2026</span>
+          <span className="text-xs text-zinc-400">Versión 1.0 · Noviembre 2026</span>
         </div>
 
         <header className="space-y-3 border-b border-zinc-800 pb-6">

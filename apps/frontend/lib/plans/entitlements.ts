@@ -155,6 +155,56 @@ export function requiredTierForFeature(feature: PlanFeatureKey): PlanTier {
   return 'elite';
 }
 
+const CALENDAR_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseCalendarUtcMs(dateStr: string): number | null {
+  if (!CALENDAR_DATE_REGEX.test(dateStr)) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const utc = Date.UTC(y, m - 1, d);
+  if (!Number.isFinite(utc)) return null;
+  const check = new Date(utc);
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return utc;
+}
+
+/**
+ * Checks whether a YYYY-MM-DD date falls within the plan's historyWindowDays
+ * relative to todayStr (inclusive of `limit` days ago; future dates are allowed).
+ */
+export function isDateWithinHistoryWindow(
+  dateStr: string,
+  tier: string | PlanTier | null | undefined,
+  todayStr: string
+): boolean {
+  const limit = getPlanLimit(tier, 'historyWindowDays');
+  if (!Number.isFinite(limit)) return true;
+
+  const targetUtc = parseCalendarUtcMs(dateStr);
+  const todayUtc = parseCalendarUtcMs(todayStr);
+  if (targetUtc === null || todayUtc === null) return false;
+
+  const diffDays = Math.floor((todayUtc - targetUtc) / 86_400_000);
+  return diffDays <= limit;
+}
+
+/**
+ * Returns the minimum plan tier required to access a given calendar date.
+ */
+export function requiredTierForHistoryDate(
+  dateStr: string,
+  todayStr: string
+): PlanTier {
+  if (isDateWithinHistoryWindow(dateStr, 'basico', todayStr)) return 'basico';
+  if (isDateWithinHistoryWindow(dateStr, 'pro', todayStr)) return 'pro';
+  return 'elite';
+}
+
 export const PLAN_CATALOG: PlanCatalogItem[] = [
   {
     id: 'basico',

@@ -89,7 +89,7 @@ export default function Home() {
         <div className="space-y-3">
           <Link
             href="/register"
-            className="w-full min-h-[48px] rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+            className="w-full min-h-[48px] rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
           >
             <span>Empezar mi desafío</span>
             <ArrowRight className="w-4 h-4" />

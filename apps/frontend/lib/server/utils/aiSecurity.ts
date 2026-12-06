@@ -14,6 +14,7 @@ export const AI_MAX_OUTPUT_TOKENS = {
   mealRecommendations: 4096,
   workoutPlan: 4096,
   taskRule: 2048,
+  floatingAssistant: 1536,
 } as const;
 
 export const AI_SECURITY_GUARDRAIL_PROMPT = `

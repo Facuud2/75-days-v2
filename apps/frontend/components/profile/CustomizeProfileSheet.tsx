@@ -59,11 +59,11 @@ const TABS: Array<{ id: CustomizeTab; label: string; icon: typeof Frame }> = [
   { id: 'pins', label: 'Vitrina', icon: Pin },
 ];
 
-const RARITY_STYLES: Record<string, { label: string; color: string }> = {
-  common: { label: 'Común', color: 'var(--text-muted)' },
-  rare: { label: 'Raro', color: '#38bdf8' },
-  epic: { label: 'Épico', color: '#c084fc' },
-  legendary: { label: 'Legendario', color: '#f59e0b' },
+const RARITY_STYLES: Record<string, { label: string; className: string }> = {
+  common: { label: 'Común', className: 'text-[var(--text-muted)]' },
+  rare: { label: 'Raro', className: 'text-sky-700 dark:text-sky-400' },
+  epic: { label: 'Épico', className: 'text-purple-700 dark:text-purple-300' },
+  legendary: { label: 'Legendario', className: 'text-amber-700 dark:text-amber-400' },
 };
 
 export default function CustomizeProfileSheet({
@@ -79,6 +79,7 @@ export default function CustomizeProfileSheet({
   const [activeTab, setActiveTab] = useState<CustomizeTab>(initialTab);
   const [previewItem, setPreviewItem] = useState<CosmeticCatalogItem | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const { openUpgrade } = usePlan();
   const setColorPalette = useThemeStore((s) => s.setColorPalette);
 
@@ -227,19 +228,19 @@ export default function CustomizeProfileSheet({
     }
   };
 
-  const handleTogglePin = async (achievementTitle: string) => {
+  const handleTogglePin = async (pinKey: string, achTitle: string) => {
     if (busyId) return;
     const current = equipped.pinnedAchievementCodes || [];
-    const exists = current.includes(achievementTitle);
+    const exists = current.includes(pinKey) || current.includes(achTitle);
     if (!exists && current.length >= 3) {
       toast.error('Podés fijar hasta 3 insignias en tu vitrina.');
       return;
     }
     const nextPins = exists
-      ? current.filter((t) => t !== achievementTitle)
-      : [...current, achievementTitle];
+      ? current.filter((t) => t !== pinKey && t !== achTitle)
+      : [...current, pinKey];
 
-    setBusyId(achievementTitle);
+    setBusyId(pinKey);
     try {
       const updated = await userService.equipCosmetics({
         pinnedAchievementCodes: nextPins,
@@ -308,9 +309,14 @@ export default function CustomizeProfileSheet({
           </div>
           <div className="relative z-10 -mt-7 flex flex-col items-center px-4 pb-4 text-center">
             <AvatarFrame frame={previewEquipped.avatarFrame} size="md">
-              {avatarUrl ? (
+              {avatarUrl && failedAvatarUrl !== avatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
+                <img
+                  src={avatarUrl}
+                  alt=""
+                  onError={() => setFailedAvatarUrl(avatarUrl)}
+                  className="h-full w-full object-cover"
+                />
               ) : (
                 <div
                   className="flex h-full w-full items-center justify-center text-base font-semibold uppercase"
@@ -384,7 +390,7 @@ export default function CustomizeProfileSheet({
                       key={pinKey}
                       type="button"
                       disabled={busyId !== null}
-                      onClick={() => handleTogglePin(pinKey)}
+                      onClick={() => handleTogglePin(pinKey, ach.title)}
                       className="flex items-center justify-between gap-2 rounded-xl border p-3 text-left transition-colors"
                       style={{
                         backgroundColor: pinned ? 'var(--surface-inset)' : 'var(--surface-card)',
@@ -486,8 +492,7 @@ export default function CustomizeProfileSheet({
                           </p>
                         </div>
                         <span
-                          className="shrink-0 text-[10px] font-bold uppercase tracking-wider"
-                          style={{ color: rarity.color }}
+                          className={`shrink-0 text-[10px] font-bold uppercase tracking-wider ${rarity.className}`}
                         >
                           {rarity.label}
                         </span>

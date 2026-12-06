@@ -27,6 +27,7 @@ import {
 } from '@/components/tasks/taskTemplates';
 import type { AssistantTarget as RuleAssistantTarget } from '@/components/tasks/TaskRuleAssistant';
 import { getGoalStepKey } from '@/lib/utils/goalInference';
+import { pluralize } from '@/lib/utils/display';
 import toast from 'react-hot-toast';
 import dynamic from 'next/dynamic';
 import { format } from 'date-fns';
@@ -124,7 +125,9 @@ function formatMetricReadout(
 }
 
 export default function Dashboard() {
-  const { user } = useAuthStore();
+  const userId = useAuthStore((s) => s.user?.id);
+  const userOnboardingCompleted = useAuthStore((s) => s.user?.onboardingCompleted);
+  const userName = useAuthStore((s) => s.user?.name);
   const {
     isActive,
     difficulty,
@@ -176,10 +179,10 @@ export default function Dashboard() {
   }, [fetchSquad]);
 
   useEffect(() => {
-    if (!user || !isActive) return;
+    if (!userId || !isActive) return;
     void fetchProfileBundle(todayStr, { skipCoreProfile: true });
     void fetchFastingOverview();
-  }, [user, isActive, todayStr, fetchProfileBundle, fetchFastingOverview]);
+  }, [userId, isActive, todayStr, fetchProfileBundle, fetchFastingOverview]);
   const todayLog = useMemo(
     () =>
       logs[todayStr] ??
@@ -247,7 +250,7 @@ export default function Dashboard() {
   const [isInitialSyncing, setIsInitialSyncing] = useState(() => !isActive);
 
   useEffect(() => {
-    if (hasCheckedReset.current || !user) return;
+    if (hasCheckedReset.current || !userId) return;
     hasCheckedReset.current = true;
 
     // Fase 2 (Patrón /api/sync de appManifestV2): sincroniza reto + daily reset + misiones en 1 round-trip
@@ -256,25 +259,25 @@ export default function Dashboard() {
         await syncCoreStores({ includeProfile: false });
         const current = useChallengeStore.getState();
         if (!current.isActive) {
-          if (user.onboardingCompleted !== true) router.push('/onboarding');
+          if (userOnboardingCompleted !== true) router.push('/onboarding');
         }
       } finally {
         setIsInitialSyncing(false);
       }
     })();
-  }, [user, router]);
+  }, [userId, userOnboardingCompleted, router]);
 
   useEffect(() => {
-    if (!isChallengeLoading && isActive && todayLog && user?.id && isTutorialPending(user.id)) {
+    if (!isChallengeLoading && isActive && todayLog && userId && isTutorialPending(userId)) {
       openTutorial();
     }
-  }, [isChallengeLoading, isActive, todayLog, user?.id, openTutorial]);
+  }, [isChallengeLoading, isActive, todayLog, userId, openTutorial]);
 
   const handleDismissTutorial = useCallback(() => {
-    markTutorialSeen(user?.id);
+    markTutorialSeen(userId);
     setActiveTab('plan');
     closeTutorial();
-  }, [user?.id, closeTutorial]);
+  }, [userId, closeTutorial]);
 
   const renderGoalItem = useCallback((goal: any) => {
     const IconComponent = iconMap[goal.icon || 'target'] || Target;
@@ -1002,9 +1005,7 @@ export default function Dashboard() {
                 ? 'Tu plan actual se enfoca en metas semanales o mensuales.'
                 : remainingTasks === 0
                   ? '¡Todas las tareas diarias completadas por hoy! Gran trabajo.'
-                  : remainingTasks === 1
-                    ? '1 tarea diaria restante para terminar el día.'
-                    : `${remainingTasks} tareas diarias restantes para terminar el día.`}
+                  : `${pluralize(remainingTasks, 'tarea diaria restante', 'tareas diarias restantes')} para terminar el día.`}
             </p>
             {(() => {
               if (currentWeeklyGoals.length === 0 && currentMonthlyGoals.length === 0) {
@@ -1613,7 +1614,7 @@ export default function Dashboard() {
       {isTutorialOpen && (
         <OnboardingTutorial
           isOpen={isTutorialOpen}
-          userName={user?.name}
+          userName={userName}
           planDifficulty={currentPlanName}
           onStepChange={(stepId) => {
             if (stepId === 'missions-create') {

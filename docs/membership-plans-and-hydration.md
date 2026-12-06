@@ -24,10 +24,14 @@ El sistema de planes transforma el selector visual previo en un motor de **entit
 - **Cuota diaria de IA (`apps/frontend/lib/server/rateLimit.ts`)**:
   - Contador diario por usuario y día UTC (`ai-daily:${userId}:${YYYY-MM-DD}`).
   - **Lectura previa al incremento**: si `used >= dailyLimit`, rechaza inmediatamente con `403` (`code: 'PLAN_AI_QUOTA_EXCEEDED'`) sin incrementar.
-- **Límites de creación**:
+- **Límites de creación y acceso**:
   - `routineController.ts` (`createRoutine`): máximo según `maxWorkoutRoutines`.
   - `customFoodController.ts` (`createCustomFood`): máximo según `maxCustomFoods`.
   - `questController.ts` (`addQuest`, `toggleQuestTask`): máximo según `maxActiveSideQuests` (ordenadas por `startedAt asc`).
+  - `statsController.ts` (`getDailyStats`, `getWeeklyStats`, `getMonthlyStats`): valida `historyWindowDays` (14 días Básico, 90 días Pro, ilimitado Elite) sin restringir `GET /api/logs` para preservar rachas del reto activo; `/calendar` bloquea de forma no destructiva el detalle de días fuera de ventana.
+- **Capacidades Elite en Perfil**:
+  - `eliteBadge`: insignia `Insignia Elite` en `ProfileHeader.tsx` y `PublicProfileView.tsx`.
+  - `advancedTelemetry`: `ProfileVisualBoard` en `/profile` envuelto en `<FeatureGate feature="advancedTelemetry" mode="lock">`.
 
 ---
 
@@ -81,3 +85,15 @@ El sistema de planes transforma el selector visual previo en un motor de **entit
   - **Bitácora de contexto y síntomas** (sueño, energía, estrés, tolerancia digestiva por comida).
 - **Fase 4 — Monetización**:
   - Conectar Stripe o MercadoPago únicamente sobre el flujo de actualización de `User.planTier` + campos de suscripción (`subscriptionStatus`, `currentPeriodEnd`, webhooks), manteniendo intacta toda la capa de `entitlements.ts`.
+
+---
+
+## 7. Suite de Pruebas
+- **Unit & API/Controllers (Vitest)**:
+  ```bash
+  cd apps/frontend && npx vitest run tests/plan-entitlements.test.ts tests/plan-enforcement.test.ts
+  ```
+- **E2E Móvil (`375x812`, Playwright)**:
+  ```bash
+  cd apps/frontend && npx playwright test tests/membership-plans.spec.ts
+  ```

@@ -313,7 +313,7 @@ export default function DynamicGoalsBreakPage() {
 
       {/* Fixed Break-UI Toggle */}
       <div
-        className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 rounded-full bg-neutral-900/95 border border-neutral-700 p-1 shadow-xl text-xs font-medium"
+        className="fixed bottom-20 lg:bottom-4 left-1/2 -translate-x-1/2 z-[60] flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-1 rounded-full bg-neutral-900/95 border border-neutral-700 p-1 shadow-xl text-xs font-medium"
         role="group"
         aria-label="Break-UI dataset selector"
       >

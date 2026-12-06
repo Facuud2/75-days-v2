@@ -160,7 +160,7 @@ export default function PublicProfileSheet({
               value={handleInput}
               onChange={(e) => setHandleInput(e.target.value)}
               placeholder="tu-nombre"
-              maxLength={24}
+              maxLength={40}
               autoCapitalize="none"
               autoCorrect="off"
               className="ml-1 w-full bg-transparent text-sm outline-none"

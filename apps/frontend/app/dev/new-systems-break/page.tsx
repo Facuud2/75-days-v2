@@ -741,7 +741,7 @@ function BreakUIContent() {
 
       {/* Fixed neutral bottom-center Break-UI toggle */}
       <div
-        className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-full border border-neutral-300 bg-neutral-100/95 p-1 shadow-lg backdrop-blur-sm flex items-center gap-0.5 font-sans"
+        className="fixed bottom-20 lg:bottom-4 left-1/2 -translate-x-1/2 z-[60] max-w-[calc(100vw-1.5rem)] flex-wrap justify-center rounded-full border border-neutral-300 bg-neutral-100/95 p-1 shadow-lg backdrop-blur-sm flex items-center gap-0.5 font-sans"
         role="group"
         aria-label="Selector de datos de prueba Break-UI"
       >

@@ -45,7 +45,7 @@ describe('Observability & Hardening (OWASP A09 + Load Smoke)', () => {
     expect(redacted.headers.authorization).toBe('[REDACTED]');
     expect(redacted.headers.cookie).toBe('[REDACTED]');
     expect(redacted.headers['x-api-key']).toBe('[REDACTED]');
-    expect(redacted.body.email).toBe('user@example.com');
+    expect(redacted.body.email).toBe('[REDACTED]');
     expect(redacted.body.password).toBe('[REDACTED]');
     expect(redacted.body.nested.refreshToken).toBe('[REDACTED]');
     expect(redacted.body.nested.jwtSecret).toBe('[REDACTED]');

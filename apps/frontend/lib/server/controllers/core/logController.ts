@@ -7,6 +7,7 @@ import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
 import {
   computeNextGoalProgress,
   getPeriodPoints,
+  isGoalValueSatisfied,
   sortDailyGoals,
 } from '../../utils/periodRules';
 import { isSafeImageUrl } from '../../utils/validation';
@@ -103,8 +104,17 @@ async function ensureDailyLogForDate(
             measurementType: g.measurementType || 'boolean',
             targetValue: g.targetValue || 1,
             targetUnit: g.targetUnit,
+            binding: g.binding as any,
+            metricSource: g.metricSource,
+            sportFilter: g.sportFilter,
+            completionOperator: g.completionOperator || 'gte',
+            isPrivate: Boolean(g.isPrivate),
             currentValue: 0,
-            completed: false,
+            completed: isGoalValueSatisfied(
+              0,
+              g.targetValue || 1,
+              g.completionOperator || 'gte'
+            ),
           })),
         },
       },
@@ -173,8 +183,8 @@ const DATE_PARAM_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const goalUpdateSchema = z
   .object({
     completed: z.boolean().optional(),
-    currentValue: z.number().min(0).optional(),
-    delta: z.number().optional(),
+    currentValue: z.number().finite().min(0).max(1_000_000).optional(),
+    delta: z.number().finite().min(-1_000_000).max(1_000_000).optional(),
   })
   .strict()
   .refine(
@@ -559,6 +569,9 @@ export const updatePeriodGoalProgress = async (
       if (!pg || !pg.challenge) {
         throw new NotFoundError('Period goal not found');
       }
+      if (pg.startDate > todayStr) {
+        throw new LockedDayError('Cannot modify goals for future periods');
+      }
 
       const nextProgress = computeNextGoalProgress({
         measurementType: pg.measurementType || 'count',
@@ -838,13 +851,13 @@ export const updateGoalPrivacy = async (
       include: {
         dailyLog: {
           include: {
-            challenge: { select: { userId: true } },
+            challenge: { select: { userId: true, isActive: true } },
           },
         },
       },
     });
 
-    if (!goal || goal.dailyLog.challenge.userId !== userId) {
+    if (!goal || goal.dailyLog.challenge.userId !== userId || !goal.dailyLog.challenge.isActive) {
       return res.status(404).json({ error: 'Goal not found' });
     }
 

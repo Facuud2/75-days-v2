@@ -190,7 +190,7 @@ export default function MonthCalendarCard({
                   <div
                     key={cell.key}
                     aria-hidden="true"
-                    className="flex h-9 flex-col items-center justify-center text-xs font-medium tabular-nums text-[var(--text-muted)] opacity-30"
+                    className="flex h-9 flex-col items-center justify-center text-xs font-medium tabular-nums text-[var(--text-secondary)] opacity-80"
                   >
                     <span>{cell.dayOfMonth}</span>
                   </div>

@@ -306,6 +306,10 @@ export const updateUserPlan = async (
   res: ControllerResponse
 ) => {
   try {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: 'Plan upgrades require billing verification' });
+    }
+
     const prisma = getCorePrisma();
     const userId = req.user!.id;
     const { planTier } = updatePlanSchema.parse(req.body);
@@ -356,7 +360,22 @@ export const claimProgressionRewardHandler = async (
     const tzOffset = parseTimezoneOffset(
       req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset']
     );
-    const todayStr = parsed.date ?? localChallengeDate(tzOffset);
+    const serverDateStr = localChallengeDate(tzOffset);
+    let todayStr = serverDateStr;
+    if (parsed.date) {
+      const parsedMs = Date.parse(`${parsed.date}T00:00:00Z`);
+      const serverMs = Date.parse(`${serverDateStr}T00:00:00Z`);
+      const isCanonicalDate =
+        Number.isFinite(parsedMs) &&
+        new Date(parsedMs).toISOString().slice(0, 10) === parsed.date;
+      const diffDays = isCanonicalDate ? Math.abs((parsedMs - serverMs) / 86_400_000) : Infinity;
+      if (!isCanonicalDate || diffDays > 1) {
+        return res.status(400).json({
+          error: 'La fecha del reclamo debe estar dentro de ±1 día calendario respecto a hoy.',
+        });
+      }
+      todayStr = parsed.date;
+    }
 
     const result = await claimProgressionReward(userId, parsed.kind, todayStr);
     return res.json(result);
@@ -521,6 +540,9 @@ export const exportUserData = async (
       workoutRoutines,
       trainingPlans,
       customExercises,
+      fastingSessions,
+      dailySteps,
+      hydrationLogs,
     ] = await Promise.all([
       corePrisma.user.findUnique({
         where: { id: userId },
@@ -551,6 +573,21 @@ export const exportUserData = async (
           },
           achievements: true,
           xpEvents: { orderBy: { createdAt: 'desc' } },
+          cosmetics: { orderBy: { unlockedAt: 'desc' } },
+          squadMemberships: {
+            include: {
+              squad: {
+                select: {
+                  id: true,
+                  name: true,
+                  status: true,
+                  maxMembers: true,
+                  createdAt: true,
+                },
+              },
+            },
+            orderBy: { joinedAt: 'desc' },
+          },
         },
       }),
       healthPrisma.userHealthProfile.findUnique({
@@ -562,6 +599,8 @@ export const exportUserData = async (
           proteinGoalG: true,
           carbGoalG: true,
           fatGoalG: true,
+          dailyStepGoal: true,
+          dailyWaterGoalMl: true,
           weightKg: true,
           heightCm: true,
           stravaAthleteId: true,
@@ -571,6 +610,7 @@ export const exportUserData = async (
       }),
       healthPrisma.mealEntry.findMany({
         where: { userId },
+        include: { foodItems: true },
         orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       }),
       healthPrisma.mealRoutine.findMany({
@@ -607,6 +647,18 @@ export const exportUserData = async (
         where: { userId },
         orderBy: { createdAt: 'desc' },
       }),
+      healthPrisma.fastingSession.findMany({
+        where: { userId },
+        orderBy: { startedAt: 'desc' },
+      }),
+      healthPrisma.dailySteps.findMany({
+        where: { userId },
+        orderBy: { date: 'desc' },
+      }),
+      healthPrisma.hydrationLog.findMany({
+        where: { userId },
+        orderBy: [{ date: 'desc' }, { loggedAt: 'desc' }],
+      }),
     ]);
 
     if (!user) {
@@ -619,7 +671,7 @@ export const exportUserData = async (
     );
     return res.json({
       exportedAt: new Date().toISOString(),
-      schemaVersion: '1.2',
+      schemaVersion: '1.3',
       account: {
         id: user.id,
         name: user.name,
@@ -636,6 +688,9 @@ export const exportUserData = async (
         challenges: user.challenges,
         sideQuests: user.sideQuests,
         achievements: user.achievements,
+        xpEvents: user.xpEvents,
+        cosmetics: user.cosmetics,
+        squadMemberships: user.squadMemberships,
       },
       health: {
         profile: healthProfile,
@@ -646,6 +701,9 @@ export const exportUserData = async (
         workoutRoutines,
         trainingPlans,
         customExercises,
+        fastingSessions,
+        dailySteps,
+        hydrationLogs,
       },
     });
   } catch (error) {
@@ -695,6 +753,9 @@ export const deleteAccount = async (
       });
       await htx.workoutRoutine.deleteMany({ where: { userId } });
       await htx.customExercise.deleteMany({ where: { userId } });
+      await htx.fastingSession.deleteMany({ where: { userId } });
+      await htx.dailySteps.deleteMany({ where: { userId } });
+      await htx.hydrationLog.deleteMany({ where: { userId } });
       await htx.userHealthProfile.deleteMany({ where: { userId } });
     });
 

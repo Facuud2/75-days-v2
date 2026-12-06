@@ -302,15 +302,27 @@ export async function reconcileAndGetActiveChallenge(
           },
           include: { goals: { orderBy: { id: 'asc' } } },
         })
+        .catch(async (err: any) => {
+          if (err?.code === 'P2002') {
+            const raced = await prisma.dailyLog.findUnique({
+              where: { challengeId_date: { challengeId: challenge.id, date: today } },
+              include: { goals: { orderBy: { id: 'asc' } } },
+            });
+            if (raced) return raced;
+          }
+          throw err;
+        })
         .then((created) => {
           const sortedCreated = {
             ...created,
             goals: sortDailyGoals(created.goals, challenge.customGoalsTemplate),
           };
           todayLog = sortedCreated;
-          challenge.dailyLogs = [...challenge.dailyLogs, sortedCreated].sort((a, b) =>
-            a.date.localeCompare(b.date)
-          );
+          if (!challenge.dailyLogs.some((l) => l.id === sortedCreated.id || l.date === today)) {
+            challenge.dailyLogs = [...challenge.dailyLogs, sortedCreated].sort((a, b) =>
+              a.date.localeCompare(b.date)
+            );
+          }
         })
     );
   }

@@ -4,7 +4,13 @@ import { ControllerRequest, ControllerResponse } from '../../http';
 import { DEFAULT_GOALS } from '../../constants/defaultGoals';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
-import { goalBindingSchema } from '../../../utils/goalBinding';
+import {
+  GoalBindingValidationError,
+  goalBindingSchema,
+} from '../../../utils/goalBinding';
+import { recalculateChallengeStreak } from './logController';
+import { calculateDailySuccessXp } from '../../../utils/progression';
+import { safeAwardXpEvent, safeRevokeXpEvent } from '../../utils/xpEngine';
 import {
   getChallengeDayNumber,
   getPeriodWindow,
@@ -43,7 +49,7 @@ const goalTemplateInputSchema = z.object({
   icon: z.string().max(40).nullable().optional(),
   cadence: z.enum(['daily', 'weekly', 'monthly']).optional(),
   measurementType: z.enum(['boolean', 'count', 'numeric']).optional(),
-  targetValue: z.number().positive().optional(),
+  targetValue: z.number().finite().positive().max(1_000_000).optional(),
   targetUnit: z.string().max(30).nullable().optional(),
   binding: goalBindingSchema.nullable().optional(),
   metricSource: z
@@ -284,15 +290,18 @@ export const startChallenge = async (
           targetValue: g.targetValue,
           targetUnit: g.targetUnit,
           metricSource: g.metricSource,
-              binding: g.binding as any,
+          binding: g.binding as any,
           sportFilter: g.sportFilter,
           completionOperator: g.completionOperator,
+          isPrivate: g.isPrivate,
           currentValue: 0,
           periodNumber: week1.periodNumber,
           periodKey: week1.periodKey,
           startDate: week1.startDate,
           endDate: week1.endDate,
-          status: 'pending',
+          status: isGoalValueSatisfied(0, g.targetValue, g.completionOperator)
+            ? 'success'
+            : 'pending',
         })),
         ...monthlyTemplates.map((g) => ({
           challengeId: created.id,
@@ -305,15 +314,18 @@ export const startChallenge = async (
           targetValue: g.targetValue,
           targetUnit: g.targetUnit,
           metricSource: g.metricSource,
-              binding: g.binding as any,
+          binding: g.binding as any,
           sportFilter: g.sportFilter,
           completionOperator: g.completionOperator,
+          isPrivate: g.isPrivate,
           currentValue: 0,
           periodNumber: month1.periodNumber,
           periodKey: month1.periodKey,
           startDate: month1.startDate,
           endDate: month1.endDate,
-          status: 'pending',
+          status: isGoalValueSatisfied(0, g.targetValue, g.completionOperator)
+            ? 'success'
+            : 'pending',
         })),
       ];
 
@@ -351,6 +363,9 @@ export const startChallenge = async (
       return res
         .status(400)
         .json({ error: 'Validation failed', details: error.issues });
+    }
+    if (error instanceof GoalBindingValidationError) {
+      return res.status(400).json({ error: error.message });
     }
     if ((error as { code?: string })?.code === 'P2003') {
       return res.status(401).json({ error: 'User not found' });
@@ -472,6 +487,10 @@ export const updateCustomGoals = async (
       currentDayNumber,
       localStartDate
     );
+
+    let todayStatusChangedToSuccess = false;
+    let todayStatusRevertedFromSuccess = false;
+    let reconciledStreak = challenge.streak;
 
     const updatedChallenge = await prisma.$transaction(async (tx) => {
       const challengeUpdateData: Record<string, unknown> = {};
@@ -603,10 +622,41 @@ export const updateCustomGoals = async (
         const allCompleted =
           nextGoals.length > 0 && nextGoals.every((g) => g.completed);
         if (todayLog.status !== 'fail') {
-          await tx.dailyLog.update({
-            where: { id: todayLog.id },
-            data: { status: allCompleted ? 'success' : 'pending' },
-          });
+          const nextTodayStatus = allCompleted ? 'success' : 'pending';
+          if (nextTodayStatus !== todayLog.status) {
+            await tx.dailyLog.update({
+              where: { id: todayLog.id },
+              data: { status: nextTodayStatus },
+            });
+            todayStatusChangedToSuccess =
+              nextTodayStatus === 'success' && todayLog.status !== 'success';
+            todayStatusRevertedFromSuccess =
+              nextTodayStatus !== 'success' && todayLog.status === 'success';
+
+            if (todayStatusChangedToSuccess || todayStatusRevertedFromSuccess) {
+              const nextPoints = todayStatusChangedToSuccess
+                ? challenge.points + 10
+                : Math.max(0, challenge.points - 10);
+              let nextStreak = challenge.streak;
+              if (tx.dailyLog?.findMany) {
+                const allLogs = await tx.dailyLog.findMany({
+                  where: { challengeId: challenge.id },
+                  select: { date: true, status: true },
+                });
+                const logsWithToday = allLogs.some((l) => l.date === today)
+                  ? allLogs.map((l) =>
+                      l.date === today ? { ...l, status: nextTodayStatus } : l
+                    )
+                  : [...allLogs, { date: today, status: nextTodayStatus }];
+                nextStreak = recalculateChallengeStreak(logsWithToday, today);
+              }
+              reconciledStreak = nextStreak;
+              await tx.challenge.update({
+                where: { id: challenge.id },
+                data: { points: nextPoints, streak: nextStreak },
+              });
+            }
+          }
         }
       }
 
@@ -675,9 +725,10 @@ export const updateCustomGoals = async (
             targetValue: g.targetValue,
             targetUnit: g.targetUnit,
             metricSource: g.metricSource,
-              binding: g.binding as any,
+            binding: g.binding as any,
             sportFilter: g.sportFilter,
             completionOperator: g.completionOperator,
+            isPrivate: g.isPrivate,
             currentValue,
             periodNumber: currentWeek.periodNumber,
             periodKey: currentWeek.periodKey,
@@ -709,9 +760,10 @@ export const updateCustomGoals = async (
             targetValue: g.targetValue,
             targetUnit: g.targetUnit,
             metricSource: g.metricSource,
-              binding: g.binding as any,
+            binding: g.binding as any,
             sportFilter: g.sportFilter,
             completionOperator: g.completionOperator,
+            isPrivate: g.isPrivate,
             currentValue,
             periodNumber: currentMonth.periodNumber,
             periodKey: currentMonth.periodKey,
@@ -745,6 +797,22 @@ export const updateCustomGoals = async (
     });
 
     let finalChallenge = updatedChallenge;
+
+    if (todayStatusChangedToSuccess) {
+      await safeAwardXpEvent({
+        userId,
+        source: 'daily_success',
+        sourceKey: `daily_success:${today}`,
+        baseAmount: calculateDailySuccessXp('Custom', reconciledStreak),
+        allowCrit: true,
+        streak: reconciledStreak,
+      });
+    } else if (todayStatusRevertedFromSuccess) {
+      await safeRevokeXpEvent({
+        userId,
+        sourceKey: `daily_success:${today}`,
+      });
+    }
 
     if (finalChallenge) {
       try {
@@ -818,6 +886,9 @@ export const updateCustomGoals = async (
       return res
         .status(400)
         .json({ error: 'Validation failed', details: error.issues });
+    }
+    if (error instanceof GoalBindingValidationError) {
+      return res.status(400).json({ error: error.message });
     }
     console.error('[challengeController.updateCustomGoals]', error);
     return res.status(500).json({ error: 'Internal server error' });

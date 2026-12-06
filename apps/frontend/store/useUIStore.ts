@@ -31,6 +31,10 @@ interface UIState {
   membershipSheetReason: string | null;
   openMembershipSheet: (reason?: string) => void;
   closeMembershipSheet: () => void;
+  isAiAssistantOpen: boolean;
+  openAiAssistant: () => void;
+  closeAiAssistant: () => void;
+  toggleAiAssistant: () => void;
 }
 
 export const useUIStore = create<UIState>((set) => ({
@@ -73,4 +77,9 @@ export const useUIStore = create<UIState>((set) => ({
     set({ isMembershipSheetOpen: true, membershipSheetReason: reason ?? null }),
   closeMembershipSheet: () =>
     set({ isMembershipSheetOpen: false, membershipSheetReason: null }),
+  isAiAssistantOpen: false,
+  openAiAssistant: () => set({ isAiAssistantOpen: true }),
+  closeAiAssistant: () => set({ isAiAssistantOpen: false }),
+  toggleAiAssistant: () =>
+    set((state) => ({ isAiAssistantOpen: !state.isAiAssistantOpen })),
 }));

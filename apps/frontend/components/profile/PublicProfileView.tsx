@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   CheckCircle2,
+  Crown,
   Flame,
   Shield,
   Trophy,
@@ -16,6 +17,7 @@ import { useHealthStore } from '@/store/useHealthStore';
 import { userService } from '@/lib/api/users';
 import { clampPercent, formatInteger, formatMemberSince, formatShortDate, getInitial, pluralize } from '@/lib/utils/display';
 import { computeLevelProgress } from '@/lib/utils/progression';
+import { hasFeature } from '@/lib/plans/entitlements';
 import AvatarFrame from './AvatarFrame';
 import ProfileBannerArt from './ProfileBannerArt';
 import AchievementIcon, { getAchievementIcon } from './AchievementIcon';
@@ -217,6 +219,20 @@ export default function PublicProfileView({ profile }: PublicProfileViewProps) {
                     <Shield size={13} className="shrink-0" aria-hidden="true" />
                     <span>Nivel {profile.level} · {profile.rankTitle}</span>
                   </span>
+                  {hasFeature(profile.planTier, 'eliteBadge') ? (
+                    <span
+                      data-testid="elite-badge"
+                      className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider"
+                      style={{
+                        borderColor: 'color-mix(in srgb, var(--accent-fill) 65%, var(--border-subtle))',
+                        backgroundColor: 'color-mix(in srgb, var(--accent-fill) 18%, var(--surface-card))',
+                        color: 'var(--accent-text)',
+                      }}
+                    >
+                      <Crown size={12} strokeWidth={2.25} aria-hidden="true" />
+                      <span>Elite</span>
+                    </span>
+                  ) : null}
                 </div>
 
                 {/* Barra de progreso de XP */}

@@ -25,6 +25,17 @@ const resetAccountSchema = z.object({
   keepProfile: z.boolean().optional().default(true),
 }).strict();
 
+const simulateDaySchema = z.object({
+  action: z.enum([
+    'complete_today',
+    'partial_today',
+    'fail_today',
+    'miss_yesterday',
+    'resync_squad_yesterday',
+  ]),
+  timezoneOffset: z.number().optional(),
+}).strict();
+
 function getLocalNow(rawTimezoneOffset?: unknown): {
   timezoneOffset: number | undefined;
   targetDate: Date;
@@ -144,6 +155,10 @@ export const timeTravel = async (
                     title: g.title,
                     description: g.description,
                     icon: g.icon,
+                    measurementType: g.measurementType,
+                    targetValue: g.targetValue,
+                    targetUnit: g.targetUnit,
+                    currentValue: fillMode === 'success' ? g.targetValue : 0,
                     completed: fillMode === 'success',
                   })),
                 },
@@ -187,6 +202,26 @@ export const timeTravel = async (
             points: Math.max(challenge.points, successCount * 10),
           },
         });
+
+        // Keep active Squad creation date aligned with simulated time-travel
+        const squadMembership = await tx.squadMember.findFirst({
+          where: { userId, squad: { status: 'active' } },
+          include: { squad: { select: { id: true, createdAt: true } } },
+        });
+        if (squadMembership?.squad) {
+          const shiftedSquadCreated = subDays(new Date(squadMembership.squad.createdAt), days);
+          await tx.squad.update({
+            where: { id: squadMembership.squad.id },
+            data: { createdAt: shiftedSquadCreated },
+          });
+          const yesterdayStr = format(subDays(targetDate, 1), 'yyyy-MM-dd');
+          await tx.squadDailySnapshot.deleteMany({
+            where: {
+              squadId: squadMembership.squad.id,
+              date: { in: [yesterdayStr, todayStr] },
+            },
+          });
+        }
       } else {
         const backDays = Math.abs(days);
         const candidateStart = addDays(new Date(challenge.startDate), backDays);
@@ -385,6 +420,187 @@ export const resetAccount = async (
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
     console.error('[devController.resetAccount]', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+export const simulateDay = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const prisma = getCorePrisma();
+    const userId = req.user!.id;
+    const { action, timezoneOffset: rawTz } = simulateDaySchema.parse(req.body ?? {});
+    const { targetDate, todayStr } = getLocalNow(rawTz);
+    const yesterdayStr = format(subDays(targetDate, 1), 'yyyy-MM-dd');
+
+    if (action === 'resync_squad_yesterday') {
+      const membership = await prisma.squadMember.findFirst({
+        where: { userId, squad: { status: 'active' } },
+        include: { squad: { select: { id: true, createdAt: true } } },
+      });
+      if (!membership?.squad) {
+        return res.status(404).json({ error: 'No active squad found' });
+      }
+      const twoDaysAgo = subDays(new Date(), 2);
+      if (membership.squad.createdAt > twoDaysAgo) {
+        await prisma.squad.update({
+          where: { id: membership.squad.id },
+          data: { createdAt: twoDaysAgo },
+        });
+      }
+      await prisma.squadDailySnapshot.deleteMany({
+        where: { squadId: membership.squad.id, date: yesterdayStr },
+      });
+      await prisma.xpEvent.deleteMany({
+        where: {
+          source: 'squad_daily_win',
+          sourceKey: `squad_daily_win:${membership.squad.id}:${yesterdayStr}`,
+        },
+      });
+      const current = await reconcileAndGetActiveChallenge(userId, rawTz);
+      return res.json({ ok: true, challenge: current });
+    }
+
+    // Ensure today's log exists before mutating daily goals
+    await reconcileAndGetActiveChallenge(userId, rawTz);
+
+    const challenge = await prisma.challenge.findFirst({
+      where: { userId, isActive: true },
+      include: {
+        customGoalsTemplate: { where: { isActive: true }, orderBy: { order: 'asc' } },
+        dailyLogs: {
+          where: { date: { in: [todayStr, yesterdayStr] } },
+          include: { goals: { orderBy: { id: 'asc' } } },
+        },
+      },
+    });
+
+    if (!challenge) {
+      return res.status(404).json({ error: 'No active challenge found' });
+    }
+
+    const todayLog = challenge.dailyLogs.find((l) => l.date === todayStr);
+    const yesterdayLog = challenge.dailyLogs.find((l) => l.date === yesterdayStr);
+
+    if (action === 'complete_today' || action === 'partial_today' || action === 'fail_today') {
+      if (!todayLog) {
+        return res.status(404).json({ error: 'Today log not found' });
+      }
+      const goals = todayLog.goals;
+      const completeCount =
+        action === 'complete_today'
+          ? goals.length
+          : action === 'partial_today'
+            ? Math.max(1, Math.floor(goals.length / 2))
+            : 0;
+
+      await prisma.$transaction(async (tx) => {
+        for (let i = 0; i < goals.length; i++) {
+          const g = goals[i];
+          const done = i < completeCount;
+          await tx.dailyGoal.update({
+            where: { id: g.id },
+            data: {
+              completed: done,
+              currentValue: done ? (g.targetValue > 0 ? g.targetValue : 1) : 0,
+            },
+          });
+        }
+
+        const nextStatus =
+          action === 'complete_today'
+            ? 'success'
+            : action === 'fail_today'
+              ? 'fail'
+              : 'pending';
+
+        await tx.dailyLog.update({
+          where: { id: todayLog.id },
+          data: { status: nextStatus },
+        });
+
+        if (action === 'fail_today') {
+          await tx.challenge.update({
+            where: { id: challenge.id },
+            data: { streak: 0 },
+          });
+        } else if (action === 'complete_today') {
+          const allLogs = await tx.dailyLog.findMany({
+            where: { challengeId: challenge.id },
+            orderBy: { date: 'asc' },
+          });
+          let streak = 0;
+          for (let i = allLogs.length - 1; i >= 0; i--) {
+            const l = allLogs[i];
+            if (l.status === 'success') streak++;
+            else break;
+          }
+          await tx.challenge.update({
+            where: { id: challenge.id },
+            data: {
+              streak,
+              points: Math.max(challenge.points, streak * 10),
+            },
+          });
+        }
+      });
+    } else if (action === 'miss_yesterday') {
+      await prisma.$transaction(async (tx) => {
+        const oneDayAgo = subDays(new Date(), 1);
+        if (challenge.startDate > oneDayAgo) {
+          await tx.challenge.update({
+            where: { id: challenge.id },
+            data: { startDate: oneDayAgo },
+          });
+        }
+
+        if (yesterdayLog) {
+          await tx.dailyGoal.updateMany({
+            where: { dailyLogId: yesterdayLog.id },
+            data: { completed: false, currentValue: 0 },
+          });
+          await tx.dailyLog.update({
+            where: { id: yesterdayLog.id },
+            data: { status: 'fail' },
+          });
+        } else {
+          await tx.dailyLog.create({
+            data: {
+              challengeId: challenge.id,
+              date: yesterdayStr,
+              status: 'fail',
+              goals: {
+                create: challenge.customGoalsTemplate.map((g) => ({
+                  title: g.title,
+                  description: g.description,
+                  icon: g.icon,
+                  measurementType: g.measurementType,
+                  targetValue: g.targetValue,
+                  targetUnit: g.targetUnit,
+                  currentValue: 0,
+                  completed: false,
+                })),
+              },
+            },
+          });
+        }
+
+        await tx.challenge.update({
+          where: { id: challenge.id },
+          data: { streak: 0 },
+        });
+      });
+    }
+
+    const updated = await reconcileAndGetActiveChallenge(userId, rawTz);
+    return res.json({ ok: true, challenge: updated });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'Validation failed', details: error.issues });
+    }
+    console.error('[devController.simulateDay]', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

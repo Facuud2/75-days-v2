@@ -30,6 +30,8 @@ const LogoutConfirmSheet = dynamic(() => import('@/components/profile/LogoutConf
 const MembershipSheet = dynamic(() => import('@/components/profile/MembershipSheet'), { ssr: false });
 const LiveWorkoutOverlay = dynamic(() => import('@/components/fitness/LiveWorkoutOverlay'), { ssr: false });
 const ActiveWorkoutBanner = dynamic(() => import('@/components/fitness/ActiveWorkoutBanner'), { ssr: false });
+const FloatingAssistantButton = dynamic(() => import('@/components/ai/FloatingAssistantButton'), { ssr: false });
+const FloatingAssistantSheet = dynamic(() => import('@/components/ai/FloatingAssistantSheet'), { ssr: false });
 
 /**
  * Custom palettes can pick an arbitrarily bright accent. In dark appearance the
@@ -57,39 +59,47 @@ function pickOnAccent(accentFill: string): string {
 }
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, logout, user } = useAuthStore();
-  const { appearance, colorPalette, customPalette, setAppearance, resetTheme } = useThemeStore();
-  const {
-    openPlansModal,
-    openLogMealModal,
-    openLogWorkoutModal,
-    openLogWorkoutMenu,
-    closeLogWorkoutMenu,
-    closeLogWeightModal,
-    isPlansModalOpen,
-    isLogMealModalOpen,
-    isLogWorkoutModalOpen,
-    isLogWorkoutMenuOpen,
-    isQuickLogWorkout,
-    isLogWeightModalOpen,
-    isLogStepsSheetOpen,
-    logStepsDate,
-    openLogStepsSheet,
-    closeLogStepsSheet,
-    isQuickActionsOpen,
-    openQuickActions,
-    closeQuickActions,
-    isMembershipSheetOpen,
-    membershipSheetReason,
-    closeMembershipSheet,
-  } = useUIStore();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const logout = useAuthStore((s) => s.logout);
+  const onboardingCompleted = useAuthStore((s) => Boolean(s.user?.onboardingCompleted));
+
+  const appearance = useThemeStore((s) => s.appearance);
+  const colorPalette = useThemeStore((s) => s.colorPalette);
+  const customPalette = useThemeStore((s) => s.customPalette);
+  const setAppearance = useThemeStore((s) => s.setAppearance);
+  const resetTheme = useThemeStore((s) => s.resetTheme);
+
+  const openPlansModal = useUIStore((s) => s.openPlansModal);
+  const openLogMealModal = useUIStore((s) => s.openLogMealModal);
+  const openLogWorkoutModal = useUIStore((s) => s.openLogWorkoutModal);
+  const openLogWorkoutMenu = useUIStore((s) => s.openLogWorkoutMenu);
+  const closeLogWorkoutMenu = useUIStore((s) => s.closeLogWorkoutMenu);
+  const closeLogWeightModal = useUIStore((s) => s.closeLogWeightModal);
+  const isPlansModalOpen = useUIStore((s) => s.isPlansModalOpen);
+  const isLogMealModalOpen = useUIStore((s) => s.isLogMealModalOpen);
+  const isLogWorkoutModalOpen = useUIStore((s) => s.isLogWorkoutModalOpen);
+  const isLogWorkoutMenuOpen = useUIStore((s) => s.isLogWorkoutMenuOpen);
+  const isQuickLogWorkout = useUIStore((s) => s.isQuickLogWorkout);
+  const isLogWeightModalOpen = useUIStore((s) => s.isLogWeightModalOpen);
+  const isLogStepsSheetOpen = useUIStore((s) => s.isLogStepsSheetOpen);
+  const logStepsDate = useUIStore((s) => s.logStepsDate);
+  const openLogStepsSheet = useUIStore((s) => s.openLogStepsSheet);
+  const closeLogStepsSheet = useUIStore((s) => s.closeLogStepsSheet);
+  const isQuickActionsOpen = useUIStore((s) => s.isQuickActionsOpen);
+  const openQuickActions = useUIStore((s) => s.openQuickActions);
+  const closeQuickActions = useUIStore((s) => s.closeQuickActions);
+  const isMembershipSheetOpen = useUIStore((s) => s.isMembershipSheetOpen);
+  const membershipSheetReason = useUIStore((s) => s.membershipSheetReason);
+  const closeMembershipSheet = useUIStore((s) => s.closeMembershipSheet);
+
   const {
     tier: currentPlanTier,
     changePlanTier,
     isUpdatingPlan,
     refreshPlan,
   } = usePlan();
-  const { difficulty, isActive } = useChallengeStore();
+  const difficulty = useChallengeStore((s) => s.difficulty);
+  const isActive = useChallengeStore((s) => s.isActive);
   const hasMinimizedWorkout = useActiveWorkoutStore((s) => s.isActive && s.isMinimized);
   const pathname = usePathname();
   const router = useRouter();
@@ -174,6 +184,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
   }, [appearance, colorPalette, customPalette]);
 
+  // Clear pendingHref whenever pathname settles so skeletons/nav never desync
+  useEffect(() => {
+    setNavState((prev) => (prev.pendingHref !== null ? { ...prev, pendingHref: null } : prev));
+  }, [pathname]);
+
   // Safety valve so an aborted/failed navigation never traps the UI on a skeleton
   useEffect(() => {
     if (!isShowingPendingSkeleton) return;
@@ -183,13 +198,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [isShowingPendingSkeleton, navState.pendingHref]);
 
-  // Prefetch primary navigation tabs for snappier mobile/tablet transitions
+  // Prefetch primary navigation tabs for snappier mobile/tablet transitions (prod only)
   useEffect(() => {
-    if (!isAuthenticated || !user?.onboardingCompleted) return;
+    if (process.env.NODE_ENV === 'development') return;
+    if (!isAuthenticated || !onboardingCompleted) return;
     ['/dashboard', '/nutrition', '/fitness', '/profile'].forEach((route) => {
       router.prefetch(route);
     });
-  }, [isAuthenticated, user?.onboardingCompleted, router]);
+  }, [isAuthenticated, onboardingCompleted, router]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -264,7 +280,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="app-shell min-h-dvh flex flex-col">
+    <div className="app-shell min-h-dvh flex flex-col overflow-x-clip">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-xl focus:bg-rose-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
@@ -272,13 +288,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         Saltar al contenido principal
       </a>
       {/* Header */}
-      <header className="app-header sticky top-0 z-50 border-b px-4 md:px-6 py-2 md:py-4 flex items-center justify-between">
-        <div className="flex items-center gap-1.5 sm:gap-2">
+      <header className="app-header sticky top-0 z-50 border-b px-4 md:px-6 py-2 md:py-4 flex items-center justify-between gap-2 min-w-0">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
           <Flame size={18} className="text-rose-500 sm:h-6 sm:w-6" fill="currentColor" />
           <span className="font-bold text-xl tracking-wider hidden sm:inline">75 DAYS</span>
           <span className="text-rose-500 italic font-bold text-[17px] leading-tight sm:text-xl">
             {isAuthenticated
-              ? user?.onboardingCompleted
+              ? onboardingCompleted
                 ? difficulty?.toUpperCase() || 'ACTIVO'
                 : 'BIENVENIDA'
               : 'APP'}
@@ -287,11 +303,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
         <div className="flex items-center gap-2.5 md:gap-6">
           {/* Timer - Only visible once onboarding is completed */}
-          {isAuthenticated && user?.onboardingCompleted && <HeaderCountdownTimer />}
+          {isAuthenticated && onboardingCompleted && <HeaderCountdownTimer />}
 
           {/* Nav - Desktop links (mobile uses bottom nav) + utility controls */}
           <nav className="app-nav flex items-center gap-1 md:gap-2">
-            {isAuthenticated && user?.onboardingCompleted && (
+            {isAuthenticated && onboardingCompleted && (
               <div data-tour="site-nav" className="hidden lg:flex items-center gap-1 md:gap-2">
                 <Link data-tour="nav-home" {...appNavLinkProps('/dashboard')} className={`app-header-nav flex flex-col items-center p-2 transition-colors ${activeHref === '/dashboard' ? 'is-active' : ''}`}>
                   <Home size={20} strokeWidth={activeHref === '/dashboard' ? 2.4 : 1.8} />
@@ -329,7 +345,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             )}
 
             {/* Mobile Squad + Calendar + Settings shortcuts in header */}
-            {isAuthenticated && user?.onboardingCompleted && activeHref !== '/squad' && (
+            {isAuthenticated && onboardingCompleted && activeHref !== '/squad' && (
               <Link
                 data-tour="nav-squad-mobile"
                 {...appNavLinkProps('/squad')}
@@ -339,7 +355,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 <Swords size={18} strokeWidth={1.8} />
               </Link>
             )}
-            {isAuthenticated && user?.onboardingCompleted && activeHref !== '/calendar' && (
+            {isAuthenticated && onboardingCompleted && activeHref !== '/calendar' && (
               <Link
                 data-tour="nav-calendar"
                 {...appNavLinkProps('/calendar')}
@@ -350,7 +366,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               </Link>
             )}
             {/* Mobile Settings shortcut: only shown on the Profile screen */}
-            {isAuthenticated && user?.onboardingCompleted && activeHref === '/profile' && (
+            {isAuthenticated && onboardingCompleted && activeHref === '/profile' && (
               <Link
                 data-tour="nav-settings-mobile"
                 {...appNavLinkProps('/settings')}
@@ -382,7 +398,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Main Content */}
-      <main id="main-content" className={`app-main flex-1 max-w-7xl w-full mx-auto px-4 pt-2.5 md:p-6 ${isAuthenticated && user?.onboardingCompleted ? (hasMinimizedWorkout ? 'pb-36 lg:pb-24' : 'pb-20 md:pb-6') : 'app-main--no-nav pb-3 md:pb-6'} ${!isAuthenticated ? 'flex items-center justify-center' : ''}`}>
+      <main id="main-content" className={`app-main flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 pt-2.5 md:p-6 ${isAuthenticated && onboardingCompleted ? (hasMinimizedWorkout ? 'pb-36 lg:pb-24' : 'pb-20 md:pb-6') : 'app-main--no-nav pb-3 md:pb-6'} ${!isAuthenticated ? 'flex items-center justify-center' : ''}`}>
         <motion.div
           key={activeHref}
           initial={contentInitial}
@@ -402,10 +418,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {isAuthenticated && isLogMealModalOpen && <LogMealModal isOpen={isLogMealModalOpen} onClose={() => { useUIStore.getState().closeLogMealModal(); }} date={getLocalDateString()} onSaved={() => { }} />}
       {isAuthenticated && isLogWorkoutModalOpen && <LogWorkoutModal isOpen={isLogWorkoutModalOpen} quickLog={isQuickLogWorkout} onClose={() => { useUIStore.getState().closeLogWorkoutModal(); }} date={getLocalDateString()} onSaved={() => { }} />}
       {isAuthenticated && isLogWeightModalOpen && <LogWeightModal isOpen={isLogWeightModalOpen} onClose={closeLogWeightModal} date={getLocalDateString()} />}
-      {isAuthenticated && user?.onboardingCompleted && (
+      {isAuthenticated && onboardingCompleted && (
         <>
           <LiveWorkoutOverlay />
           <ActiveWorkoutBanner />
+          <FloatingAssistantButton />
+          <FloatingAssistantSheet />
         </>
       )}
       {isAuthenticated && isQuickActionsOpen && (
@@ -472,7 +490,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Mobile Bottom Nav - Only visible if logged in */}
-      {isAuthenticated && user?.onboardingCompleted && (
+      {isAuthenticated && onboardingCompleted && (
         <nav data-tour="site-nav" aria-label="Navegación principal" className="mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around gap-1 border-t border-[var(--divider)] px-1.5 pt-1">
           <Link data-tour="nav-home" {...appNavLinkProps('/dashboard')} aria-current={activeHref === '/dashboard' ? 'page' : undefined} className={`relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium leading-none transition-colors active:scale-95 ${activeHref === '/dashboard' ? 'text-[var(--accent-text,var(--color-rose-500))]' : 'text-[var(--text-muted)]'}`}>
             <Home size={20} strokeWidth={activeHref === '/dashboard' ? 2.2 : 1.7} />
@@ -483,7 +501,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <span>Nutrición</span>
           </Link>
           <button data-tour="quick-actions" aria-label="Abrir acciones rápidas" aria-expanded={isQuickActionsOpen} onClick={openQuickActions} className="mobile-action-button flex min-h-11 min-w-0 flex-1 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-fill,var(--color-rose-500))] text-[var(--on-accent,#ffffff)] transition-transform duration-100 active:scale-95">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent-fill,var(--color-rose-500))] text-[var(--on-accent,#ffffff)] transition-transform duration-100 active:scale-95">
               <Plus size={20} strokeWidth={2.4} />
             </span>
           </button>

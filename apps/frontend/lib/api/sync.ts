@@ -25,6 +25,13 @@ export const syncService = {
   },
 };
 
+const CORE_SYNC_FRESHNESS_MS = 5_000;
+let inflightCoreSync: Promise<{ usedSyncEndpoint: boolean }> | null = null;
+let inflightIncludeProfile = false;
+let lastCoreSyncAt = 0;
+let lastCoreSyncUsedEndpoint = false;
+let lastCoreSyncIncludedProfile = false;
+
 /**
  * Fase 2 (Patrón /api/sync de appManifestV2):
  * Sincroniza en 1 único round-trip HTTP el reto activo (con daily reset ya
@@ -35,63 +42,99 @@ export const syncService = {
  */
 export async function syncCoreStores(options?: {
   includeProfile?: boolean;
+  force?: boolean;
 }): Promise<{ usedSyncEndpoint: boolean }> {
   const includeProfile = Boolean(options?.includeProfile);
-  const syncStartSeq = getChallengeSyncSeq();
-  try {
-    const bundle = await syncService.getCoreSync(includeProfile);
-    if (bundle && bundle.syncVersion === 1) {
-      useChallengeStore
-        .getState()
-        .hydrateFromSync(bundle.challenge, syncStartSeq);
-      useQuestStore
-        .getState()
-        .hydrateFromSync(bundle.quests || [], bundle.availableQuests || []);
-      if (includeProfile && bundle.profile) {
-        useHealthStore.getState().hydrateProfileFromSync(bundle.profile);
-      }
-      return { usedSyncEndpoint: true };
-    }
-  } catch (error: any) {
-    if (includeProfile && (error?.status === 401 || error?.status === 403)) {
-      useHealthStore.setState({
-        authBlocked: true,
-        hasLoadedProfile: true,
-        isLoadingProfile: false,
-      });
-      return { usedSyncEndpoint: false };
-    }
-    // Fallback below when /api/sync is not mocked or returns an error
+  const force = Boolean(options?.force);
+
+  if (
+    !force &&
+    lastCoreSyncAt > 0 &&
+    Date.now() - lastCoreSyncAt < CORE_SYNC_FRESHNESS_MS &&
+    (!includeProfile || lastCoreSyncIncludedProfile)
+  ) {
+    return { usedSyncEndpoint: lastCoreSyncUsedEndpoint };
   }
 
-  await Promise.allSettled([
-    useChallengeStore.getState().fetchCurrentChallenge(),
-    useChallengeStore.getState().checkDailyReset(),
-    useQuestStore.getState().fetchQuests(),
-    useQuestStore.getState().fetchAvailableQuests(),
-    includeProfile
-      ? userService
-          .getProfile()
-          .then((data) => {
-            useHealthStore.getState().hydrateProfileFromSync(data);
-          })
-          .catch((error) => {
-            if (error?.status === 401 || error?.status === 403) {
+  if (inflightCoreSync) {
+    if (!includeProfile || inflightIncludeProfile) {
+      return inflightCoreSync;
+    }
+    await inflightCoreSync;
+  }
+
+  inflightIncludeProfile = includeProfile;
+  const runSync = async (): Promise<{ usedSyncEndpoint: boolean }> => {
+    const syncStartSeq = getChallengeSyncSeq();
+    try {
+      const bundle = await syncService.getCoreSync(includeProfile);
+      if (bundle && bundle.syncVersion === 1) {
+        useChallengeStore
+          .getState()
+          .hydrateFromSync(bundle.challenge, syncStartSeq);
+        useQuestStore
+          .getState()
+          .hydrateFromSync(bundle.quests || [], bundle.availableQuests || []);
+        if (includeProfile && bundle.profile) {
+          useHealthStore.getState().hydrateProfileFromSync(bundle.profile);
+        }
+        lastCoreSyncAt = Date.now();
+        lastCoreSyncUsedEndpoint = true;
+        lastCoreSyncIncludedProfile = includeProfile;
+        return { usedSyncEndpoint: true };
+      }
+    } catch (error: any) {
+      if (includeProfile && (error?.status === 401 || error?.status === 403)) {
+        useHealthStore.setState({
+          authBlocked: true,
+          hasLoadedProfile: true,
+          isLoadingProfile: false,
+        });
+        return { usedSyncEndpoint: false };
+      }
+      // Fallback below when /api/sync is not mocked or returns an error
+    }
+
+    await Promise.allSettled([
+      useChallengeStore.getState().fetchCurrentChallenge(),
+      useChallengeStore.getState().checkDailyReset(),
+      useQuestStore.getState().fetchQuests(),
+      useQuestStore.getState().fetchAvailableQuests(),
+      includeProfile
+        ? userService
+            .getProfile()
+            .then((data) => {
+              useHealthStore.getState().hydrateProfileFromSync(data);
+            })
+            .catch((error) => {
+              if (error?.status === 401 || error?.status === 403) {
+                useHealthStore.setState({
+                  authBlocked: true,
+                  hasLoadedProfile: true,
+                  isLoadingProfile: false,
+                });
+                return;
+              }
               useHealthStore.setState({
-                authBlocked: true,
+                profileError: 'No pudimos cargar tu perfil.',
                 hasLoadedProfile: true,
                 isLoadingProfile: false,
               });
-              return;
-            }
-            useHealthStore.setState({
-              profileError: 'No pudimos cargar tu perfil.',
-              hasLoadedProfile: true,
-              isLoadingProfile: false,
-            });
-          })
-      : Promise.resolve(),
-  ]);
+            })
+        : Promise.resolve(),
+    ]);
 
-  return { usedSyncEndpoint: false };
+    lastCoreSyncAt = Date.now();
+    lastCoreSyncUsedEndpoint = false;
+    lastCoreSyncIncludedProfile = includeProfile;
+    return { usedSyncEndpoint: false };
+  };
+
+  const promise = runSync().finally(() => {
+    if (inflightCoreSync === promise) {
+      inflightCoreSync = null;
+    }
+  });
+  inflightCoreSync = promise;
+  return promise;
 }

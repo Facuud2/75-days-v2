@@ -2,6 +2,42 @@ import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { isValidCalendarDate, isValidYearMonth } from '../../utils/validation';
 import { computeEffectiveDaySteps, DEFAULT_DAILY_STEP_GOAL } from '../../../utils/steps';
+import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
+import { buildPlanRequiredPayload, getUserPlanTier } from '../../utils/planTier';
+import {
+  getPlanLimit,
+  isDateWithinHistoryWindow,
+  PLAN_LABELS,
+  requiredTierForHistoryDate,
+} from '../../../plans/entitlements';
+
+async function checkHistoryWindowGate(
+  req: ControllerRequest,
+  res: ControllerResponse,
+  userId: string,
+  targetDate: string
+): Promise<boolean> {
+  const currentTier = await getUserPlanTier(userId);
+  const rawTz = req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset'];
+  const todayStr = localChallengeDate(parseTimezoneOffset(rawTz));
+  if (isDateWithinHistoryWindow(targetDate, currentTier, todayStr)) {
+    return true;
+  }
+
+  const limit = getPlanLimit(currentTier, 'historyWindowDays');
+  const requiredTier = requiredTierForHistoryDate(targetDate, todayStr);
+  res.status(403).json(
+    buildPlanRequiredPayload({
+      code: 'PLAN_LIMIT_REACHED',
+      limitKey: 'historyWindowDays',
+      currentTier,
+      requiredTier,
+      limit,
+      message: `El plan ${PLAN_LABELS[currentTier]} incluye historial de los últimos ${limit} días. Cambiá a ${PLAN_LABELS[requiredTier]} para ver fechas anteriores.`,
+    })
+  );
+  return false;
+}
 
 function dateRange(start: string, days: number): string[] {
   const result: string[] = [];
@@ -223,6 +259,10 @@ export const getDailyStats = async (
     return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
   }
 
+  if (!(await checkHistoryWindowGate(req, res, userId, date))) {
+    return;
+  }
+
   const [profile, meals, workouts, fastingSessions, dailyStepsRow] = await Promise.all([
     prisma.userHealthProfile.findUnique({
       where: { userId },
@@ -287,6 +327,10 @@ export const getWeeklyStats = async (
       .json({ error: 'Provide startDate as YYYY-MM-DD query param' });
   }
 
+  if (!(await checkHistoryWindowGate(req, res, userId, String(startDate)))) {
+    return;
+  }
+
   const dates = dateRange(String(startDate), 7);
   const days = await buildRangeSummaries(userId, dates);
 
@@ -328,6 +372,11 @@ export const getMonthlyStats = async (
   const [year, mon] = String(month).split('-').map(Number);
   const daysInMonth = new Date(year, mon, 0).getDate();
   const startDate = `${month}-01`;
+  const monthEndDate = `${month}-${String(daysInMonth).padStart(2, '0')}`;
+
+  if (!(await checkHistoryWindowGate(req, res, userId, monthEndDate))) {
+    return;
+  }
 
   const dates = dateRange(startDate, daysInMonth);
   const days = await buildRangeSummaries(userId, dates);

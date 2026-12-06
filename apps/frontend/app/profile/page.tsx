@@ -11,6 +11,7 @@ import {
   Crown,
   LogOut,
   Pencil,
+  Trophy,
 } from 'lucide-react';
 
 import { useAuthStore } from '@/store/useAuthStore';
@@ -38,6 +39,7 @@ import ProfileHeader from '@/components/profile/ProfileHeader';
 import ProfileVisualBoard, { type ProfileBoardSection } from '@/components/profile/ProfileVisualBoard';
 import BottomSheet from '@/components/profile/BottomSheet';
 import { membershipLabel } from '@/components/profile/MembershipSheet';
+import { FeatureGate } from '@/components/plans/FeatureGate';
 import { usePlan } from '@/hooks/usePlan';
 import ProfileChallenges from '@/components/profile/ProfileChallenges';
 import ProfileHealth from '@/components/profile/ProfileHealth';
@@ -204,18 +206,20 @@ export default function Profile() {
         if (!cancelled) {
           setCustomizeInitialTab(customizeParam);
           setIsCustomizeSheetOpen(true);
+          window.history.replaceState({}, document.title, window.location.pathname);
         }
       });
-      window.history.replaceState({}, document.title, window.location.pathname);
     }
     if (urlParams.get('strava') === 'success') {
       setStravaConnected(true);
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (urlParams.get('strava') === 'error') {
       queueMicrotask(() => {
-        if (!cancelled) setStravaError('No pudimos conectar con Strava.');
+        if (!cancelled) {
+          setStravaError('No pudimos conectar con Strava.');
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
       });
-      window.history.replaceState({}, document.title, window.location.pathname);
     }
     return () => {
       cancelled = true;
@@ -570,18 +574,38 @@ export default function Profile() {
             </div>
           ) : null}
 
-          <ProfileVisualBoard
-            challenge={activeChallenge}
-            health={activeHealth}
-            achievements={activeAchievements}
-            loadingChallenge={!challengeReady}
-            loadingHealth={headerLoading}
-            loadingNutrition={!hasLoadedStats}
-            onOpenSection={(section) => setActiveDetailSheet(section)}
-          />
+          <FeatureGate
+            feature="advancedTelemetry"
+            mode="lock"
+            reason="La telemetría avanzada del tablero visual requiere el plan Elite."
+          >
+            <ProfileVisualBoard
+              challenge={activeChallenge}
+              health={activeHealth}
+              achievements={activeAchievements}
+              loadingChallenge={!challengeReady}
+              loadingHealth={headerLoading}
+              loadingNutrition={!hasLoadedStats}
+              onOpenSection={(section) => setActiveDetailSheet(section)}
+            />
+          </FeatureGate>
 
           <footer className="pt-1">
             <div className="pv2-card overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setActiveDetailSheet('logros')}
+                className="pv2-row pv2-row--interactive border-b"
+                style={{ borderColor: 'var(--divider)', color: 'var(--text-primary)' }}
+              >
+                <Trophy size={18} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
+                <span className="min-w-0 flex-1 text-sm font-medium">Logros</span>
+                <span className="pv2-chip mr-1">
+                  {activeAchievements.filter((a) => a.unlocked).length}/{activeAchievements.length}
+                </span>
+                <ChevronRight size={16} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+              </button>
+
               <button
                 type="button"
                 onClick={() => setIsEditMenuOpen(true)}
@@ -746,6 +770,25 @@ export default function Profile() {
           cosmeticsState={cosmeticsState}
           onCosmeticsUpdated={(next) => {
             setCosmeticsState(next);
+            useHealthStore.setState((state) => ({
+              profileData: state.profileData
+                ? {
+                    ...state.profileData,
+                    cosmetics: {
+                      ...state.profileData.cosmetics,
+                      equipped: next.equipped,
+                      ownedIds: next.ownedIds,
+                      cosmeticPoints: next.cosmeticPoints,
+                    },
+                    progression: state.profileData.progression
+                      ? {
+                          ...state.profileData.progression,
+                          cosmeticPoints: next.cosmeticPoints,
+                        }
+                      : state.profileData.progression,
+                  }
+                : state.profileData,
+            }));
           }}
         />
       ) : null}

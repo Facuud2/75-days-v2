@@ -1,6 +1,16 @@
 
 const SENSITIVE_KEY_RE =
-  /password|passwd|token|secret|authorization|cookie|api[-_]?key|jwt|creditcard|dsn/i;
+  /password|passwd|token|secret|authorization|cookie|api[-_]?key|jwt|creditcard|dsn|email|phone|address/i;
+
+const BEARER_TOKEN_RE = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
+const EMAIL_VALUE_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+
+function scrubSensitiveString(value: string): string {
+  const scrubbed = value
+    .replace(BEARER_TOKEN_RE, 'Bearer [REDACTED]')
+    .replace(EMAIL_VALUE_RE, '[REDACTED_EMAIL]');
+  return scrubbed.length > 2000 ? `${scrubbed.slice(0, 2000)}...[TRUNCATED]` : scrubbed;
+}
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 
@@ -28,7 +38,7 @@ export function redactSensitive(value: unknown, depth = 0): unknown {
   if (depth > 6) return '[TRUNCATED]';
 
   if (typeof value === 'string') {
-    return value.length > 2000 ? `${value.slice(0, 2000)}...[TRUNCATED]` : value;
+    return scrubSensitiveString(value);
   }
 
   if (typeof value !== 'object') return value;
@@ -36,7 +46,7 @@ export function redactSensitive(value: unknown, depth = 0): unknown {
   if (value instanceof Error) {
     return {
       name: value.name,
-      message: value.message,
+      message: scrubSensitiveString(value.message),
     };
   }
 
@@ -140,7 +150,7 @@ export function reportServerError(error: unknown, context?: Record<string, unkno
       values: [
         {
           type: errObj.name,
-          value: errObj.message,
+          value: scrubSensitiveString(errObj.message),
         },
       ],
     },

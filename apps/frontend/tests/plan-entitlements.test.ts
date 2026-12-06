@@ -4,9 +4,12 @@ import {
   getEntitlements,
   getPlanLimit,
   hasFeature,
+  isDateWithinHistoryWindow,
+  isTierAtLeast,
   normalizePlanTier,
   PLAN_ENTITLEMENTS,
   requiredTierForFeature,
+  requiredTierForHistoryDate,
 } from '@/lib/plans/entitlements';
 import { handleRoute } from '@/lib/server/http';
 import { resetLocalRateLimitersForTest } from '@/lib/server/rateLimit';
@@ -37,7 +40,40 @@ describe('Plan Entitlements & Downgrade Security', () => {
     expect(normalizePlanTier('basico')).toBe('basico');
     expect(normalizePlanTier('pro')).toBe('pro');
     expect(normalizePlanTier('plus')).toBe('pro');
+    expect(normalizePlanTier('  ELITE  ')).toBe('elite');
+    expect(normalizePlanTier('PRO')).toBe('pro');
+    expect(normalizePlanTier('unknown-tier')).toBe('basico');
     expect(normalizePlanTier('elite')).toBe('elite');
+  });
+
+  it('evaluates isTierAtLeast and historyWindowDays boundaries accurately', () => {
+    expect(isTierAtLeast('basico', 'basico')).toBe(true);
+    expect(isTierAtLeast('basico', 'pro')).toBe(false);
+    expect(isTierAtLeast('pro', 'pro')).toBe(true);
+    expect(isTierAtLeast('pro', 'elite')).toBe(false);
+    expect(isTierAtLeast('elite', 'basico')).toBe(true);
+    expect(isTierAtLeast('elite', 'elite')).toBe(true);
+
+    const today = '2026-12-06';
+    // Future & today
+    expect(isDateWithinHistoryWindow('2026-12-07', 'basico', today)).toBe(true);
+    expect(isDateWithinHistoryWindow(today, 'basico', today)).toBe(true);
+
+    // 14 days ago -> inclusive for basico; 15 days ago -> requires pro
+    expect(isDateWithinHistoryWindow('2026-11-22', 'basico', today)).toBe(true);
+    expect(isDateWithinHistoryWindow('2026-11-21', 'basico', today)).toBe(false);
+    expect(requiredTierForHistoryDate('2026-11-22', today)).toBe('basico');
+    expect(requiredTierForHistoryDate('2026-11-21', today)).toBe('pro');
+
+    // 90 days ago -> inclusive for pro; 91 days ago -> requires elite
+    expect(isDateWithinHistoryWindow('2026-09-07', 'pro', today)).toBe(true);
+    expect(isDateWithinHistoryWindow('2026-09-06', 'pro', today)).toBe(false);
+    expect(requiredTierForHistoryDate('2026-09-07', today)).toBe('pro');
+    expect(requiredTierForHistoryDate('2026-09-06', today)).toBe('elite');
+
+    // Elite is unlimited
+    expect(isDateWithinHistoryWindow('2020-01-01', 'elite', today)).toBe(true);
+    expect(isDateWithinHistoryWindow('invalid-date', 'basico', today)).toBe(false);
   });
 
   it('enforces expected limits and feature flags across basico, pro, and elite', () => {

@@ -116,6 +116,13 @@ export function createMetricBinding(
   };
 }
 
+export class GoalBindingValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GoalBindingValidationError';
+  }
+}
+
 export function validateGoalBindingForTask(params: {
   binding: GoalBinding;
   measurementType: string;
@@ -123,22 +130,22 @@ export function validateGoalBindingForTask(params: {
   const { binding, measurementType } = params;
   if (binding.kind === 'manual') return binding;
   if (measurementType === 'boolean') {
-    throw new Error('Las tareas booleanas no pueden vincularse a una métrica acumulable.');
+    throw new GoalBindingValidationError('Las tareas booleanas no pueden vincularse a una métrica acumulable.');
   }
   if (binding.aggregation !== DEFAULT_AGGREGATION[binding.source]) {
-    throw new Error(`La agregación ${binding.aggregation} no es válida para ${binding.source}.`);
+    throw new GoalBindingValidationError(`La agregación ${binding.aggregation} no es válida para ${binding.source}.`);
   }
   if (binding.filters?.foodCategories?.length && binding.source !== 'nutrition_food_grams') {
-    throw new Error('Los filtros de alimentos solo se permiten en nutrition_food_grams.');
+    throw new GoalBindingValidationError('Los filtros de alimentos solo se permiten en nutrition_food_grams.');
   }
   if (
     (binding.filters?.sport || binding.filters?.environment?.length) &&
     !binding.source.startsWith('workout_')
   ) {
-    throw new Error('Los filtros de deporte/entorno solo se permiten en métricas de actividad.');
+    throw new GoalBindingValidationError('Los filtros de deporte/entorno solo se permiten en métricas de actividad.');
   }
   if (binding.source === 'nutrition_food_grams' && !binding.filters?.foodCategories?.length) {
-    throw new Error('Elegí al menos una categoría de alimento para sumar sus gramos.');
+    throw new GoalBindingValidationError('Elegí al menos una categoría de alimento para sumar sus gramos.');
   }
   return binding;
 }

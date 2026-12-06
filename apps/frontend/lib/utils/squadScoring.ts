@@ -5,13 +5,28 @@ const INVITE_CODE_LENGTH = 8;
 
 /**
  * Generates an 8-character uppercase alphanumeric invite code excluding
- * visually ambiguous characters (0, O, 1, I).
+ * visually ambiguous characters (0, O, 1, I) using a CSPRNG by default.
  */
-export function generateSquadInviteCode(rng: () => number = Math.random): string {
+export function generateSquadInviteCode(rng?: () => number): string {
   let code = '';
-  for (let i = 0; i < INVITE_CODE_LENGTH; i++) {
-    const idx = Math.floor(rng() * INVITE_CODE_ALPHABET.length);
-    code += INVITE_CODE_ALPHABET[Math.min(idx, INVITE_CODE_ALPHABET.length - 1)];
+  if (rng) {
+    for (let i = 0; i < INVITE_CODE_LENGTH; i++) {
+      const idx = Math.floor(rng() * INVITE_CODE_ALPHABET.length);
+      code += INVITE_CODE_ALPHABET[Math.min(idx, INVITE_CODE_ALPHABET.length - 1)];
+    }
+    return code;
+  }
+
+  const alphabetLen = INVITE_CODE_ALPHABET.length;
+  const maxValid = 256 - (256 % alphabetLen);
+  const buf = new Uint8Array(INVITE_CODE_LENGTH * 2);
+  while (code.length < INVITE_CODE_LENGTH) {
+    globalThis.crypto.getRandomValues(buf);
+    for (let i = 0; i < buf.length && code.length < INVITE_CODE_LENGTH; i++) {
+      if (buf[i] < maxValid) {
+        code += INVITE_CODE_ALPHABET[buf[i] % alphabetLen];
+      }
+    }
   }
   return code;
 }

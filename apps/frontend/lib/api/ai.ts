@@ -321,6 +321,14 @@ export const aiService = {
       timeoutMs: 55_000,
     });
   },
+  chatAssistant: (payload: FloatingAssistantRequest, signal?: AbortSignal) => {
+    return apiClient<FloatingAssistantResponse>('/ai/assistant', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+      timeoutMs: 40_000,
+    });
+  },
 };
 
 export interface AiWorkoutPlanSlotExercise {
@@ -376,4 +384,19 @@ export interface AiWorkoutPlanResponse {
   suggestedQuickReplies: string[];
   quickReplySelectionMode: QuickReplySelectionMode;
   plan: AiWorkoutPlanDraft | null;
+}
+
+export interface FloatingAssistantRequest {
+  textInput?: string;
+  audioBase64?: string;
+  mimeType?: string;
+  history?: AiConversationTurn[];
+  currentRoute?: string;
+  timezoneOffsetMin?: number;
+}
+
+export interface FloatingAssistantResponse {
+  userTranscript: string;
+  reply: string;
+  suggestedPrompts: string[];
 }

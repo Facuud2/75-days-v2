@@ -47,7 +47,7 @@ export function SettingsRow({
         )}
         <div className="min-w-0 flex-1">
           <p
-            className={`truncate text-[15px] font-medium leading-snug ${
+            className={`line-clamp-2 min-[380px]:truncate text-[15px] font-medium leading-snug ${
               destructive ? 'text-[var(--status-danger)]' : 'text-[var(--text-primary)]'
             }`}
           >

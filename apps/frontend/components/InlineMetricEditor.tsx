@@ -205,7 +205,7 @@ export default function InlineMetricEditor({
           )}
         </form>
       ) : (
-        <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="flex flex-col items-start gap-2 min-w-0 min-[360px]:flex-row min-[360px]:flex-wrap min-[360px]:items-center min-[360px]:justify-between">
           <button
             type="button"
             onClick={openEditor}
@@ -215,7 +215,7 @@ export default function InlineMetricEditor({
             style={{ backgroundColor: 'transparent' }}
           >
             <span
-              className="text-xs font-bold tabular-nums truncate"
+              className="text-xs font-bold tabular-nums break-words"
               style={{
                 color: isCompleted ? 'var(--status-success, #10b981)' : 'var(--text-primary)',
               }}

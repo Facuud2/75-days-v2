@@ -8,6 +8,7 @@ import {
   getTitleDisplayLabel,
   type EquippedCosmeticsState,
 } from '@/lib/utils/cosmeticsCatalog';
+import { hasFeature } from '@/lib/plans/entitlements';
 import AvatarFrame from './AvatarFrame';
 import ProfileBannerArt from './ProfileBannerArt';
 import { getAchievementIcon } from './AchievementIcon';
@@ -317,6 +318,22 @@ export default function ProfileHeader({
                 <span>{membershipLabel(tier)}</span>
               </span>
             )}
+
+            {hasFeature(tier, 'eliteBadge') ? (
+              <span
+                data-testid="elite-badge"
+                className="inline-flex min-h-8 items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider"
+                style={{
+                  borderColor: 'color-mix(in srgb, var(--accent-fill) 65%, var(--border-subtle))',
+                  backgroundColor: 'color-mix(in srgb, var(--accent-fill) 18%, var(--surface-card))',
+                  color: 'var(--accent-text)',
+                }}
+                aria-label="Insignia Elite activa"
+              >
+                <Crown size={12} strokeWidth={2.25} aria-hidden="true" />
+                <span>Insignia Elite</span>
+              </span>
+            ) : null}
 
             {onOpenProgression ? (
               <button

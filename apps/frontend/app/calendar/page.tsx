@@ -3,10 +3,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { format } from 'date-fns';
-import { CalendarClock, CalendarDays, CalendarRange } from 'lucide-react';
+import { CalendarClock, CalendarDays, CalendarRange, Lock } from 'lucide-react';
 import { useChallengeStore } from '@/store/useChallengeStore';
 import type { DailyLog, PeriodGoalProgress } from '@/store/useChallengeStore';
 import { useUIStore } from '@/store/useUIStore';
+import { usePlan } from '@/hooks/usePlan';
+import {
+  getPlanLimit,
+  isDateWithinHistoryWindow,
+  PLAN_LABELS,
+  requiredTierForHistoryDate,
+} from '@/lib/plans/entitlements';
 import {
   buildChallengeDays,
   getChallengeMonths,
@@ -110,6 +117,8 @@ export default function CalendarView() {
   const [activeMonthKeyOverride, setActiveMonthKeyOverride] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [devDataset, setDevDataset] = useState<DevDataset>(() => readDevDataset());
+  const { tier: currentPlanTier, openUpgrade } = usePlan();
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
 
   useEffect(() => {
     void Promise.all([fetchCurrentChallenge(), checkDailyReset()]);
@@ -158,6 +167,14 @@ export default function CalendarView() {
 
   const activeDayNumber = currentDay || summary.finished || 1;
   const progress = Math.min(100, Math.round(((currentDay || summary.finished) / 75) * 100));
+  const isSelectedDayHistoryLocked = Boolean(
+    selectedDay && !isDateWithinHistoryWindow(selectedDay.date, currentPlanTier, todayStr)
+  );
+  const requiredHistoryTier = selectedDay
+    ? requiredTierForHistoryDate(selectedDay.date, todayStr)
+    : 'pro';
+  const historyWindowLimit = getPlanLimit(currentPlanTier, 'historyWindowDays');
+  const historyUpgradeReason = `Tu plan ${PLAN_LABELS[currentPlanTier]} muestra el detalle de los últimos ${historyWindowLimit} días. Cambiá a ${PLAN_LABELS[requiredHistoryTier]} para acceder a días anteriores.`;
 
   const selectDay = useCallback(
     (dayNumber: number) => {
@@ -230,20 +247,91 @@ export default function CalendarView() {
           periodGoals={periodGoals}
         />
 
-        <SelectedDayPanel
-          day={selectedDay}
-          onPreviousDay={selectedDayNumber > 1 ? handlePreviousDay : undefined}
-          onNextDay={selectedDayNumber < days.length ? handleNextDay : undefined}
-        />
+        {isSelectedDayHistoryLocked ? (
+          <div className="relative overflow-hidden rounded-3xl" data-testid="calendar-history-locked">
+            <div className="pointer-events-none select-none grayscale opacity-55" aria-hidden="true" inert>
+              <SelectedDayPanel
+                day={selectedDay}
+                onPreviousDay={selectedDayNumber > 1 ? handlePreviousDay : undefined}
+                onNextDay={selectedDayNumber < days.length ? handleNextDay : undefined}
+              />
+            </div>
+            <div className="absolute inset-0 flex items-center justify-center bg-[var(--surface-card)]/40 p-4 backdrop-blur-[1px]">
+              <button
+                type="button"
+                onClick={() => openUpgrade(historyUpgradeReason)}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 px-4 py-2 text-xs font-semibold text-[var(--text-primary)] shadow-md transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+              >
+                <Lock size={14} className="shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
+                <span>Disponible en {PLAN_LABELS[requiredHistoryTier]}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <SelectedDayPanel
+            day={selectedDay}
+            onPreviousDay={selectedDayNumber > 1 ? handlePreviousDay : undefined}
+            onNextDay={selectedDayNumber < days.length ? handleNextDay : undefined}
+          />
+        )}
       </div>
 
       {sheetOpen && selectedDay && (
-        <DayDetailsSheet
-          day={selectedDay}
-          onClose={() => setSheetOpen(false)}
-          onPrevious={selectedDay.dayNumber > 1 ? () => openSheetForDay(selectedDay.dayNumber - 1) : undefined}
-          onNext={selectedDay.dayNumber < days.length ? () => openSheetForDay(selectedDay.dayNumber + 1) : undefined}
-        />
+        isSelectedDayHistoryLocked ? (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Historial bloqueado por plan"
+            onClick={() => setSheetOpen(false)}
+          >
+            <div
+              className="w-full max-w-md rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-xl"
+              data-testid="calendar-sheet-history-locked"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-inset)] text-[var(--accent-text)]">
+                  <Lock size={18} aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                    {getDayLabel(selectedDay)}
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                    {historyUpgradeReason}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-4 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSheetOpen(false)}
+                  className="min-h-[44px] rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSheetOpen(false);
+                    openUpgrade(historyUpgradeReason);
+                  }}
+                  className="min-h-[44px] rounded-xl bg-[var(--accent-fill)] px-4 py-2 text-xs font-semibold text-[var(--on-accent)]"
+                >
+                  Ver plan {PLAN_LABELS[requiredHistoryTier]}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <DayDetailsSheet
+            day={selectedDay}
+            onClose={() => setSheetOpen(false)}
+            onPrevious={selectedDay.dayNumber > 1 ? () => openSheetForDay(selectedDay.dayNumber - 1) : undefined}
+            onNext={selectedDay.dayNumber < days.length ? () => openSheetForDay(selectedDay.dayNumber + 1) : undefined}
+          />
+        )
       )}
 
       {periodGoals && periodGoals.length > 0 && (

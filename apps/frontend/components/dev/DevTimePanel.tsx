@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Clock, RotateCcw, Trophy, FastForward, Rewind, Loader2 } from 'lucide-react';
-import { devService, type TimeTravelFillMode } from '@/lib/api/dev';
+import { Clock, RotateCcw, Trophy, FastForward, Rewind, Loader2, CheckCircle2, Flame, Swords } from 'lucide-react';
+import { devService, type SimulateDayAction, type TimeTravelFillMode } from '@/lib/api/dev';
 import { useChallengeStore } from '@/store/useChallengeStore';
 import { useQuestStore } from '@/store/useQuestStore';
 import { useHealthStore } from '@/store/useHealthStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useSquadStore } from '@/store/useSquadStore';
 
 const FILL_MODES: { value: TimeTravelFillMode; label: string }[] = [
   { value: 'success', label: 'Completar días' },
@@ -38,6 +39,13 @@ export default function DevTimePanel() {
     setOpen(false);
     setConfirmReset(false);
   };
+
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'development') return;
+    if (!isActive) {
+      fetchCurrentChallenge().catch(() => {});
+    }
+  }, [isActive, fetchCurrentChallenge]);
 
   useEffect(() => {
     if (!open) return;
@@ -78,14 +86,33 @@ export default function DevTimePanel() {
     }
   };
 
+  const refreshSquadIfRelevant = async () => {
+    const isOnSquad = typeof window !== 'undefined' && window.location.pathname.startsWith('/squad');
+    if (isOnSquad || useSquadStore.getState().squad !== null) {
+      await useSquadStore.getState().fetchSquad();
+    }
+  };
+
   const handleTimeTravel = (days: number) =>
     runAction(
       `travel-${days}`,
       async () => {
         await devService.timeTravel(days, fillMode);
         await fetchCurrentChallenge();
+        await refreshSquadIfRelevant();
       },
       days > 0 ? `+${days}d aplicado` : `${days}d aplicado`
+    );
+
+  const handleSimulateDay = (action: SimulateDayAction, label: string) =>
+    runAction(
+      `sim-${action}`,
+      async () => {
+        await devService.simulateDay(action);
+        await fetchCurrentChallenge();
+        await refreshSquadIfRelevant();
+      },
+      label
     );
 
   const handleComplete75 = () =>
@@ -94,6 +121,7 @@ export default function DevTimePanel() {
       async () => {
         await devService.completeChallenge();
         await fetchCurrentChallenge();
+        await refreshSquadIfRelevant();
       },
       'Desafío completado (Día 75/75)'
     );
@@ -117,19 +145,23 @@ export default function DevTimePanel() {
 
   const busy = busyAction !== null;
 
+  const statusLabel = isActive ? `Día ${currentDay}/75` : 'Sin reto';
+
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="fixed bottom-3 left-3 z-[60] sm:relative sm:bottom-auto sm:left-auto sm:z-auto">
       <button
         type="button"
         aria-expanded={open}
         aria-controls="dev-time-panel"
-        aria-label="Debug de tiempo y cuenta"
+        title="Debug de tiempo y cuenta"
+        aria-label={`Debug de tiempo y cuenta: ${statusLabel}`}
         onClick={() => {
           if (open) closePanel();
           else setOpen(true);
         }}
         className={`
-          flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium shadow-lg
+          flex h-10 w-10 items-center justify-center rounded-full border p-0 text-sm font-medium shadow-lg
+          sm:h-auto sm:w-auto sm:gap-2 sm:px-4 sm:py-2.5
           transition-[background-color,border-color,color,box-shadow] duration-200 ease-out
           active:scale-[0.97]
           ${open
@@ -138,12 +170,12 @@ export default function DevTimePanel() {
         `}
       >
         {busy ? (
-          <Loader2 className="size-4 shrink-0 animate-spin text-sky-400" />
+          <Loader2 className="size-4 shrink-0 animate-spin text-sky-400" aria-hidden="true" />
         ) : (
-          <Clock className="size-4 shrink-0 text-sky-400" />
+          <Clock className="size-4 shrink-0 text-sky-400" aria-hidden="true" />
         )}
-        <span className="tabular-nums">
-          {isActive ? `Día ${currentDay}/75` : 'Sin reto'}
+        <span className="hidden tabular-nums sm:inline" aria-hidden="true">
+          {statusLabel}
         </span>
       </button>
 
@@ -153,8 +185,8 @@ export default function DevTimePanel() {
           role="region"
           aria-label="Debug de tiempo y cuenta"
           className="
-            absolute bottom-[calc(100%+0.5rem)] right-0 w-72 max-w-[calc(100vw-2rem)]
-            origin-bottom-right rounded-2xl border border-white/10 bg-neutral-900/95 p-3 shadow-2xl backdrop-blur
+            absolute bottom-[calc(100%+0.5rem)] left-0 sm:left-auto sm:right-0 z-[65] w-72 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto
+            origin-bottom-left sm:origin-bottom-right rounded-2xl border border-white/10 bg-neutral-900/95 p-3 shadow-2xl backdrop-blur
             animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-2 duration-200 ease-out
           "
         >
@@ -220,6 +252,60 @@ export default function DevTimePanel() {
             >
               +30d
             </button>
+          </div>
+
+          {/* Simular día y duelo */}
+          <div className="mb-2.5 space-y-1.5 border-t border-white/10 pt-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+              Simular día y duelo
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                disabled={!isActive || busy}
+                onClick={() => handleSimulateDay('complete_today', 'Hoy al 100%')}
+                className="flex items-center justify-center gap-1 rounded-xl bg-emerald-500/15 py-1.5 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-40"
+              >
+                <CheckCircle2 className="size-3" />
+                Hoy 100%
+              </button>
+              <button
+                type="button"
+                disabled={!isActive || busy}
+                onClick={() => handleSimulateDay('partial_today', 'Hoy al 50%')}
+                className="rounded-xl bg-amber-500/15 py-1.5 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/25 disabled:opacity-40"
+              >
+                Hoy 50%
+              </button>
+              <button
+                type="button"
+                disabled={!isActive || busy}
+                onClick={() => handleSimulateDay('fail_today', 'Hoy fallado')}
+                className="rounded-xl bg-rose-500/15 py-1.5 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/25 disabled:opacity-40"
+              >
+                Fallar hoy
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={!isActive || busy}
+                onClick={() => handleSimulateDay('miss_yesterday', 'Ayer perdido (reset)')}
+                className="flex items-center justify-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 py-1.5 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
+              >
+                <Flame className="size-3" />
+                Perder ayer
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleSimulateDay('resync_squad_yesterday', 'Ayer re-liquidado')}
+                className="flex items-center justify-center gap-1 rounded-xl border border-sky-500/30 bg-sky-500/10 py-1.5 text-[11px] font-semibold text-sky-300 transition hover:bg-sky-500/20 disabled:opacity-40"
+              >
+                <Swords className="size-3" />
+                Re-liquidar ayer
+              </button>
+            </div>
           </div>
 
           {/* Acciones de ciclo de vida */}

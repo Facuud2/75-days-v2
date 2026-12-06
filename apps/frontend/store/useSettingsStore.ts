@@ -12,6 +12,10 @@ import { useAuthStore } from './useAuthStore';
 export type NotificationKey = 'daily' | 'streak' | 'achievements' | 'weekly';
 export type PlanId = PlanTier;
 
+const PLAN_SYNC_TTL_MS = 60_000;
+let inflightPlanSync: Promise<void> | null = null;
+let lastPlanSyncAt = 0;
+
 export interface NotificationPreferences {
   daily: boolean;
   streak: boolean;
@@ -29,7 +33,7 @@ interface SettingsState {
   toggleNotification: (key: NotificationKey) => void;
   setSelectedPlan: (plan: PlanTier | string) => void;
   setAiUsage: (usage: AiDailyUsage | null) => void;
-  syncPlanFromServer: () => Promise<void>;
+  syncPlanFromServer: (force?: boolean) => Promise<void>;
   changePlanTier: (tier: PlanTier) => Promise<void>;
   setGoalStepOverride: (key: string, step: number | null) => void;
 }
@@ -60,16 +64,29 @@ export const useSettingsStore = create<SettingsState>()(
         })),
       setSelectedPlan: (plan) => set({ selectedPlan: normalizePlanTier(plan) }),
       setAiUsage: (aiUsage) => set({ aiUsage }),
-      syncPlanFromServer: async () => {
+      syncPlanFromServer: async (force = false) => {
         if (!useAuthStore.getState().token) return;
-        try {
-          const data = await userService.getPlan();
-          const normalized = normalizePlanTier(data.planTier);
-          set({ selectedPlan: normalized, aiUsage: data.aiUsage });
-          useAuthStore.getState().updateProfile({ planTier: normalized });
-        } catch (error) {
-          console.warn('[useSettingsStore.syncPlanFromServer]', error);
+        const now = Date.now();
+        if (!force && lastPlanSyncAt > 0 && now - lastPlanSyncAt < PLAN_SYNC_TTL_MS) {
+          return;
         }
+        if (inflightPlanSync) return inflightPlanSync;
+        inflightPlanSync = (async () => {
+          try {
+            const data = await userService.getPlan();
+            const normalized = normalizePlanTier(data.planTier);
+            lastPlanSyncAt = Date.now();
+            set({ selectedPlan: normalized, aiUsage: data.aiUsage });
+            if (useAuthStore.getState().user?.planTier !== normalized) {
+              useAuthStore.getState().updateProfile({ planTier: normalized });
+            }
+          } catch (error) {
+            console.warn('[useSettingsStore.syncPlanFromServer]', error);
+          } finally {
+            inflightPlanSync = null;
+          }
+        })();
+        return inflightPlanSync;
       },
       changePlanTier: async (tier) => {
         const prevTier = get().selectedPlan;

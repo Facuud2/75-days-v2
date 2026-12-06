@@ -61,6 +61,7 @@ export interface MemberDayPayload {
   role: string;
   joinedAt: string;
   isSelf: boolean;
+  hasActiveChallenge: boolean;
   challengeDay: number;
   difficulty: string;
   streak: number;
@@ -235,8 +236,9 @@ async function buildMembersSnapshotForDate(params: {
       role: m.role,
       joinedAt: m.joinedAt.toISOString(),
       isSelf,
-      challengeDay: challenge?.currentDay ?? 1,
-      difficulty: challenge?.difficulty ?? 'Medium',
+      hasActiveChallenge: Boolean(challenge),
+      challengeDay: challenge ? challenge.currentDay : 0,
+      difficulty: challenge ? challenge.difficulty : 'Sin reto',
       streak: challenge?.streak ?? 0,
       status,
       goalsCompleted,
@@ -293,9 +295,10 @@ async function settleYesterdayIfNeeded(params: {
   };
   today: string;
   yesterday: string;
+  tzOffset?: number;
 }) {
-  const { prisma, squad, today, yesterday } = params;
-  const squadCreatedDate = format(squad.createdAt, 'yyyy-MM-dd');
+  const { prisma, squad, today, yesterday, tzOffset } = params;
+  const squadCreatedDate = localChallengeDate(tzOffset, squad.createdAt);
   if (squad.members.length < 2 || yesterday < squadCreatedDate) {
     return null;
   }
@@ -419,6 +422,7 @@ export const getCurrentSquad = async (
       squad,
       today,
       yesterday,
+      tzOffset,
     });
 
     // 2. Build live or historical comparison for selectedDate
@@ -601,11 +605,24 @@ export const joinSquad = async (
         return { error: 'Código de invitación inválido o duelo archivado', status: 404 as const };
       }
 
-      if (squad.members.some((m) => m.userId === userId)) {
+      if (typeof (tx as any).$executeRaw === 'function') {
+        await (tx as any).$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${squad.id}))`;
+      }
+
+      const currentMembers =
+        typeof (tx as any).$executeRaw === 'function' &&
+        typeof tx.squadMember?.findMany === 'function'
+          ? await tx.squadMember.findMany({
+              where: { squadId: squad.id },
+              select: { userId: true },
+            })
+          : squad.members;
+
+      if (currentMembers.some((m) => m.userId === userId)) {
         return { error: 'Ya sos parte de este duelo', status: 409 as const };
       }
 
-      if (squad.members.length >= squad.maxMembers) {
+      if (currentMembers.length >= squad.maxMembers) {
         return {
           error: 'Este duelo ya alcanzó el máximo de participantes (1v1).',
           status: 409 as const,

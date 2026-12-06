@@ -186,6 +186,8 @@ export async function handleRoute(
         currentTier,
       });
       if (quotaResponse) {
+        releaseAiSlot();
+        releaseAiSlot = undefined;
         return withRequestId(quotaResponse);
       }
     }

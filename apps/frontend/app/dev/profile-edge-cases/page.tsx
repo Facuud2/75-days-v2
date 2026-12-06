@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useMemo, useState } from 'react';
+import { formatDecimal, formatInteger } from '@/lib/utils/display';
 import ProfileHeader from '@/components/profile/ProfileHeader';
 import ProfileSection from '@/components/profile/ProfileSection';
 import ProfileChallenges from '@/components/profile/ProfileChallenges';
@@ -339,8 +340,8 @@ export default function ProfileEdgeCasesPage() {
   const unlockedCount = achievements.filter((item) => item.unlocked).length;
   const retosSummary = challenge.isActive ? `Día ${challenge.currentDay}/75` : 'Sin reto activo';
   const saludSummary = [
-    health.currentWeight !== null ? `${health.currentWeight} kg` : null,
-    health.nutrition ? `${health.nutrition.consumed} kcal` : null,
+    health.currentWeight !== null ? `${formatDecimal(health.currentWeight)} kg` : null,
+    health.nutrition ? `${formatInteger(health.nutrition.consumed)} kcal` : null,
   ]
     .filter(Boolean)
     .join(' · ');

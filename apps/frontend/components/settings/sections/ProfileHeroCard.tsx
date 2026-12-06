@@ -1,9 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { ChevronRight, Crown } from 'lucide-react';
 import { PlanId } from '@/store/useSettingsStore';
+import { getInitial } from '@/lib/utils/display';
 
 interface ProfileHeroCardProps {
   name: string;
@@ -22,13 +23,6 @@ const PLAN_LABELS: Record<PlanId, string> = {
   elite: 'Elite',
 };
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '75';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 export function ProfileHeroCard({
   name,
   email,
@@ -41,17 +35,25 @@ export function ProfileHeroCard({
 }: ProfileHeroCardProps) {
   const displayName = name.trim() || 'Tu perfil';
   const displayEmail = email.trim() || 'Completá tu email';
-  const initials = getInitials(displayName);
+  const initial = getInitial(displayName);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [avatarUrl]);
+
+  const showAvatar = Boolean(avatarUrl) && !imgError;
 
   const inner = (
     <div className="flex items-center gap-3.5 w-full">
-      {avatarUrl ? (
+      {showAvatar ? (
         <Image
-          src={avatarUrl}
+          src={avatarUrl!}
           alt={displayName}
           width={compact ? 44 : 56}
           height={compact ? 44 : 56}
           unoptimized
+          onError={() => setImgError(true)}
           className={`${
             compact ? 'h-11 w-11' : 'h-14 w-14'
           } shrink-0 rounded-full object-cover border border-[var(--border-subtle)]`}
@@ -63,7 +65,7 @@ export function ProfileHeroCard({
           } flex shrink-0 items-center justify-center rounded-full bg-rose-500/15 font-bold text-[var(--accent-text)] border border-rose-500/25`}
           aria-hidden="true"
         >
-          {initials}
+          {initial}
         </div>
       )}
 
@@ -76,12 +78,12 @@ export function ProfileHeroCard({
         )}
         {!compact && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-text)]">
-              <Crown className="h-3 w-3" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-text)]">
+              <Crown className="h-3 w-3 shrink-0" aria-hidden="true" />
               {PLAN_LABELS[selectedPlan]}
             </span>
             <span
-              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${
+              className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${
                 isActiveChallenge
                   ? 'bg-emerald-500/15 text-[var(--status-success)]'
                   : 'bg-[var(--surface-inset)] text-[var(--text-muted)]'

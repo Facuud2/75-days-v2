@@ -22,6 +22,10 @@ import {
   processWorkoutPlanTurn,
   type ActiveChallengeWorkoutContext,
 } from '../../services/workoutPlanAiService';
+import {
+  processFloatingAssistantTurn,
+  type FloatingAssistantUserContext,
+} from '../../services/floatingAssistantService';
 import { isSafeBase64Media } from '../../utils/aiSecurity';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { evaluateSideQuestRun, getRunCurrentWeekAndDay } from '../../utils/sideQuestRules';
@@ -926,6 +930,287 @@ export const planWorkoutWithAi = async (
     return res.status(502).json({
       error:
         'No pudimos armar tu plan de entrenamiento con la IA en este momento. Intentá de nuevo.',
+    });
+  }
+};
+
+const floatingAssistantRequestSchema = z
+  .object({
+    textInput: z.string().max(2000).optional(),
+    audioBase64: safeAudioBase64Schema.optional(),
+    mimeType: safeAudioMimeSchema.optional(),
+    history: z.array(historyItemSchema).max(20).optional(),
+    currentRoute: z.string().max(120).optional(),
+    timezoneOffsetMin: z.number().int().min(-840).max(840).optional(),
+  })
+  .strict()
+  .refine(
+    (data) => Boolean(data.textInput?.trim() || data.audioBase64?.trim()),
+    { message: 'Debés escribir un mensaje o grabar un audio.' }
+  );
+
+export const chatWithAssistant = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const payload = floatingAssistantRequestSchema.parse(req.body ?? {});
+    const userId = req.user?.id;
+    const todayDate = localChallengeDate(
+      parseTimezoneOffset(payload.timezoneOffsetMin)
+    );
+    const sevenDaysAgoDate = format(
+      addDays(parseISO(todayDate), -6),
+      'yyyy-MM-dd'
+    );
+
+    let userContext: FloatingAssistantUserContext = {
+      todayDate,
+      currentRoute: payload.currentRoute,
+    };
+
+    if (userId) {
+      const core = getCorePrisma();
+      const health = getHealthPrisma();
+
+      const [
+        activeChallenge,
+        activeSideQuests,
+        healthProfile,
+        mealsToday,
+        recentWorkouts,
+        hydrationToday,
+        stepsTodayRow,
+        activeFasting,
+        activeTrainingPlan,
+        savedRoutines,
+      ] = await Promise.all([
+        core.challenge
+          .findFirst({
+            where: { userId, isActive: true },
+            include: {
+              dailyLogs: {
+                where: { date: todayDate },
+                take: 1,
+                include: {
+                  goals: {
+                    orderBy: { title: 'asc' },
+                  },
+                },
+              },
+            },
+          })
+          .catch(() => null),
+        core.sideQuest
+          .findMany({
+            where: { userId, completed: false },
+            orderBy: { startedAt: 'desc' },
+            take: 5,
+            select: {
+              title: true,
+              progress: true,
+              durationDays: true,
+            },
+          })
+          .catch(() => []),
+        health.userHealthProfile
+          .findUnique({
+            where: { userId },
+            select: {
+              dailyCalorieGoal: true,
+              proteinGoalG: true,
+              carbGoalG: true,
+              fatGoalG: true,
+              dailyStepGoal: true,
+              dailyWaterGoalMl: true,
+            },
+          })
+          .catch(() => null),
+        health.mealEntry
+          .findMany({
+            where: { userId, date: todayDate },
+            orderBy: { createdAt: 'asc' },
+            select: {
+              mealType: true,
+              name: true,
+              calories: true,
+              proteinG: true,
+              carbG: true,
+              fatG: true,
+            },
+          })
+          .catch(() => []),
+        health.workoutEntry
+          .findMany({
+            where: {
+              userId,
+              date: { gte: sevenDaysAgoDate, lte: todayDate },
+            },
+            orderBy: { createdAt: 'desc' },
+            select: {
+              date: true,
+              sport: true,
+              durationMin: true,
+            },
+          })
+          .catch(() => []),
+        health.hydrationLog
+          .findMany({
+            where: { userId, date: todayDate },
+            select: { amountMl: true },
+          })
+          .catch(() => []),
+        health.dailySteps
+          .findUnique({
+            where: { userId_date: { userId, date: todayDate } },
+            select: { steps: true },
+          })
+          .catch(() => null),
+        health.fastingSession
+          .findFirst({
+            where: { userId, status: 'active' },
+            orderBy: { startedAt: 'desc' },
+            select: { startedAt: true, targetHours: true },
+          })
+          .catch(() => null),
+        health.trainingPlan
+          .findFirst({
+            where: { userId, isActive: true },
+            include: {
+              slots: {
+                orderBy: { order: 'asc' },
+              },
+            },
+          })
+          .catch(() => null),
+        health.workoutRoutine
+          .findMany({
+            where: { userId },
+            orderBy: { updatedAt: 'desc' },
+            take: 8,
+            select: { name: true, sport: true },
+          })
+          .catch(() => []),
+      ]);
+
+      const todayLog = activeChallenge?.dailyLogs[0] ?? null;
+      const diffLower = activeChallenge?.difficulty?.toLowerCase() ?? 'medium';
+      const requiredWorkoutMin =
+        diffLower === 'hard' ? 90 : diffLower === 'soft' ? 30 : 45;
+
+      const consumedCalories = mealsToday.reduce((sum, m) => sum + m.calories, 0);
+      const consumedProteinG = mealsToday.reduce((sum, m) => sum + m.proteinG, 0);
+      const consumedCarbG = mealsToday.reduce((sum, m) => sum + m.carbG, 0);
+      const consumedFatG = mealsToday.reduce((sum, m) => sum + m.fatG, 0);
+      const waterMl = hydrationToday.reduce((sum, h) => sum + h.amountMl, 0);
+
+      const workoutMinToday = recentWorkouts
+        .filter((w) => w.date === todayDate)
+        .reduce((sum, w) => sum + w.durationMin, 0);
+      const workoutMinLast7Days = recentWorkouts.reduce(
+        (sum, w) => sum + w.durationMin,
+        0
+      );
+      const recentSports = Array.from(
+        new Set(recentWorkouts.map((w) => w.sport).filter(Boolean))
+      ).slice(0, 5);
+
+      const jsDay = parseISO(todayDate).getDay(); // 0 Sun .. 6 Sat
+      const mondayZeroDay = (jsDay + 6) % 7; // 0 Mon .. 6 Sun
+      const todaySlot = activeTrainingPlan?.slots.find(
+        (slot) => slot.dayOfWeek === null || slot.dayOfWeek === mondayZeroDay
+      );
+
+      userContext = {
+        todayDate,
+        currentRoute: payload.currentRoute,
+        challenge: activeChallenge
+          ? {
+              difficulty: activeChallenge.difficulty,
+              currentDay: activeChallenge.currentDay,
+              streak: activeChallenge.streak,
+              requiredWorkoutMin,
+              todayStatus: todayLog?.status ?? 'pending',
+              goals: (todayLog?.goals ?? []).map((g) => ({
+                title: g.title,
+                completed: g.completed,
+                currentValue: g.currentValue,
+                targetValue: g.targetValue,
+                targetUnit: g.targetUnit,
+                measurementType: g.measurementType,
+              })),
+            }
+          : null,
+        activeSideQuests: activeSideQuests.map((q) => ({
+          title: q.title,
+          progressDays: q.progress,
+          durationDays: q.durationDays,
+        })),
+        nutrition: {
+          calorieGoal: healthProfile?.dailyCalorieGoal ?? 2000,
+          proteinGoalG: healthProfile?.proteinGoalG ?? 150,
+          carbGoalG: healthProfile?.carbGoalG ?? 200,
+          fatGoalG: healthProfile?.fatGoalG ?? 65,
+          consumedCalories,
+          consumedProteinG,
+          consumedCarbG,
+          consumedFatG,
+          mealsToday: mealsToday.map((m) => ({
+            mealType: m.mealType,
+            name: m.name,
+            calories: m.calories,
+            proteinG: m.proteinG,
+          })),
+          waterMl,
+          waterGoalMl: healthProfile?.dailyWaterGoalMl ?? 2500,
+          activeFasting: activeFasting
+            ? {
+                elapsedHours: Math.max(
+                  0,
+                  (Date.now() - activeFasting.startedAt.getTime()) / 3_600_000
+                ),
+                targetHours: activeFasting.targetHours,
+              }
+            : null,
+        },
+        fitness: {
+          workoutMinToday,
+          stepsToday: stepsTodayRow?.steps ?? 0,
+          stepGoal: healthProfile?.dailyStepGoal ?? 8000,
+          workoutsLast7DaysCount: recentWorkouts.length,
+          workoutMinLast7Days,
+          recentSports,
+          activeTrainingPlan: activeTrainingPlan
+            ? {
+                name: activeTrainingPlan.name,
+                todaySlotTitle: todaySlot?.title ?? null,
+              }
+            : null,
+          savedRoutines,
+        },
+      };
+    }
+
+    const result = await processFloatingAssistantTurn({
+      textInput: payload.textInput,
+      audioBase64: payload.audioBase64,
+      mimeType: payload.mimeType,
+      history: payload.history,
+      userContext,
+    });
+
+    return res.json(result);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({
+        error: 'Datos inválidos para hablar con el asistente.',
+        details: error.issues,
+      });
+    }
+    console.error('[aiController.chatWithAssistant]', error);
+    return res.status(502).json({
+      error:
+        'No pudimos conectar con el asistente IA en este momento. Intentá de nuevo.',
     });
   }
 };

@@ -52,7 +52,7 @@ export default function FitnessSkeleton() {
             </div>
           </div>
 
-          <div className="pv2-skeleton h-[136px] w-[136px] shrink-0 rounded-full" />
+          <div className="pv2-skeleton h-24 w-24 sm:h-[136px] sm:w-[136px] shrink-0 rounded-full" />
         </div>
 
         <div className="flex items-center gap-2.5">

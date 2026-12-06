@@ -156,7 +156,7 @@ export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
     rarity: 'legendary',
     price: 0,
     requiredAchievementCode: 'challenge_75',
-    requiredAchievementTitle: 'Disciplina',
+    requiredAchievementTitle: 'Disciplina 75',
     previewColors: ['#10b981', '#fbbf24'],
   },
   {
@@ -432,7 +432,7 @@ export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
     price: 0,
     autoUnlockLevel: 20,
     requiredAchievementCode: 'challenge_75',
-    requiredAchievementTitle: 'Disciplina',
+    requiredAchievementTitle: 'Disciplina 75',
     previewColors: ['#fbbf24'],
   },
   {
@@ -495,6 +495,12 @@ export function isCosmeticUnlocked(
   if (
     item.requiredAchievementTitle &&
     ctx.unlockedAchievementTitles.has(item.requiredAchievementTitle)
+  ) {
+    return true;
+  }
+  if (
+    item.requiredAchievementCode === 'challenge_75' &&
+    ctx.unlockedAchievementTitles.has('Disciplina')
   ) {
     return true;
   }

@@ -1,13 +1,22 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { getServerConfig } from '../config';
+import { logWarn } from '../logger';
 
 const ENC_PREFIX = 'enc:v1:';
 const OAUTH_STATE_PURPOSE = 'strava-oauth-state';
+let warnedMissingEncryptionKey = false;
 
 function deriveEncryptionKey(): Buffer {
   const { jwtSecret } = getServerConfig();
-  const rawSecret = process.env.TOKEN_ENCRYPTION_KEY?.trim() || jwtSecret;
+  const explicitKey = process.env.TOKEN_ENCRYPTION_KEY?.trim();
+  if (!explicitKey && process.env.NODE_ENV === 'production' && !warnedMissingEncryptionKey) {
+    warnedMissingEncryptionKey = true;
+    logWarn('token_crypto.missing_encryption_key', {
+      message: 'TOKEN_ENCRYPTION_KEY is unset in production; falling back to JWT_SECRET.',
+    });
+  }
+  const rawSecret = explicitKey || jwtSecret;
   return crypto
     .createHash('sha256')
     .update(`75days-token-at-rest:${rawSecret}`)

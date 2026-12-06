@@ -2,6 +2,7 @@
 
 import MealThumbnail from './MealThumbnail';
 import type { Meal } from '@/lib/api/health';
+import { pluralize } from '@/lib/utils/display';
 
 interface FoodPhotoGridProps {
   meals: Meal[];
@@ -73,7 +74,7 @@ export default function FoodPhotoGrid({
         <div
           className="relative flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full border-[3px] border-[var(--surface-card)] bg-[var(--surface-inset)] text-[13px] font-bold text-[var(--text-secondary)] tabular-nums min-[375px]:h-[68px] min-[375px]:w-[68px] min-[375px]:text-[14px]"
           style={{ zIndex: meals.length + 1 }}
-          aria-label={`${extraCount} comidas más`}
+          aria-label={`${pluralize(extraCount, 'comida', 'comidas')} más`}
         >
           +{extraCount}
         </div>

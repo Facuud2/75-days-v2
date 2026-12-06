@@ -63,6 +63,7 @@ export function FeatureGate({
       <div
         className="pointer-events-none select-none grayscale opacity-55 transition-all"
         aria-hidden="true"
+        inert
       >
         {children}
       </div>

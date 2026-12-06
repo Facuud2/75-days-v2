@@ -540,11 +540,11 @@ export default function FitnessPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 pb-8">
+    <div className="mx-auto w-full min-w-0 max-w-3xl space-y-6 overflow-x-clip pb-8">
       {devToggle}
       {/* Clean Minimalist Header (no forced tab chrome) */}
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-[28px] font-extrabold leading-[1.1] tracking-[-0.03em] text-[var(--text-primary)]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="min-w-0 text-[28px] font-extrabold leading-[1.1] tracking-[-0.03em] text-[var(--text-primary)]">
           Fitness
         </h1>
 
@@ -554,9 +554,9 @@ export default function FitnessPage() {
             setEditingRoutine(null);
             setBuilderOpen(true);
           }}
-          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
         >
-          <Plus className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
+          <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
           Nueva rutina
         </button>
       </div>
@@ -588,7 +588,7 @@ export default function FitnessPage() {
             <Footprints className="h-4 w-4" aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1 tabular-nums">
-            <span className="flex items-baseline gap-1.5">
+            <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <span className="text-sm font-bold text-[var(--text-primary)]">
                 {todaySteps.toLocaleString('es-AR')}
               </span>
@@ -955,7 +955,7 @@ export default function FitnessPage() {
         ref={historySectionRef}
         className="scroll-mt-4 space-y-3"
       >
-        <div className="flex items-center justify-between gap-2 px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2">
             <h2 className="text-[16px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
               Historial de sesiones

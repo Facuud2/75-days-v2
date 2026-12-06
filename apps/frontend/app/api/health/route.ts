@@ -1,4 +1,5 @@
 import { getCorePrisma, getHealthPrisma } from '@/lib/server/db';
+import { logError } from '@/lib/server/logger';
 
 const DEEP_HEALTH_CACHE_TTL_MS = 15_000;
 let lastDeepOkAt = 0;
@@ -30,7 +31,7 @@ export async function GET(req: Request) {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
-    console.error('[/api/health] Healthcheck failed:', error);
+    logError('healthcheck.failed', { error });
     return Response.json(
       {
         service: '75-days-unified-vercel-api',

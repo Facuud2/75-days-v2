@@ -92,9 +92,10 @@ export default function ProfilePreview({
   const handle = getNameHandle(values.name);
   const memberSince = formatMemberSince(values.registeredAt);
   const quote = (values.profileQuote || '').trim();
+  const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
   // El avatar se monta sobre el banner solo cuando hay imagen recortable; si
   // no, queda un círculo con la inicial sobre la superficie de la tarjeta.
-  const hasAvatar = Boolean(values.avatarUrl) && avatarPreview !== null;
+  const hasAvatar = Boolean(values.avatarUrl) && avatarPreview !== null && failedAvatarSrc !== avatarPreview;
 
   return (
     <section
@@ -181,7 +182,12 @@ export default function ProfilePreview({
           >
             {hasAvatar ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={avatarPreview || ''} alt="" className="h-full w-full object-cover" />
+              <img
+                src={avatarPreview || ''}
+                alt=""
+                onError={() => setFailedAvatarSrc(avatarPreview || null)}
+                className="h-full w-full object-cover"
+              />
             ) : (
               getInitial(values.name)
             )}

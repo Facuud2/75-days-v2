@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   canPurchaseCosmetic,
+  COSMETICS_CATALOG,
   getCosmeticById,
+  getTitleDisplayLabel,
   isCosmeticUnlocked,
   resolveEffectiveCosmetics,
 } from '@/lib/utils/cosmeticsCatalog';
+import { EXCLUSIVE_PALETTES } from '@/store/useThemeStore';
 
 describe('cosmeticsCatalog', () => {
   it('desbloquea los ítems por defecto en cualquier nivel o tier', () => {
@@ -199,5 +202,65 @@ describe('cosmeticsCatalog', () => {
       'Constancia',
       'streak_30',
     ]);
+  });
+
+  it('mantiene integridad del catálogo, precios no negativos y sincronía con EXCLUSIVE_PALETTES', () => {
+    expect(COSMETICS_CATALOG.length).toBeGreaterThanOrEqual(30);
+
+    const seenByCategory = new Set<string>();
+    for (const item of COSMETICS_CATALOG) {
+      const key = `${item.category}:${item.id}`;
+      expect(seenByCategory.has(key)).toBe(false);
+      seenByCategory.add(key);
+      expect(item.price).toBeGreaterThanOrEqual(0);
+    }
+
+    const globalThemes = COSMETICS_CATALOG.filter((item) => item.category === 'globalTheme');
+    for (const theme of globalThemes) {
+      expect(EXCLUSIVE_PALETTES[theme.id as keyof typeof EXCLUSIVE_PALETTES]).toBeDefined();
+    }
+    expect(Object.keys(EXCLUSIVE_PALETTES).sort()).toEqual(
+      globalThemes.map((t) => t.id).sort()
+    );
+  });
+
+  it('resuelve getTitleDisplayLabel y mantiene compatibilidad de challenge_75 (Disciplina 75 y legacy Disciplina)', () => {
+    expect(getTitleDisplayLabel('title-constancia')).toBe('Constancia Pura');
+    expect(getTitleDisplayLabel('Título Libre')).toBe('Título Libre');
+    expect(getTitleDisplayLabel(null)).toBeNull();
+    expect(getTitleDisplayLabel(undefined)).toBeNull();
+
+    const laurel = getCosmeticById('laurel-75', 'avatarFrame')!;
+    const leyenda = getCosmeticById('title-leyenda', 'title')!;
+
+    expect(laurel.requiredAchievementTitle).toBe('Disciplina 75');
+    expect(leyenda.requiredAchievementTitle).toBe('Disciplina 75');
+
+    const withNewTitle = {
+      level: 1,
+      planTier: 'basico' as const,
+      ownedIds: new Set<string>(),
+      unlockedAchievementTitles: new Set(['Disciplina 75']),
+    };
+    const withLegacyTitle = {
+      level: 1,
+      planTier: 'basico' as const,
+      ownedIds: new Set<string>(),
+      unlockedAchievementTitles: new Set(['Disciplina']),
+    };
+    const withCode = {
+      level: 1,
+      planTier: 'basico' as const,
+      ownedIds: new Set<string>(),
+      unlockedAchievementTitles: new Set<string>(),
+      unlockedAchievementCodes: new Set(['challenge_75']),
+    };
+
+    expect(isCosmeticUnlocked(laurel, withNewTitle)).toBe(true);
+    expect(isCosmeticUnlocked(leyenda, withNewTitle)).toBe(true);
+    expect(isCosmeticUnlocked(laurel, withLegacyTitle)).toBe(true);
+    expect(isCosmeticUnlocked(leyenda, withLegacyTitle)).toBe(true);
+    expect(isCosmeticUnlocked(laurel, withCode)).toBe(true);
+    expect(isCosmeticUnlocked(leyenda, withCode)).toBe(true);
   });
 });

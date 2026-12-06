@@ -178,12 +178,24 @@ export const purchaseCosmetic = async (
         throw new CosmeticsError(check.reason || 'No podés comprar este cosmético.', 400);
       }
 
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          cosmeticPoints: Math.max(0, state.cosmeticPoints - item.price),
-        },
-      });
+      if (typeof tx.user.updateMany === 'function') {
+        const deducted = await tx.user.updateMany({
+          where: { id: userId, cosmeticPoints: { gte: item.price } },
+          data: {
+            cosmeticPoints: { decrement: item.price },
+          },
+        });
+        if (deducted.count === 0) {
+          throw new CosmeticsError('No tenés suficientes puntos.', 400);
+        }
+      } else {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            cosmeticPoints: Math.max(0, state.cosmeticPoints - item.price),
+          },
+        });
+      }
 
       await tx.userCosmetic.create({
         data: {

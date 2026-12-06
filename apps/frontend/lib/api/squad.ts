@@ -15,6 +15,7 @@ export interface SquadMemberView {
   role: string;
   joinedAt: string;
   isSelf: boolean;
+  hasActiveChallenge?: boolean;
   challengeDay: number;
   difficulty: string;
   streak: number;

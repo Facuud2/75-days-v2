@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { getInitial } from '@/lib/utils/display';
+import dynamic from 'next/dynamic';
+import { getInitial, pluralize } from '@/lib/utils/display';
 import { addDays, format, parseISO, subDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import toast from 'react-hot-toast';
@@ -33,6 +34,11 @@ import AuthGuard from '@/components/AuthGuard';
 import { useSquadStore } from '@/store/useSquadStore';
 import type { SquadMemberView } from '@/lib/api/squad';
 import type { SquadMetric } from '@/lib/utils/squadScoring';
+
+const DevTimePanel =
+  process.env.NODE_ENV === 'development'
+    ? dynamic(() => import('@/components/dev/DevTimePanel'), { ssr: false })
+    : null;
 
 function MemberAvatar({
   name,
@@ -132,7 +138,7 @@ function formatMetricBarPct(member: SquadMemberView, metric: SquadMetric, maxVal
 }
 
 function formatMetricPrimaryValue(member: SquadMemberView, metric: SquadMetric): string {
-  if (metric === 'steps') return `${member.steps.toLocaleString('es-AR')} pasos`;
+  if (metric === 'steps') return pluralize(member.steps, 'paso', 'pasos');
   if (metric === 'workout') return `${member.workoutMin} min`;
   return `${member.score} pts`;
 }
@@ -171,6 +177,18 @@ export default function SquadPage() {
       clearError();
     }
   }, [error, clearError]);
+
+  useEffect(() => {
+    if (!isPrivacyOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPrivacyOpen(false);
+        setConfirmLeave(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPrivacyOpen]);
 
   const activeMember = useMemo(() => {
     if (!squad || squad.members.length === 0) return null;
@@ -252,6 +270,7 @@ export default function SquadPage() {
     if (ok) {
       setIsPrivacyOpen(false);
       setConfirmLeave(false);
+      setSelectedMemberId(null);
       toast.success('Saliste del duelo');
     }
   };
@@ -581,7 +600,9 @@ export default function SquadPage() {
                             )}
                           </div>
                           <p className="text-[11px] text-[var(--text-muted)] truncate">
-                            Día {member.challengeDay}/75 · {member.difficulty} · Nv.{member.level}
+                            {member.hasActiveChallenge === false
+                              ? `Sin desafío activo · Nv.${member.level}`
+                              : `Día ${member.challengeDay}/75 · ${member.difficulty} · Nv.${member.level}`}
                           </p>
                         </div>
                       </div>
@@ -733,6 +754,23 @@ export default function SquadPage() {
                   )}
                 </div>
 
+                {/* Daily Progress Photo */}
+                {activeMember.photoUrl && (
+                  <div className="space-y-2 pt-1">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Foto diaria
+                    </p>
+                    <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] max-w-xs">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={activeMember.photoUrl}
+                        alt={`Foto de progreso de ${activeMember.isSelf ? 'tu día' : activeMember.name}`}
+                        className="h-44 w-full object-cover"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {/* Personal Side Quests */}
                 {activeMember.sideQuests.length > 0 && (
                   <div className="space-y-2 pt-1">
@@ -833,12 +871,18 @@ export default function SquadPage() {
         {/* Privacy & Squad Settings Sheet */}
         {isPrivacyOpen && squad && selfMember && (
           <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4"
+            className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-labelledby="squad-settings-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setIsPrivacyOpen(false);
+                setConfirmLeave(false);
+              }
+            }}
           >
-            <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-6 space-y-5">
+            <div className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-6 space-y-5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Shield size={18} style={{ color: 'var(--accent-text)' }} />
@@ -894,7 +938,10 @@ export default function SquadPage() {
                         role="switch"
                         aria-checked={checked}
                         disabled={isMutating}
-                        onClick={() => updatePrivacy({ [item.key]: !checked })}
+                        onClick={async () => {
+                          const ok = await updatePrivacy({ [item.key]: !checked });
+                          if (ok) toast.success('Privacidad actualizada');
+                        }}
                         className="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border transition-colors"
                         style={{
                           backgroundColor: checked ? 'var(--accent-fill)' : 'var(--surface-card)',
@@ -948,6 +995,14 @@ export default function SquadPage() {
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {DevTimePanel && (
+          <div className="pointer-events-none fixed bottom-20 right-4 z-[60] md:bottom-4">
+            <div className="pointer-events-auto">
+              <DevTimePanel />
             </div>
           </div>
         )}
