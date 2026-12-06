@@ -42,6 +42,7 @@ export default function InlineMetricEditor({
   const safeTarget = targetValue > 0 ? targetValue : 1;
   const safeCurrent = Number.isFinite(currentValue) ? Math.max(0, currentValue) : 0;
   const pct = Math.min(100, Math.round((safeCurrent / safeTarget) * 100));
+  const isOverLimit = isFailed && safeCurrent > safeTarget;
   const step =
     typeof stepOverride === 'number' && Number.isFinite(stepOverride) && stepOverride > 0
       ? stepOverride
@@ -112,9 +113,15 @@ export default function InlineMetricEditor({
         </div>
         <span
           className="text-xs font-bold tabular-nums shrink-0"
-          style={{ color: isCompleted ? 'var(--status-success, #10b981)' : 'var(--text-muted)' }}
+          style={{
+            color: isOverLimit
+              ? 'var(--status-danger, #ef4444)'
+              : isCompleted
+                ? 'var(--status-success, #10b981)'
+                : 'var(--text-muted)',
+          }}
         >
-          {pct}%
+          {isOverLimit ? 'Excedido' : `${pct}%`}
         </span>
       </div>
 

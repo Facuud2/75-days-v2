@@ -11,6 +11,7 @@ export interface ExerciseGoalCandidate {
   measurementType: string;
   targetValue: number;
   targetUnit?: string | null;
+  metricSource?: string | null;
   currentValue: number;
   completed: boolean;
 }
@@ -238,14 +239,21 @@ export function pickAutomaticGoalForWorkout(
 export function computeDailyWorkoutGoalUpdates(
   workouts: WorkoutForSync[],
   goals: ExerciseGoalCandidate[],
-  options?: { externalSteps?: number }
+  options?: { externalSteps?: number; allowBooleanAutoLink?: boolean }
 ): ComputedGoalUpdate[] {
   const classifiedGoals = goals
     .map((goal) => ({
       goal,
       classification: classifyExerciseGoal(goal),
     }))
-    .filter((entry) => entry.classification.isExerciseGoal);
+    .filter(
+      (entry) =>
+        entry.classification.isExerciseGoal &&
+        (!entry.goal.metricSource ||
+          (Boolean(options?.allowBooleanAutoLink) &&
+            entry.goal.measurementType === 'boolean' &&
+            entry.goal.metricSource === 'manual'))
+    );
 
   const goalById = new Map(goals.map((g) => [g.id, g]));
   const classificationById = new Map(

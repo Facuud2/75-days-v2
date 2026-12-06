@@ -144,6 +144,21 @@ export interface ChallengeSharePayload {
   handle: string | null;
 }
 
+import type { ProfileAvatarFrame, ProfileCardFinish } from './cosmeticsCatalog';
+export type { ProfileAvatarFrame, ProfileCardFinish };
+
+export interface ProfileAchievementPin {
+  label: string;
+  tone: 'emerald' | 'amber' | 'rose';
+}
+
+export interface ProfileCosmeticsConfig {
+  avatarFrame: ProfileAvatarFrame;
+  cardFinish: ProfileCardFinish;
+  levelTitle: string | null;
+  featuredPins: ProfileAchievementPin[];
+}
+
 export interface ProfileSharePayload {
   name: string;
   handle: string | null;
@@ -163,6 +178,7 @@ export interface ProfileSharePayload {
   unlockedAchievements: number;
   totalAchievements: number;
   dayGrid: ChallengeGridStatus[];
+  cosmetics: ProfileCosmeticsConfig;
 }
 
 function formatGoalProgressText(goal: Goal): string | null {
@@ -791,11 +807,18 @@ export function buildProfileSharePayload(params: {
   unlockedAchievements?: number;
   totalAchievements?: number;
   dayGrid?: ChallengeGridStatus[];
+  cosmetics?: Partial<ProfileCosmeticsConfig>;
 }): ProfileSharePayload {
   const cleanName = params.name?.trim() || 'Usuario';
   const rawHandle = getNameHandle(cleanName);
   const totalDays = params.totalDays ?? 75;
   const clampedDay = Math.max(0, Math.min(totalDays, params.currentDay ?? 0));
+  const rawPins = Array.isArray(params.cosmetics?.featuredPins)
+    ? params.cosmetics.featuredPins
+        .filter((p) => p && typeof p.label === 'string' && p.label.trim().length > 0)
+        .slice(0, 3)
+        .map((p) => ({ label: p.label.trim(), tone: p.tone }))
+    : [];
 
   return {
     name: cleanName,
@@ -816,5 +839,11 @@ export function buildProfileSharePayload(params: {
     unlockedAchievements: Math.max(0, params.unlockedAchievements ?? 0),
     totalAchievements: Math.max(0, params.totalAchievements ?? 0),
     dayGrid: Array.isArray(params.dayGrid) ? params.dayGrid.slice(0, totalDays) : [],
+    cosmetics: {
+      avatarFrame: params.cosmetics?.avatarFrame ?? 'neon-ring',
+      cardFinish: params.cosmetics?.cardFinish ?? 'matte',
+      levelTitle: params.cosmetics?.levelTitle?.trim() || null,
+      featuredPins: rawPins,
+    },
   };
 }

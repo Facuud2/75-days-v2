@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { HEALTH_STEPS_XP } from '../../../utils/progression';
+import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { syncStepsToGoals } from '../../utils/stepsGoalSync';
 import { isValidCalendarDate } from '../../utils/validation';
 import {
@@ -214,12 +216,25 @@ export const upsertDailySteps = async (
     heightCm: profile?.heightCm,
   });
 
+  const stepGoal = profile?.dailyStepGoal ?? DEFAULT_DAILY_STEP_GOAL;
+  let xpAward = null;
+  if (summary.effectiveSteps >= stepGoal) {
+    xpAward = await safeAwardXpEvent({
+      userId,
+      source: 'health_steps',
+      sourceKey: `health_steps:${date}`,
+      baseAmount: HEALTH_STEPS_XP,
+      allowCrit: true,
+    });
+  }
+
   return res.json({
     date,
-    stepGoal: profile?.dailyStepGoal ?? DEFAULT_DAILY_STEP_GOAL,
+    stepGoal,
     source,
     ...summary,
     goalSync,
+    ...(xpAward?.awarded ? { xpAward } : {}),
   });
 };
 

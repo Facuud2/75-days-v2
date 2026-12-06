@@ -1,0 +1,203 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canPurchaseCosmetic,
+  getCosmeticById,
+  isCosmeticUnlocked,
+  resolveEffectiveCosmetics,
+} from '@/lib/utils/cosmeticsCatalog';
+
+describe('cosmeticsCatalog', () => {
+  it('desbloquea los ítems por defecto en cualquier nivel o tier', () => {
+    const noneFrame = getCosmeticById('none', 'avatarFrame')!;
+    const neonRing = getCosmeticById('neon-ring', 'avatarFrame')!;
+    const matte = getCosmeticById('matte', 'cardFinish')!;
+
+    const ctx = {
+      level: 1,
+      planTier: 'basico' as const,
+      ownedIds: new Set<string>(),
+      unlockedAchievementTitles: new Set<string>(),
+    };
+
+    expect(isCosmeticUnlocked(noneFrame, ctx)).toBe(true);
+    expect(isCosmeticUnlocked(neonRing, ctx)).toBe(true);
+    expect(isCosmeticUnlocked(matte, ctx)).toBe(true);
+  });
+
+  it('respeta los desbloqueos por nivel, logro y propiedad comprada', () => {
+    const goldCrest = getCosmeticById('gold-crest', 'avatarFrame')!;
+    const laurel75 = getCosmeticById('laurel-75', 'avatarFrame')!;
+    const trackSunset = getCosmeticById('track-sunset', 'globalTheme')!;
+
+    const baseCtx = {
+      level: 1,
+      planTier: 'basico' as const,
+      ownedIds: new Set<string>(),
+      unlockedAchievementTitles: new Set<string>(),
+    };
+
+    expect(isCosmeticUnlocked(goldCrest, baseCtx)).toBe(false);
+    expect(isCosmeticUnlocked(goldCrest, { ...baseCtx, level: 5 })).toBe(true);
+
+    expect(isCosmeticUnlocked(laurel75, baseCtx)).toBe(false);
+    expect(
+      isCosmeticUnlocked(laurel75, {
+        ...baseCtx,
+        unlockedAchievementTitles: new Set(['Disciplina']),
+      })
+    ).toBe(true);
+
+    expect(isCosmeticUnlocked(trackSunset, baseCtx)).toBe(false);
+    expect(
+      isCosmeticUnlocked(trackSunset, {
+        ...baseCtx,
+        ownedIds: new Set(['track-sunset']),
+      })
+    ).toBe(true);
+  });
+
+  it('aplica la Opción 1 Híbrida para membresías Pro y Elite', () => {
+    const proPulse = getCosmeticById('pro-pulse', 'avatarFrame')!;
+    const aurora = getCosmeticById('aurora', 'globalTheme')!;
+    const eliteCrown = getCosmeticById('elite-crown', 'avatarFrame')!;
+    const obsidianGold = getCosmeticById('obsidian-gold', 'globalTheme')!;
+
+    const basicoCtx = {
+      level: 20,
+      planTier: 'basico' as const,
+      ownedIds: new Set<string>(),
+      unlockedAchievementTitles: new Set<string>(),
+    };
+    const proCtx = { ...basicoCtx, planTier: 'pro' as const };
+    const eliteCtx = { ...basicoCtx, planTier: 'elite' as const };
+
+    expect(isCosmeticUnlocked(proPulse, basicoCtx)).toBe(false);
+    expect(isCosmeticUnlocked(proPulse, proCtx)).toBe(true);
+    expect(isCosmeticUnlocked(aurora, proCtx)).toBe(true);
+    expect(isCosmeticUnlocked(eliteCrown, proCtx)).toBe(false);
+    expect(isCosmeticUnlocked(eliteCrown, eliteCtx)).toBe(true);
+    expect(isCosmeticUnlocked(obsidianGold, eliteCtx)).toBe(true);
+  });
+
+  it('valida compra con puntos y nivel sin permitir compras duplicadas', () => {
+    const trackSunset = getCosmeticById('track-sunset', 'globalTheme')!;
+
+    expect(
+      canPurchaseCosmetic(trackSunset, {
+        level: 2,
+        planTier: 'basico',
+        ownedIds: new Set(),
+        unlockedAchievementTitles: new Set(),
+        cosmeticPoints: 500,
+      }).ok
+    ).toBe(false);
+
+    expect(
+      canPurchaseCosmetic(trackSunset, {
+        level: 4,
+        planTier: 'basico',
+        ownedIds: new Set(),
+        unlockedAchievementTitles: new Set(),
+        cosmeticPoints: 100,
+      }).ok
+    ).toBe(false);
+
+    expect(
+      canPurchaseCosmetic(trackSunset, {
+        level: 4,
+        planTier: 'basico',
+        ownedIds: new Set(),
+        unlockedAchievementTitles: new Set(),
+        cosmeticPoints: 260,
+      }).ok
+    ).toBe(true);
+
+    expect(
+      canPurchaseCosmetic(trackSunset, {
+        level: 4,
+        planTier: 'basico',
+        ownedIds: new Set(['track-sunset']),
+        unlockedAchievementTitles: new Set(),
+        cosmeticPoints: 500,
+      }).ok
+    ).toBe(false);
+  });
+
+  it('degrada visualmente cosméticos exclusivos si el usuario baja de plan en Postgres', () => {
+    const effective = resolveEffectiveCosmetics(
+      {
+        avatarFrame: 'elite-crown',
+        cardFinish: 'prismatic',
+        banner: 'elite-obsidian',
+        globalTheme: 'obsidian-gold',
+        title: 'title-elite-vanguard',
+        pinnedAchievementCodes: ['Primer Paso', 'NoDesbloqueado'],
+      },
+      {
+        level: 3,
+        planTier: 'basico',
+        ownedIds: new Set(),
+        unlockedAchievementTitles: new Set(['Primer Paso']),
+      }
+    );
+
+    expect(effective).toEqual({
+      avatarFrame: 'none',
+      cardFinish: 'matte',
+      banner: 'none',
+      globalTheme: null,
+      title: null,
+      pinnedAchievementCodes: ['Primer Paso'],
+    });
+  });
+
+  it('desbloquea cosméticos por requiredAchievementCode y acepta pines por código o título hasta 3', () => {
+    const goldCrest = getCosmeticById('gold-crest', 'avatarFrame')!;
+    const conicAura = getCosmeticById('conic-aura', 'avatarFrame')!;
+    const obsidianFoil = getCosmeticById('obsidian-foil', 'cardFinish')!;
+    const titleInquebrantable = getCosmeticById('title-inquebrantable', 'title')!;
+
+    const ctx = {
+      level: 2,
+      planTier: 'basico' as const,
+      ownedIds: new Set<string>(),
+      unlockedAchievementTitles: new Set<string>(['Constancia']),
+      unlockedAchievementCodes: new Set<string>([
+        'streak_14',
+        'challenge_75_hard',
+        'workout_minutes_1000',
+        'streak_30',
+      ]),
+    };
+
+    expect(isCosmeticUnlocked(goldCrest, ctx)).toBe(true);
+    expect(isCosmeticUnlocked(conicAura, ctx)).toBe(true);
+    expect(isCosmeticUnlocked(obsidianFoil, ctx)).toBe(true);
+    expect(isCosmeticUnlocked(titleInquebrantable, ctx)).toBe(true);
+
+    const effective = resolveEffectiveCosmetics(
+      {
+        avatarFrame: 'conic-aura',
+        cardFinish: 'obsidian-foil',
+        title: 'title-inquebrantable',
+        pinnedAchievementCodes: [
+          'streak_14',
+          'Constancia',
+          'streak_30',
+          'challenge_75_hard',
+          'locked_code',
+        ],
+      },
+      ctx
+    );
+
+    expect(effective.avatarFrame).toBe('conic-aura');
+    expect(effective.cardFinish).toBe('obsidian-foil');
+    expect(effective.title).toBe('title-inquebrantable');
+    expect(effective.pinnedAchievementCodes).toEqual([
+      'streak_14',
+      'Constancia',
+      'streak_30',
+    ]);
+  });
+});

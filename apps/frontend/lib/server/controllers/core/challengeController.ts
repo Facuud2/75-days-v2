@@ -4,9 +4,11 @@ import { ControllerRequest, ControllerResponse } from '../../http';
 import { DEFAULT_GOALS } from '../../constants/defaultGoals';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
+import { goalBindingSchema } from '../../../utils/goalBinding';
 import {
   getChallengeDayNumber,
   getPeriodWindow,
+  isGoalValueSatisfied,
   normalizeGoalSpec,
   sortDailyGoals,
   type NormalizedGoalSpec,
@@ -43,7 +45,35 @@ const goalTemplateInputSchema = z.object({
   measurementType: z.enum(['boolean', 'count', 'numeric']).optional(),
   targetValue: z.number().positive().optional(),
   targetUnit: z.string().max(30).nullable().optional(),
+  binding: goalBindingSchema.nullable().optional(),
+  metricSource: z
+    .enum([
+      'manual',
+      'workout_minutes',
+      'workout_distance_km',
+      'workout_steps',
+      'workout_sessions',
+      'workout_calories',
+      'nutrition_calories',
+      'nutrition_meals',
+      'nutrition_food_grams',
+      'nutrition_protein_g',
+      'nutrition_carbs_g',
+      'nutrition_fat_g',
+      'nutrition_fiber_g',
+      'nutrition_sugar_g',
+      'weight_loss_kg',
+      'weight_target_kg',
+    ])
+    .nullable()
+    .optional(),
+  sportFilter: z
+    .enum(['walking', 'running', 'cycling', 'swimming', 'strength', 'yoga'])
+    .nullable()
+    .optional(),
+  completionOperator: z.enum(['gte', 'lte', 'eq']).optional(),
   order: z.number().int().optional(),
+  isPrivate: z.boolean().optional(),
 }).strict();
 
 const startChallengeSchema = z.object({
@@ -61,6 +91,10 @@ function isSameGoalTemplate(
     measurementType?: string | null;
     targetValue?: number | null;
     targetUnit?: string | null;
+    binding?: unknown;
+    metricSource?: string | null;
+    sportFilter?: string | null;
+    completionOperator?: string | null;
   }>,
   b: ReadonlyArray<NormalizedGoalSpec>
 ): boolean {
@@ -72,7 +106,11 @@ function isSameGoalTemplate(
       (goal.cadence ?? 'daily') === b[index].cadence &&
       (goal.measurementType ?? 'boolean') === b[index].measurementType &&
       (goal.targetValue ?? 1) === b[index].targetValue &&
-      (goal.targetUnit ?? null) === b[index].targetUnit
+      (goal.targetUnit ?? null) === b[index].targetUnit &&
+      JSON.stringify(goal.binding ?? null) === JSON.stringify(b[index].binding) &&
+      (goal.metricSource ?? null) === b[index].metricSource &&
+      (goal.sportFilter ?? null) === b[index].sportFilter &&
+      (goal.completionOperator ?? 'gte') === b[index].completionOperator
   );
 }
 
@@ -180,8 +218,13 @@ export const startChallenge = async (
               measurementType: g.measurementType,
               targetValue: g.targetValue,
               targetUnit: g.targetUnit,
+              metricSource: g.metricSource,
+              binding: g.binding as any,
+              sportFilter: g.sportFilter,
+              completionOperator: g.completionOperator,
               order: g.order,
               isActive: true,
+              isPrivate: g.isPrivate,
             })),
           },
         },
@@ -213,7 +256,17 @@ export const startChallenge = async (
               measurementType: g.measurementType,
               targetValue: g.targetValue,
               targetUnit: g.targetUnit,
+              metricSource: g.metricSource,
+              binding: g.binding as any,
+              sportFilter: g.sportFilter,
+              completionOperator: g.completionOperator,
+              isPrivate: g.isPrivate,
               currentValue: 0,
+              completed: isGoalValueSatisfied(
+                0,
+                g.targetValue,
+                g.completionOperator
+              ),
             })),
           },
         },
@@ -230,6 +283,10 @@ export const startChallenge = async (
           measurementType: g.measurementType,
           targetValue: g.targetValue,
           targetUnit: g.targetUnit,
+          metricSource: g.metricSource,
+              binding: g.binding as any,
+          sportFilter: g.sportFilter,
+          completionOperator: g.completionOperator,
           currentValue: 0,
           periodNumber: week1.periodNumber,
           periodKey: week1.periodKey,
@@ -247,6 +304,10 @@ export const startChallenge = async (
           measurementType: g.measurementType,
           targetValue: g.targetValue,
           targetUnit: g.targetUnit,
+          metricSource: g.metricSource,
+              binding: g.binding as any,
+          sportFilter: g.sportFilter,
+          completionOperator: g.completionOperator,
           currentValue: 0,
           periodNumber: month1.periodNumber,
           periodKey: month1.periodKey,
@@ -346,6 +407,28 @@ const updateCustomGoalsSchema = z.object({
   customGoalsTemplate: z.array(goalTemplateInputSchema).min(1).max(15),
 }).strict();
 
+function isSameGoalRule(
+  prev: {
+    binding?: unknown;
+    metricSource?: string | null;
+    sportFilter?: string | null;
+    completionOperator?: string | null;
+  },
+  next: {
+    binding?: unknown;
+    metricSource?: string | null;
+    sportFilter?: string | null;
+    completionOperator?: string | null;
+  }
+): boolean {
+  return (
+    JSON.stringify(prev.binding ?? null) === JSON.stringify(next.binding ?? null) &&
+    (prev.metricSource ?? null) === (next.metricSource ?? null) &&
+    (prev.sportFilter ?? null) === (next.sportFilter ?? null) &&
+    (prev.completionOperator ?? 'gte') === (next.completionOperator ?? 'gte')
+  );
+}
+
 export const updateCustomGoals = async (
   req: ControllerRequest,
   res: ControllerResponse
@@ -423,8 +506,13 @@ export const updateCustomGoals = async (
               measurementType: g.measurementType,
               targetValue: g.targetValue,
               targetUnit: g.targetUnit,
+              metricSource: g.metricSource,
+              binding: g.binding as any,
+              sportFilter: g.sportFilter,
+              completionOperator: g.completionOperator,
               order: g.order,
               isActive: true,
+              isPrivate: g.isPrivate,
             },
           })
         )
@@ -449,12 +537,23 @@ export const updateCustomGoals = async (
       if (todayLog) {
         const previousByTitle = new Map<
           string,
-          { completed: boolean; currentValue: number }
+          {
+            completed: boolean;
+            currentValue: number;
+            binding: unknown;
+            metricSource: string | null;
+            sportFilter: string | null;
+            completionOperator: string | null;
+          }
         >();
         for (const goal of todayLog.goals) {
           previousByTitle.set(goal.title.trim().toLowerCase(), {
             completed: goal.completed,
             currentValue: goal.currentValue,
+            binding: (goal as { binding?: unknown }).binding ?? null,
+            metricSource: goal.metricSource ?? null,
+            sportFilter: goal.sportFilter ?? null,
+            completionOperator: goal.completionOperator ?? null,
           });
         }
 
@@ -464,14 +563,20 @@ export const updateCustomGoals = async (
 
         const nextGoals = dailyTemplates.map((g) => {
           const prev = previousByTitle.get(g.title.trim().toLowerCase());
-          const preservedValue = prev
-            ? g.measurementType === 'boolean'
-              ? prev.completed
-                ? 1
-                : 0
-              : prev.currentValue
-            : 0;
-          const completed = preservedValue + 1e-9 >= g.targetValue;
+          const sameRule = prev ? isSameGoalRule(prev, g) : false;
+          const preservedValue =
+            prev && sameRule
+              ? g.measurementType === 'boolean'
+                ? prev.completed
+                  ? 1
+                  : 0
+                : prev.currentValue
+              : 0;
+          const completed = isGoalValueSatisfied(
+            preservedValue,
+            g.targetValue,
+            g.completionOperator
+          );
           return {
             dailyLogId: todayLog.id,
             templateId: g.id,
@@ -481,6 +586,11 @@ export const updateCustomGoals = async (
             measurementType: g.measurementType,
             targetValue: g.targetValue,
             targetUnit: g.targetUnit,
+            metricSource: g.metricSource,
+              binding: g.binding as any,
+            sportFilter: g.sportFilter,
+            completionOperator: g.completionOperator,
+            isPrivate: g.isPrivate,
             currentValue: preservedValue,
             completed,
           };
@@ -511,12 +621,26 @@ export const updateCustomGoals = async (
 
       const prevPeriodByKeyAndTitle = new Map<
         string,
-        { currentValue: number; status: string }
+        {
+          currentValue: number;
+          status: string;
+          binding: unknown;
+          metricSource: string | null;
+          sportFilter: string | null;
+          completionOperator: string | null;
+        }
       >();
       for (const pg of existingCurrentPeriodGoals) {
         prevPeriodByKeyAndTitle.set(
           `${pg.periodKey}:${pg.title.trim().toLowerCase()}`,
-          { currentValue: pg.currentValue, status: pg.status }
+          {
+            currentValue: pg.currentValue,
+            status: pg.status,
+            binding: (pg as { binding?: unknown }).binding ?? null,
+            metricSource: pg.metricSource ?? null,
+            sportFilter: pg.sportFilter ?? null,
+            completionOperator: pg.completionOperator ?? null,
+          }
         );
       }
 
@@ -532,8 +656,14 @@ export const updateCustomGoals = async (
           const prev = prevPeriodByKeyAndTitle.get(
             `${currentWeek.periodKey}:${g.title.trim().toLowerCase()}`
           );
-          const currentValue = prev ? prev.currentValue : 0;
-          const status = currentValue + 1e-9 >= g.targetValue ? 'success' : 'pending';
+          const currentValue = prev && isSameGoalRule(prev, g) ? prev.currentValue : 0;
+          const status = isGoalValueSatisfied(
+            currentValue,
+            g.targetValue,
+            g.completionOperator
+          )
+            ? 'success'
+            : 'pending';
           return {
             challengeId: challenge.id,
             templateId: g.id,
@@ -544,6 +674,10 @@ export const updateCustomGoals = async (
             measurementType: g.measurementType,
             targetValue: g.targetValue,
             targetUnit: g.targetUnit,
+            metricSource: g.metricSource,
+              binding: g.binding as any,
+            sportFilter: g.sportFilter,
+            completionOperator: g.completionOperator,
             currentValue,
             periodNumber: currentWeek.periodNumber,
             periodKey: currentWeek.periodKey,
@@ -556,8 +690,14 @@ export const updateCustomGoals = async (
           const prev = prevPeriodByKeyAndTitle.get(
             `${currentMonth.periodKey}:${g.title.trim().toLowerCase()}`
           );
-          const currentValue = prev ? prev.currentValue : 0;
-          const status = currentValue + 1e-9 >= g.targetValue ? 'success' : 'pending';
+          const currentValue = prev && isSameGoalRule(prev, g) ? prev.currentValue : 0;
+          const status = isGoalValueSatisfied(
+            currentValue,
+            g.targetValue,
+            g.completionOperator
+          )
+            ? 'success'
+            : 'pending';
           return {
             challengeId: challenge.id,
             templateId: g.id,
@@ -568,6 +708,10 @@ export const updateCustomGoals = async (
             measurementType: g.measurementType,
             targetValue: g.targetValue,
             targetUnit: g.targetUnit,
+            metricSource: g.metricSource,
+              binding: g.binding as any,
+            sportFilter: g.sportFilter,
+            completionOperator: g.completionOperator,
             currentValue,
             periodNumber: currentMonth.periodNumber,
             periodKey: currentMonth.periodKey,
@@ -600,14 +744,75 @@ export const updateCustomGoals = async (
       });
     });
 
-    if (updatedChallenge && Array.isArray(updatedChallenge.dailyLogs)) {
-      updatedChallenge.dailyLogs = updatedChallenge.dailyLogs.map((log) => ({
+    let finalChallenge = updatedChallenge;
+
+    if (finalChallenge) {
+      try {
+        const [{ syncWorkoutsToChallengeGoals }, { syncHealthMetricsToGoals }, { syncHydrationToGoals }] =
+          await Promise.all([
+            import('../../utils/workoutGoalSync'),
+            import('../../utils/dynamicGoalSync'),
+            import('../../utils/hydrationGoalSync'),
+          ]);
+
+        const [workoutRes, dynamicRes, hydrationRes] = await Promise.all([
+          syncWorkoutsToChallengeGoals({
+            userId,
+            date: today,
+            timezoneOffset: parsedOffset,
+          }),
+          syncHealthMetricsToGoals({
+            userId,
+            date: today,
+            timezoneOffset: parsedOffset,
+            sources: ['workout', 'nutrition', 'weight', 'steps'],
+          }),
+          syncHydrationToGoals({
+            userId,
+            date: today,
+          }),
+        ]);
+
+        const changed =
+          (workoutRes?.updatedGoals?.length ?? 0) > 0 ||
+          (dynamicRes?.updatedDailyGoals ?? 0) > 0 ||
+          (dynamicRes?.updatedPeriodGoals ?? 0) > 0 ||
+          (hydrationRes?.updatedDailyGoals ?? 0) > 0;
+
+        if (changed) {
+          const refreshed = await prisma.challenge.findUnique({
+            where: { id: challenge.id },
+            include: {
+              customGoalsTemplate: {
+                where: { isActive: true },
+                orderBy: { order: 'asc' },
+              },
+              dailyLogs: {
+                include: { goals: { orderBy: { id: 'asc' } } },
+                orderBy: { date: 'asc' },
+              },
+              periodGoals: {
+                orderBy: [{ periodNumber: 'asc' }, { cadence: 'asc' }, { id: 'asc' }],
+              },
+            },
+          });
+          if (refreshed) {
+            finalChallenge = refreshed;
+          }
+        }
+      } catch (syncError) {
+        console.warn('[challengeController.updateCustomGoals] immediate re-sync skipped:', syncError);
+      }
+    }
+
+    if (finalChallenge && Array.isArray(finalChallenge.dailyLogs)) {
+      finalChallenge.dailyLogs = finalChallenge.dailyLogs.map((log) => ({
         ...log,
-        goals: sortDailyGoals(log.goals, updatedChallenge.customGoalsTemplate),
+        goals: sortDailyGoals(log.goals, finalChallenge!.customGoalsTemplate),
       }));
     }
 
-    return res.json(updatedChallenge);
+    return res.json(finalChallenge);
   } catch (error) {
     if (error instanceof z.ZodError) {
       return res

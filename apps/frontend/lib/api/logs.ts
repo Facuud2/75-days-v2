@@ -72,4 +72,14 @@ export const logService = {
       body: JSON.stringify({ timezoneOffset }),
     });
   },
+
+  updateGoalPrivacy: (goalId: string, isPrivate: boolean) => {
+    return apiClient<{ goal: { id: string; isPrivate: boolean } }>(
+      `/logs/goals/${goalId}/privacy`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ isPrivate }),
+      }
+    );
+  },
 };

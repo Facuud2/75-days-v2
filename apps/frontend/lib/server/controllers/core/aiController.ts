@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { addDays, format, parseISO } from 'date-fns';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import {
   ALLOWED_MEAL_IMAGE_MIMES,
@@ -8,6 +9,7 @@ import {
   analyzeMealInput,
   processCustomPlanTurn,
   processSideQuestTurn,
+  suggestTaskRule,
   transcribeUserAudio,
 } from '../../services/geminiService';
 import { fetchCachedSystemIngredients } from '../health/customFoodController';
@@ -21,6 +23,16 @@ import {
   type ActiveChallengeWorkoutContext,
 } from '../../services/workoutPlanAiService';
 import { isSafeBase64Media } from '../../utils/aiSecurity';
+import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
+import { evaluateSideQuestRun, getRunCurrentWeekAndDay } from '../../utils/sideQuestRules';
+import {
+  bindingFromLegacyFields,
+  describeGoalBinding,
+  describeGoalRule,
+  goalBindingSchema,
+  proposalToBinding,
+  validateGoalBindingForTask,
+} from '../../../utils/goalBinding';
 
 const SAFE_AUDIO_MIME_REGEX =
   /^(?:audio\/(?:webm|mp4|mpeg|mp3|ogg|wav|x-wav|x-m4a|aac|flac|opus)|video\/webm)(?:;\s*codecs=[\w,.\s-]+)?$/i;
@@ -140,6 +152,435 @@ export const generateSideQuest = async (
     return res.status(502).json({
       error:
         'No pudimos procesar la misión secundaria con la IA en este momento. Intentá de nuevo.',
+    });
+  }
+};
+
+const taskAssistantRequestSchema = z
+  .object({
+    scope: z.enum(['daily', 'period', 'sidequest']),
+    goalId: z.string().max(120).optional(),
+    questId: z.string().max(120).optional(),
+    message: z.string().max(1200).optional(),
+    history: z.array(historyItemSchema).max(10).optional(),
+    timezoneOffset: z.number().optional(),
+  })
+  .strict();
+
+function resolveTaskBinding(rawBinding: unknown, fallback: {
+  title: string;
+  description?: string | null;
+  targetUnit?: string | null;
+  metricSource?: string | null;
+  sportFilter?: string | null;
+  completionOperator?: string | null;
+}) {
+  const parsed = goalBindingSchema.safeParse(rawBinding ?? null);
+  if (parsed.success) return parsed.data;
+  return bindingFromLegacyFields(fallback);
+}
+
+/**
+ * Diagnóstico contextual: explica la regla de una tarea, muestra los registros
+ * que contribuyen y propone un cambio declarativo. Nunca aplica el cambio ni
+ * recalcula contadores por su cuenta; la aplicación queda para el endpoint
+ * existente de edición, previa confirmación del usuario.
+ */
+export const assistTaskRule = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const payload = taskAssistantRequestSchema.parse(req.body);
+    const core = getCorePrisma();
+    const userId = req.user!.id;
+    const tzOffset = parseTimezoneOffset(payload.timezoneOffset);
+    const today = localChallengeDate(tzOffset);
+
+    const challenge = await core.challenge.findFirst({
+      where: { userId, isActive: true },
+    });
+    if (!challenge) {
+      return res.status(404).json({ error: 'No hay un reto activo.' });
+    }
+
+    let title = '';
+    let description: string | null = null;
+    let cadence: string = 'daily';
+    let measurementType: string = 'boolean';
+    let targetValue = 1;
+    let targetUnit: string | null = null;
+    let currentValue = 0;
+    let periodTarget = 1;
+    let rawBinding: unknown = null;
+    let legacy = {
+      title: '',
+      description: null as string | null,
+      targetUnit: null as string | null,
+      metricSource: null as string | null,
+      sportFilter: null as string | null,
+      completionOperator: null as string | null,
+    };
+    let taskId = payload.goalId ?? '';
+    let rangeStart = today;
+    let rangeEnd = today;
+
+    if (payload.scope === 'daily') {
+      if (!payload.goalId) {
+        return res.status(400).json({ error: 'Falta el id de la tarea diaria.' });
+      }
+      const goal = await core.dailyGoal.findFirst({
+        where: {
+          id: payload.goalId,
+          dailyLog: { challengeId: challenge.id },
+        },
+      });
+      if (!goal) {
+        return res.status(404).json({ error: 'Tarea diaria no encontrada.' });
+      }
+      title = goal.title;
+      description = goal.description;
+      cadence = 'daily';
+      measurementType = goal.measurementType || 'boolean';
+      targetValue = goal.targetValue || 1;
+      targetUnit = goal.targetUnit;
+      currentValue = typeof goal.currentValue === 'number' ? goal.currentValue : 0;
+      periodTarget = targetValue;
+      rawBinding = goal.binding;
+      legacy = {
+        title: goal.title,
+        description: goal.description,
+        targetUnit: goal.targetUnit,
+        metricSource: goal.metricSource,
+        sportFilter: goal.sportFilter,
+        completionOperator: goal.completionOperator,
+      };
+    } else if (payload.scope === 'period') {
+      if (!payload.goalId) {
+        return res.status(400).json({ error: 'Falta el id de la tarea periódica.' });
+      }
+      const periodGoal = await core.periodGoalProgress.findFirst({
+        where: { id: payload.goalId, challengeId: challenge.id },
+      });
+      if (!periodGoal) {
+        return res.status(404).json({ error: 'Tarea periódica no encontrada.' });
+      }
+      title = periodGoal.title;
+      description = periodGoal.description;
+      cadence = periodGoal.cadence;
+      measurementType = periodGoal.measurementType || 'boolean';
+      targetValue = periodGoal.targetValue || 1;
+      targetUnit = periodGoal.targetUnit;
+      currentValue =
+        typeof periodGoal.currentValue === 'number' ? periodGoal.currentValue : 0;
+      periodTarget = targetValue;
+      rangeStart = periodGoal.startDate <= today ? periodGoal.startDate : today;
+      rangeEnd = periodGoal.endDate < today ? periodGoal.endDate : today;
+      if (rangeStart > rangeEnd) rangeStart = rangeEnd;
+      rawBinding = periodGoal.binding;
+      legacy = {
+        title: periodGoal.title,
+        description: periodGoal.description,
+        targetUnit: periodGoal.targetUnit,
+        metricSource: periodGoal.metricSource,
+        sportFilter: periodGoal.sportFilter,
+        completionOperator: periodGoal.completionOperator,
+      };
+    } else {
+      if (!payload.questId || !payload.goalId) {
+        return res
+          .status(400)
+          .json({ error: 'Faltan el id de la misión secundaria o de la tarea.' });
+      }
+      const quest = await core.sideQuest.findFirst({
+        where: { id: payload.questId, userId },
+        include: {
+          runs: {
+            where: { completed: false },
+            orderBy: { runNumber: 'desc' },
+            take: 1,
+            include: { tasks: { include: { logs: true } } },
+          },
+        },
+      });
+      const run = quest?.runs?.[0];
+      const task = run?.tasks.find((item: any) => item.id === payload.goalId);
+      if (!quest || !run || !task) {
+        return res.status(404).json({ error: 'Tarea de misión secundaria no encontrada.' });
+      }
+      taskId = task.id;
+      title = task.title;
+      description = task.description;
+      cadence = task.frequency || 'daily';
+      measurementType = task.measurementType || 'boolean';
+      targetValue =
+        typeof task.targetValue === 'number' && task.targetValue > 0 ? task.targetValue : 1;
+      targetUnit = task.targetUnit ?? null;
+      rawBinding = task.binding;
+
+      const evaluated = evaluateSideQuestRun({
+        durationDays: quest.durationDays,
+        run,
+        todayStr: today,
+        timezoneOffset: tzOffset,
+      });
+      const state = evaluated.taskStates.get(task.id);
+      currentValue = state?.currentValue ?? 0;
+      periodTarget = state?.periodTarget ?? targetValue;
+      if (cadence === 'weekly' || cadence === 'monthly' || cadence === 'once') {
+        const runStartStr = localChallengeDate(tzOffset, new Date(run.startedAt));
+        const { currentWeek, currentMonth } = getRunCurrentWeekAndDay(
+          run.startedAt,
+          today,
+          tzOffset ?? 0
+        );
+        if (cadence === 'weekly') {
+          const start = format(
+            addDays(parseISO(runStartStr), Math.max(0, currentWeek - 1) * 7),
+            'yyyy-MM-dd'
+          );
+          rangeStart = start > today ? today : start;
+        } else if (cadence === 'monthly') {
+          const start = format(
+            addDays(parseISO(runStartStr), Math.max(0, currentMonth - 1) * 30),
+            'yyyy-MM-dd'
+          );
+          rangeStart = start > today ? today : start;
+        } else {
+          rangeStart = runStartStr > today ? today : runStartStr;
+        }
+      }
+      legacy = {
+        title: task.title,
+        description: task.description,
+        targetUnit: task.targetUnit ?? null,
+        metricSource: null,
+        sportFilter: null,
+        completionOperator: null,
+      };
+    }
+
+    const willConvertToCustom =
+      payload.scope !== 'sidequest' && challenge.difficulty !== 'Custom';
+    const locked = false;
+    const currentBinding = resolveTaskBinding(rawBinding, legacy);
+    const currentBindingSummary = describeGoalRule(
+      currentBinding,
+      targetValue,
+      targetUnit
+    );
+
+    const records: Array<{
+      kind: string;
+      label: string;
+      date?: string;
+      amount?: number;
+      unit?: string;
+      meta?: string;
+    }> = [];
+
+    try {
+      const health = getHealthPrisma();
+      const [workouts, meals, stepsRows, profile] = await Promise.all([
+        health.workoutEntry.findMany({
+          where: { userId, date: { gte: rangeStart, lte: rangeEnd } },
+          orderBy: { date: 'desc' },
+          take: 40,
+        }),
+        health.mealEntry.findMany({
+          where: { userId, date: { gte: rangeStart, lte: rangeEnd } },
+          include: { foodItems: true },
+          orderBy: { date: 'desc' },
+          take: 40,
+        }),
+        health.dailySteps.findMany({
+          where: { userId, date: { gte: rangeStart, lte: rangeEnd } },
+          orderBy: { date: 'desc' },
+          take: 31,
+        }),
+        health.userHealthProfile.findUnique({ where: { userId } }),
+      ]);
+
+      for (const workout of workouts) {
+        records.push({
+          kind: 'workout',
+          label: workout.title?.trim()
+            ? `${workout.title} (${workout.sport})`
+            : workout.sport,
+          date: workout.date,
+          amount: workout.durationMin,
+          unit: 'min',
+          meta: [
+            workout.environment ? `entorno ${workout.environment}` : null,
+            typeof workout.distanceKm === 'number' ? `${workout.distanceKm} km` : null,
+            `${workout.caloriesBurned} kcal`,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        });
+      }
+
+      for (const meal of meals) {
+        records.push({
+          kind: 'meal',
+          label: meal.name,
+          date: meal.date,
+          amount: Math.round(meal.calories),
+          unit: 'kcal',
+          meta: meal.mealType,
+        });
+        for (const item of meal.foodItems ?? []) {
+          records.push({
+            kind: 'meal_item',
+            label: `${meal.name} · ${item.name}`,
+            date: meal.date,
+            amount: item.weightGrams,
+            unit: 'g',
+            meta: `categoría ${item.category}`,
+          });
+        }
+      }
+
+      for (const steps of stepsRows) {
+        if (steps.steps > 0) {
+          records.push({
+            kind: 'steps',
+            label: 'Pasos diarios registrados',
+            date: steps.date,
+            amount: steps.steps,
+            unit: 'pasos',
+            meta: steps.source,
+          });
+        }
+      }
+
+      if (profile) {
+        records.push({
+          kind: 'weight',
+          label: 'Peso actual registrado',
+          amount: profile.weightKg,
+          unit: 'kg',
+        });
+      }
+    } catch (healthError) {
+      console.error('[aiController.assistTaskRule] health context', healthError);
+    }
+
+    const result = await suggestTaskRule({
+      task: {
+        title,
+        description,
+        scope: payload.scope,
+        cadence,
+        measurementType,
+        targetValue,
+        targetUnit,
+        currentValue,
+        periodTarget,
+        locked,
+        currentBindingSummary,
+      },
+      records,
+      message: payload.message,
+      history: payload.history,
+    });
+
+    let proposal = null as
+      | {
+          measurementType?: 'count' | 'numeric';
+          cadence?: 'daily' | 'weekly' | 'monthly';
+          targetValue?: number;
+          targetUnit?: string | null;
+          metricSource: string;
+          comparison: 'gte' | 'lte' | 'eq';
+          unitScale?: number;
+          sport?: string | null;
+          environment?: string[];
+          foodCategories?: string[];
+          binding: ReturnType<typeof proposalToBinding>;
+          bindingSummary: string;
+        }
+      | null;
+    let assistantMessage = result.assistantMessage;
+    let action: 'explain' | 'propose' | 'clarify' | 'locked' = locked
+      ? 'locked'
+      : result.action;
+
+    if (!locked && result.action === 'propose' && result.proposal) {
+      try {
+        const binding = proposalToBinding(result.proposal);
+        const nextMeasurementType: 'boolean' | 'count' | 'numeric' =
+          (result.proposal.measurementType ??
+            (measurementType === 'boolean'
+              ? result.proposal.metricSource === 'manual'
+                ? 'count'
+                : 'numeric'
+              : measurementType)) as 'boolean' | 'count' | 'numeric';
+        validateGoalBindingForTask({
+          binding,
+          measurementType: nextMeasurementType,
+        });
+        const nextTarget =
+          typeof result.proposal.targetValue === 'number' &&
+          result.proposal.targetValue > 0
+            ? result.proposal.targetValue
+            : targetValue;
+        const nextUnit =
+          result.proposal.targetUnit !== undefined
+            ? result.proposal.targetUnit
+            : targetUnit;
+        proposal = {
+          ...result.proposal,
+          measurementType:
+            nextMeasurementType === 'boolean' ? undefined : nextMeasurementType,
+          targetValue: nextTarget,
+          targetUnit: nextUnit,
+          binding,
+          bindingSummary: describeGoalRule(binding, nextTarget, nextUnit),
+        };
+        action = 'propose';
+      } catch (validationError: any) {
+        action = 'explain';
+        assistantMessage = `${assistantMessage}\n\nNo pude validar la regla propuesta: ${
+          validationError?.message ?? 'combinación inválida'
+        }. Reformulá el pedido o elegí otra fuente.`;
+      }
+    }
+
+    return res.json({
+      action,
+      assistantMessage,
+      question: result.question ?? null,
+      locked,
+      willConvertToCustom,
+      planDifficulty: challenge.difficulty,
+      periodRange: { startDate: rangeStart, endDate: rangeEnd },
+      task: {
+        id: taskId,
+        title,
+        measurementType,
+        cadence,
+        targetValue,
+        targetUnit,
+        currentValue,
+        target: periodTarget,
+      },
+      currentBinding,
+      currentBindingSummary,
+      records,
+      proposal,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({
+        error: 'Datos inválidos para el asistente de reglas.',
+        details: error.issues,
+      });
+    }
+    console.error('[aiController.assistTaskRule]', error);
+    return res.status(502).json({
+      error:
+        'No pudimos analizar la regla con la IA en este momento. Intentá de nuevo.',
     });
   }
 };

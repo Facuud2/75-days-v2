@@ -6,6 +6,7 @@ export async function POST(req: Request, context: any) {
     return await handleRoute(req, context, syncStravaWorkouts, {
       auth: true,
       rateLimit: 'external',
+      requiredFeature: 'stravaSync',
     });
   } catch (error) {
     console.error('[/api/strava/sync]', error);

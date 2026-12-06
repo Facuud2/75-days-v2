@@ -1,4 +1,60 @@
 import { apiClient } from './client';
+import type {
+    GamblingKind,
+    GamblingRewardOutcome,
+    UserProgression,
+    XpAwardFeedback,
+} from '@/lib/utils/progression';
+import type { PlanEntitlements, PlanTier } from '@/lib/plans/entitlements';
+import type { EquippedCosmeticsState } from '@/lib/utils/cosmeticsCatalog';
+
+export interface UserCosmeticsResponse {
+    cosmeticPoints: number;
+    totalXp: number;
+    level: number;
+    planTier: PlanTier;
+    ownedIds: string[];
+    unlockedIds: string[];
+    equipped: EquippedCosmeticsState;
+    unlockedAchievements: Array<{
+        code?: string | null;
+        title: string;
+        icon: string;
+        tier?: string | null;
+        category?: string | null;
+    }>;
+}
+
+export interface EquipCosmeticsPayload {
+    avatarFrame?: string;
+    cardFinish?: string;
+    banner?: string | null;
+    globalTheme?: string | null;
+    title?: string | null;
+    pinnedAchievementCodes?: string[];
+}
+
+export interface AiDailyUsage {
+    used: number;
+    limit: number;
+    remaining: number;
+    resetAt: number;
+}
+
+export interface UserPlanResponse {
+    planTier: PlanTier;
+    planUpdatedAt?: string | null;
+    entitlements: PlanEntitlements;
+    aiUsage: AiDailyUsage;
+}
+
+export type { GamblingKind, GamblingRewardOutcome, UserProgression, XpAwardFeedback };
+
+export interface ClaimProgressionResponse {
+    reward: GamblingRewardOutcome;
+    award: XpAwardFeedback;
+    progression: UserProgression | null;
+}
 
 export interface UserProfileResponse {
     user: {
@@ -9,6 +65,8 @@ export interface UserProfileResponse {
         profileQuote?: string | null;
         email: string;
         registeredAt: string;
+        planTier?: PlanTier;
+        cosmeticPoints?: number;
         isGoogleUser?: boolean;
         hasPassword?: boolean;
         initialWeight: number;
@@ -25,6 +83,11 @@ export interface UserProfileResponse {
     };
     achievements: {
         id: string;
+        code?: string;
+        category?: string;
+        tier?: string;
+        xpReward?: number;
+        unit?: string;
         title: string;
         description: string;
         icon: string;
@@ -33,7 +96,40 @@ export interface UserProfileResponse {
         unlockedAt: string | null;
         progress: number;
         total: number;
+        rewardCosmetic?: {
+            type: 'avatarFrame' | 'cardFinish' | 'title';
+            id: string;
+            label: string;
+        };
     }[];
+    newlyUnlockedAchievements?: {
+        id: string;
+        code: string;
+        title: string;
+        tier: string;
+        xpReward: number;
+        rewardCosmetic?: {
+            type: 'avatarFrame' | 'cardFinish' | 'title';
+            id: string;
+            label: string;
+        };
+    }[];
+    cosmetics?: {
+        equipped: EquippedCosmeticsState;
+        unlocked?: {
+            avatarFrames: string[];
+            cardFinishes: string[];
+            titles: { id: string; label: string }[];
+        };
+        ownedIds?: string[];
+        cosmeticPoints?: number;
+    };
+    publicProfile?: {
+        enabled: boolean;
+        handle: string | null;
+        showChallenge: boolean;
+    };
+    progression?: UserProgression;
 }
 
 export interface UpdateProfilePayload {
@@ -46,6 +142,18 @@ export interface UpdateProfilePayload {
     weight?: number;
     targetWeight?: number;
     height?: number;
+}
+
+export interface PublicProfileSettings {
+    enabled: boolean;
+    handle: string | null;
+    showChallenge: boolean;
+}
+
+export interface UpdatePublicProfilePayload {
+    enabled?: boolean;
+    handle?: string | null;
+    showChallenge?: boolean;
 }
 
 export interface UpdatePasswordPayload {
@@ -75,6 +183,46 @@ export const userService = {
     deleteAccount: () => {
         return apiClient<{ message: string }>('/users/account', {
             method: 'DELETE',
+        });
+    },
+    claimProgressionReward: (kind: GamblingKind, date?: string) => {
+        const timezoneOffset = new Date().getTimezoneOffset();
+        return apiClient<ClaimProgressionResponse>(
+            `/users/progression/claim?timezoneOffset=${timezoneOffset}`,
+            {
+                method: 'POST',
+                body: JSON.stringify({ kind, ...(date ? { date } : {}) }),
+            }
+        );
+    },
+    getPlan: () => {
+        return apiClient<UserPlanResponse>('/users/plan');
+    },
+    updatePlan: (planTier: PlanTier) => {
+        return apiClient<UserPlanResponse>('/users/plan', {
+            method: 'PATCH',
+            body: JSON.stringify({ planTier }),
+        });
+    },
+    getCosmetics: () => {
+        return apiClient<UserCosmeticsResponse>('/users/cosmetics');
+    },
+    purchaseCosmetic: (cosmeticId: string) => {
+        return apiClient<UserCosmeticsResponse & { purchasedId: string }>('/users/cosmetics/purchase', {
+            method: 'POST',
+            body: JSON.stringify({ cosmeticId }),
+        });
+    },
+    equipCosmetics: (payload: EquipCosmeticsPayload) => {
+        return apiClient<UserCosmeticsResponse>('/users/cosmetics/equip', {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+        });
+    },
+    updatePublicProfile: (payload: UpdatePublicProfilePayload) => {
+        return apiClient<{ publicProfile: PublicProfileSettings }>('/users/profile/public', {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
         });
     },
 };

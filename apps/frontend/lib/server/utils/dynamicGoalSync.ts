@@ -1,7 +1,6 @@
 import { addDays, format, parseISO } from 'date-fns';
 import { getCorePrisma, getHealthPrisma } from '../db';
 import {
-  detectMetricSource,
   roundDynamicValue,
   type DynamicMetricSource,
 } from '../../utils/goalInference';
@@ -24,7 +23,15 @@ import {
   isDynamicSideQuestTask,
 } from './sideQuestRules';
 import { getPeriodPoints } from './periodRules';
+import {
+  bindingFromLegacyFields,
+  evaluateGoalBindingValue,
+  goalBindingSchema,
+  type GoalBinding,
+} from '../../utils/goalBinding';
 import { localChallengeDate, parseTimezoneOffset } from './challengeDate';
+import { calculateDailySuccessXp, calculatePeriodGoalXp } from '../../utils/progression';
+import { safeAwardXpEvent, safeRevokeXpEvent } from './xpEngine';
 
 export type DynamicSyncSource = 'workout' | 'nutrition' | 'weight' | 'steps';
 
@@ -56,6 +63,11 @@ interface WorkoutRow {
   environment?: string | null;
 }
 
+interface MealFoodItemRow {
+  category: string;
+  weightGrams: number;
+}
+
 interface MealRow {
   date: string;
   calories: number;
@@ -64,6 +76,28 @@ interface MealRow {
   fatG: number;
   fiberG: number;
   sugarG: number;
+  foodItems?: MealFoodItemRow[];
+}
+
+function resolveGoalBinding(input: {
+  binding?: unknown;
+  title: string;
+  description?: string | null;
+  targetUnit?: string | null;
+  metricSource?: string | null;
+  sportFilter?: string | null;
+  completionOperator?: string | null;
+}): GoalBinding {
+  const parsed = input.binding ? goalBindingSchema.safeParse(input.binding) : null;
+  if (parsed?.success) return parsed.data;
+  return bindingFromLegacyFields({
+    title: input.title,
+    description: input.description,
+    targetUnit: input.targetUnit,
+    metricSource: input.metricSource,
+    sportFilter: input.sportFilter,
+    completionOperator: input.completionOperator,
+  });
 }
 
 interface DailyStepsRow {
@@ -120,6 +154,7 @@ function estimateStepsFromWorkout(w: WorkoutRow): number {
 function computeMetricValueForRange(params: {
   metricSource: DynamicMetricSource;
   sportFilter: string | null;
+  binding?: GoalBinding | null;
   workouts: WorkoutRow[];
   meals: MealRow[];
   dailySteps?: DailyStepsRow[];
@@ -130,7 +165,6 @@ function computeMetricValueForRange(params: {
 }): number | null {
   const {
     metricSource,
-    sportFilter,
     workouts,
     meals,
     dailySteps = [],
@@ -138,13 +172,20 @@ function computeMetricValueForRange(params: {
     endDate,
     startWeight,
     currentWeight,
+    binding,
   } = params;
+  const bindingFilters = binding?.kind === 'metric' ? binding.filters : undefined;
+  const sportFilter = bindingFilters?.sport ?? params.sportFilter;
+  const environmentFilter = bindingFilters?.environment ?? null;
+  const foodCategories = bindingFilters?.foodCategories ?? null;
 
   const inRangeWorkouts = workouts.filter(
     (w) =>
       w.date >= startDate &&
       w.date <= endDate &&
-      (!sportFilter || w.sport === sportFilter)
+      (!sportFilter || w.sport === sportFilter) &&
+      (!environmentFilter?.length ||
+        (w.environment != null && (environmentFilter as string[]).includes(w.environment)))
   );
   const inRangeMeals = meals.filter((m) => m.date >= startDate && m.date <= endDate);
 
@@ -194,6 +235,24 @@ function computeMetricValueForRange(params: {
     }
     case 'nutrition_calories': {
       const total = inRangeMeals.reduce((acc, m) => acc + (m.calories ?? 0), 0);
+      return roundDynamicValue(total);
+    }
+    case 'nutrition_meals': {
+      return inRangeMeals.length;
+    }
+    case 'nutrition_food_grams': {
+      if (!foodCategories?.length) return null;
+      const allowed = new Set(foodCategories);
+      const total = inRangeMeals.reduce(
+        (acc, meal) =>
+          acc +
+          (meal.foodItems ?? []).reduce(
+            (sum, item) =>
+              allowed.has(item.category as any) ? sum + (item.weightGrams ?? 0) : sum,
+            0
+          ),
+        0
+      );
       return roundDynamicValue(total);
     }
     case 'nutrition_protein_g': {
@@ -322,13 +381,19 @@ export async function syncHealthMetricsToGoals(params: {
   let needsDietGoalProfile = false;
   let needsWeight = false;
 
-  const inspectCandidate = (
-    title: string,
-    description: string | null | undefined,
-    targetUnit: string | null | undefined
-  ) => {
-    const { metricSource } = detectMetricSource(title, description, targetUnit);
-    if (!metricSource || !sourceMatchesFilter(metricSource, allowedSources)) return;
+  const inspectCandidate = (input: {
+    title: string;
+    description?: string | null;
+    targetUnit?: string | null;
+    binding?: unknown;
+    metricSource?: string | null;
+    sportFilter?: string | null;
+    completionOperator?: string | null;
+  }) => {
+    const binding = resolveGoalBinding(input);
+    if (binding.kind === 'manual') return;
+    const metricSource = binding.source as DynamicMetricSource;
+    if (!sourceMatchesFilter(metricSource, allowedSources)) return;
     if (metricSource.startsWith('workout_')) needsWorkout = true;
     else if (metricSource.startsWith('nutrition_')) needsNutrition = true;
     else if (metricSource.startsWith('weight_')) needsWeight = true;
@@ -338,12 +403,24 @@ export async function syncHealthMetricsToGoals(params: {
     for (const g of challenge.dailyLogs[0].goals) {
       if (skipDailyGoalIds?.has(g.id)) continue;
       if (g.measurementType === 'boolean') {
-        if (allowedSources.has('nutrition') && isDietComplianceGoal(g)) {
+        const isExplicitCustomManual =
+          challenge.difficulty === 'Custom' &&
+          (g.metricSource === 'manual' ||
+            (g.binding as { kind?: string } | null)?.kind === 'manual');
+        if (allowedSources.has('nutrition') && !isExplicitCustomManual && isDietComplianceGoal(g)) {
           needsNutrition = true;
           needsDietGoalProfile = true;
         }
       } else {
-        inspectCandidate(g.title, g.description, g.targetUnit);
+        inspectCandidate({
+          title: g.title,
+          description: g.description,
+          targetUnit: g.targetUnit,
+          binding: g.binding,
+          metricSource: g.metricSource,
+          sportFilter: g.sportFilter,
+          completionOperator: g.completionOperator,
+        });
       }
     }
   }
@@ -351,7 +428,15 @@ export async function syncHealthMetricsToGoals(params: {
     for (const pg of challenge.periodGoals) {
       if (skipPeriodGoalIds?.has(pg.id)) continue;
       if (pg.measurementType !== 'boolean') {
-        inspectCandidate(pg.title, pg.description, pg.targetUnit);
+        inspectCandidate({
+          title: pg.title,
+          description: pg.description,
+          targetUnit: pg.targetUnit,
+          binding: pg.binding,
+          metricSource: pg.metricSource,
+          sportFilter: pg.sportFilter,
+          completionOperator: pg.completionOperator,
+        });
       }
     }
   }
@@ -360,7 +445,12 @@ export async function syncHealthMetricsToGoals(params: {
     if (!run || run.completed) continue;
     for (const t of run.tasks) {
       if (isDynamicSideQuestTask(t)) {
-        inspectCandidate(t.title, t.description, t.targetUnit);
+        inspectCandidate({
+          title: t.title,
+          description: t.description,
+          targetUnit: t.targetUnit,
+          binding: t.binding,
+        });
       } else if (allowedSources.has('workout') && classifyExerciseGoal(t).isExerciseGoal) {
         needsWorkout = true;
       }
@@ -420,6 +510,7 @@ export async function syncHealthMetricsToGoals(params: {
             fatG: true,
             fiberG: true,
             sugarG: true,
+            foodItems: { select: { category: true, weightGrams: true } },
           },
         })
       : Promise.resolve([] as MealRow[]),
@@ -481,7 +572,11 @@ export async function syncHealthMetricsToGoals(params: {
       if (skipDailyGoalIds?.has(goal.id)) continue;
 
       if (goal.measurementType === 'boolean') {
-        if (allowedSources.has('nutrition') && isDietComplianceGoal(goal)) {
+        const isExplicitCustomManual =
+          challenge.difficulty === 'Custom' &&
+          (goal.metricSource === 'manual' ||
+            (goal.binding as { kind?: string } | null)?.kind === 'manual');
+        if (allowedSources.has('nutrition') && !isExplicitCustomManual && isDietComplianceGoal(goal)) {
           const nextCompleted = isDayDietCompliant;
           const nextValue = nextCompleted ? 1 : 0;
           if (nextCompleted !== goal.completed || nextValue !== (goal.currentValue ?? 0)) {
@@ -491,16 +586,15 @@ export async function syncHealthMetricsToGoals(params: {
         continue;
       }
 
-      const { metricSource, sportFilter } = detectMetricSource(
-        goal.title,
-        goal.description,
-        goal.targetUnit
-      );
-      if (!metricSource || !sourceMatchesFilter(metricSource, allowedSources)) continue;
+      const binding = resolveGoalBinding(goal);
+      if (binding.kind === 'manual') continue;
+      const metricSource = binding.source as DynamicMetricSource;
+      if (!sourceMatchesFilter(metricSource, allowedSources)) continue;
 
       const computed = computeMetricValueForRange({
         metricSource,
-        sportFilter,
+        sportFilter: null,
+        binding,
         workouts,
         meals,
         dailySteps,
@@ -519,18 +613,42 @@ export async function syncHealthMetricsToGoals(params: {
       }
 
       const target = goal.targetValue > 0 ? goal.targetValue : 1;
+      const hasExplicitCompletionOperator =
+        goal.completionOperator === 'lte' ||
+        goal.completionOperator === 'eq' ||
+        goal.binding != null;
       const upperBound = isUpperBoundNutritionGoal(metricSource, goal.title, goal.description);
-      const completed =
-        metricSource === 'weight_target_kg'
-          ? startWeight !== null && startWeight > target
-            ? computed <= target
-            : computed >= target
-          : upperBound
-            ? dayMeals.length > 0 && computed <= target
-            : computed >= target;
+      const effectiveBinding: GoalBinding =
+        !hasExplicitCompletionOperator && upperBound
+          ? { ...binding, comparison: 'lte' }
+          : binding;
+      const evaluation = evaluateGoalBindingValue({
+        binding: effectiveBinding,
+        rawValue: computed,
+        targetValue: target,
+      });
+      let completed = evaluation.completed;
+      if (
+        metricSource === 'weight_target_kg' &&
+        goal.completionOperator !== 'lte' &&
+        goal.completionOperator !== 'eq' &&
+        startWeight !== null &&
+        startWeight > target
+      ) {
+        completed = computed <= target;
+      }
+      if (
+        effectiveBinding.comparison === 'lte' &&
+        upperBound &&
+        !hasExplicitCompletionOperator &&
+        dayMeals.length === 0
+      ) {
+        completed = false;
+      }
+      const currentValue = evaluation.currentValue;
 
-      if (computed !== goal.currentValue || completed !== goal.completed) {
-        dailyUpdates.push({ id: goal.id, currentValue: computed, completed });
+      if (currentValue !== goal.currentValue || completed !== goal.completed) {
+        dailyUpdates.push({ id: goal.id, currentValue, completed });
       }
     }
 
@@ -606,6 +724,8 @@ export async function syncHealthMetricsToGoals(params: {
           updatedLog: { ...logFields, status: nextStatus, goals: nextGoals },
           streak,
           points,
+          becameSuccess: nextStatus === 'success' && freshLog.status !== 'success',
+          revertedSuccess: nextStatus !== 'success' && freshLog.status === 'success',
         };
       });
 
@@ -613,6 +733,21 @@ export async function syncHealthMetricsToGoals(params: {
         updatedLog = txResult.updatedLog;
         challengeStreak = txResult.streak;
         challengePoints = txResult.points;
+        if (txResult.becameSuccess) {
+          await safeAwardXpEvent({
+            userId,
+            source: 'daily_success',
+            sourceKey: `daily_success:${date}`,
+            baseAmount: calculateDailySuccessXp(challenge.difficulty, txResult.streak),
+            allowCrit: true,
+            streak: txResult.streak,
+          });
+        } else if (txResult.revertedSuccess) {
+          await safeRevokeXpEvent({
+            userId,
+            sourceKey: `daily_success:${date}`,
+          });
+        }
       }
       updatedDailyGoals = dailyUpdates.length;
     }
@@ -630,17 +765,16 @@ export async function syncHealthMetricsToGoals(params: {
     for (const pg of challenge.periodGoals) {
       if (skipPeriodGoalIds?.has(pg.id)) continue;
       if (pg.measurementType === 'boolean') continue;
-      const { metricSource, sportFilter } = detectMetricSource(
-        pg.title,
-        pg.description,
-        pg.targetUnit
-      );
-      if (!metricSource || !sourceMatchesFilter(metricSource, allowedSources)) continue;
+      const binding = resolveGoalBinding(pg);
+      if (binding.kind === 'manual') continue;
+      const metricSource = binding.source as DynamicMetricSource;
+      if (!sourceMatchesFilter(metricSource, allowedSources)) continue;
 
       const rangeEnd = pg.endDate < date ? pg.endDate : date;
       const computed = computeMetricValueForRange({
         metricSource,
-        sportFilter,
+        sportFilter: null,
+        binding,
         workouts,
         meals,
         dailySteps,
@@ -660,25 +794,42 @@ export async function syncHealthMetricsToGoals(params: {
 
       const target = pg.targetValue > 0 ? pg.targetValue : 1;
       const mealsInRange = meals.some((m) => m.date >= pg.startDate && m.date <= rangeEnd);
+      const hasExplicitCompletionOperator =
+        pg.completionOperator === 'lte' ||
+        pg.completionOperator === 'eq' ||
+        pg.binding != null;
       const upperBound = isUpperBoundNutritionGoal(metricSource, pg.title, pg.description);
-      const nextStatus =
-        metricSource === 'weight_target_kg'
-          ? startWeight !== null && startWeight > target
-            ? computed <= target
-              ? 'success'
-              : 'pending'
-            : computed >= target
-              ? 'success'
-              : 'pending'
-          : upperBound
-            ? mealsInRange && computed <= target
-              ? 'success'
-              : 'pending'
-            : computed >= target
-              ? 'success'
-              : 'pending';
+      const effectiveBinding: GoalBinding =
+        !hasExplicitCompletionOperator && upperBound
+          ? { ...binding, comparison: 'lte' }
+          : binding;
+      const evaluation = evaluateGoalBindingValue({
+        binding: effectiveBinding,
+        rawValue: computed,
+        targetValue: target,
+      });
+      let isSatisfied = evaluation.completed;
+      if (
+        metricSource === 'weight_target_kg' &&
+        pg.completionOperator !== 'lte' &&
+        pg.completionOperator !== 'eq' &&
+        startWeight !== null &&
+        startWeight > target
+      ) {
+        isSatisfied = computed <= target;
+      }
+      if (
+        effectiveBinding.comparison === 'lte' &&
+        upperBound &&
+        !hasExplicitCompletionOperator &&
+        !mealsInRange
+      ) {
+        isSatisfied = false;
+      }
+      const nextStatus = isSatisfied ? 'success' : 'pending';
+      const currentValue = evaluation.currentValue;
 
-      if (computed !== pg.currentValue || nextStatus !== pg.status) {
+      if (currentValue !== pg.currentValue || nextStatus !== pg.status) {
         const pts = getPeriodPoints(pg.cadence === 'monthly' ? 'monthly' : 'weekly');
         const pointsDelta =
           nextStatus === 'success' && pg.status !== 'success'
@@ -688,10 +839,13 @@ export async function syncHealthMetricsToGoals(params: {
               : 0;
         periodUpdates.push({
           id: pg.id,
-          currentValue: computed,
+          currentValue,
           status: nextStatus,
           pointsDelta,
-        });
+          cadence: pg.cadence === 'monthly' ? ('monthly' as const) : ('weekly' as const),
+          becameSuccess: nextStatus === 'success' && pg.status !== 'success',
+          revertedSuccess: nextStatus !== 'success' && pg.status === 'success',
+        } as any);
       }
     }
 
@@ -717,6 +871,23 @@ export async function syncHealthMetricsToGoals(params: {
         }
         return rows;
       });
+      for (const u of periodUpdates as any[]) {
+        if (u.becameSuccess) {
+          await safeAwardXpEvent({
+            userId,
+            source: 'period_goal',
+            sourceKey: `period_goal:${u.id}`,
+            baseAmount: calculatePeriodGoalXp(u.cadence),
+            allowCrit: true,
+            streak: challengeStreak ?? challenge.streak,
+          });
+        } else if (u.revertedSuccess) {
+          await safeRevokeXpEvent({
+            userId,
+            sourceKey: `period_goal:${u.id}`,
+          });
+        }
+      }
       updatedPeriodGoalRows.push(...savedRows);
       updatedPeriodGoals = periodUpdates.length;
     }
@@ -765,16 +936,15 @@ export async function syncHealthMetricsToGoals(params: {
       let nextCompleted = false;
 
       if (isDynamicSideQuestTask(task)) {
-        const { metricSource, sportFilter } = detectMetricSource(
-          task.title,
-          task.description,
-          task.targetUnit
-        );
-        if (!metricSource || !sourceMatchesFilter(metricSource, allowedSources)) continue;
+        const binding = resolveGoalBinding(task);
+        if (binding.kind === 'manual') continue;
+        const metricSource = binding.source as DynamicMetricSource;
+        if (!sourceMatchesFilter(metricSource, allowedSources)) continue;
 
         computed = computeMetricValueForRange({
           metricSource,
-          sportFilter,
+          sportFilter: null,
+          binding,
           workouts,
           meals,
           dailySteps,
@@ -793,10 +963,27 @@ export async function syncHealthMetricsToGoals(params: {
         }
 
         const mealsInRange = meals.some((m) => m.date >= rangeStart && m.date <= date);
+        const hasExplicitBinding = task.binding != null;
         const upperBound = isUpperBoundNutritionGoal(metricSource, task.title, task.description);
-        nextCompleted = upperBound
-          ? mealsInRange && computed <= periodTarget
-          : computed >= periodTarget;
+        const effectiveBinding: GoalBinding =
+          !hasExplicitBinding && upperBound
+            ? { ...binding, comparison: 'lte' }
+            : binding;
+        const evaluation = evaluateGoalBindingValue({
+          binding: effectiveBinding,
+          rawValue: computed,
+          targetValue: periodTarget,
+        });
+        computed = evaluation.currentValue;
+        nextCompleted = evaluation.completed;
+        if (
+          effectiveBinding.comparison === 'lte' &&
+          upperBound &&
+          !hasExplicitBinding &&
+          !mealsInRange
+        ) {
+          nextCompleted = false;
+        }
       } else if (allowedSources.has('workout')) {
         const isStepsLogTask =
           /\b(pasos|steps)\b/i.test(`${task.title} ${task.description ?? ''}`) ||

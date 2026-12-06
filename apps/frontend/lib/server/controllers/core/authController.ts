@@ -6,8 +6,9 @@ import { ControllerRequest, ControllerResponse } from '../../http';
 import { getServerConfig } from '../../config';
 import { DEFAULT_GOALS } from '../../constants/defaultGoals';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
-import { normalizeGoalSpec } from '../../utils/periodRules';
+import { isGoalValueSatisfied, normalizeGoalSpec } from '../../utils/periodRules';
 import { safeImageUrlSchema } from '../../utils/validation';
+import { normalizePlanTier } from '../../../plans/entitlements';
 
 export function serializeAuthUser(user: {
   id: string;
@@ -22,6 +23,7 @@ export function serializeAuthUser(user: {
   height?: number | null;
   registeredAt: Date;
   onboardingCompleted: boolean;
+  planTier?: string | null;
   googleId?: string | null;
   passwordHash?: string | null;
 }) {
@@ -38,6 +40,7 @@ export function serializeAuthUser(user: {
     height: user.height ?? undefined,
     registeredAt: user.registeredAt,
     onboardingCompleted: user.onboardingCompleted,
+    planTier: normalizePlanTier(user.planTier),
     isGoogleUser: Boolean(user.googleId),
     hasPassword: Boolean(user.passwordHash),
   };
@@ -372,6 +375,10 @@ export const register = async (req: ControllerRequest, res: ControllerResponse) 
               measurementType: g.measurementType,
               targetValue: g.targetValue,
               targetUnit: g.targetUnit,
+              binding: g.binding,
+              metricSource: g.metricSource,
+              sportFilter: g.sportFilter,
+              completionOperator: g.completionOperator,
               order: g.order,
               isActive: true,
             })),
@@ -387,7 +394,16 @@ export const register = async (req: ControllerRequest, res: ControllerResponse) 
                   measurementType: g.measurementType,
                   targetValue: g.targetValue,
                   targetUnit: g.targetUnit,
+                  binding: g.binding,
+                  metricSource: g.metricSource,
+                  sportFilter: g.sportFilter,
+                  completionOperator: g.completionOperator,
                   currentValue: 0,
+                  completed: isGoalValueSatisfied(
+                    0,
+                    g.targetValue,
+                    g.completionOperator
+                  ),
                 })),
               },
             },
@@ -595,6 +611,10 @@ export const googleAuth = async (req: ControllerRequest, res: ControllerResponse
               measurementType: g.measurementType,
               targetValue: g.targetValue,
               targetUnit: g.targetUnit,
+              binding: g.binding,
+              metricSource: g.metricSource,
+              sportFilter: g.sportFilter,
+              completionOperator: g.completionOperator,
               order: g.order,
               isActive: true,
             })),
@@ -610,7 +630,16 @@ export const googleAuth = async (req: ControllerRequest, res: ControllerResponse
                   measurementType: g.measurementType,
                   targetValue: g.targetValue,
                   targetUnit: g.targetUnit,
+                  binding: g.binding,
+                  metricSource: g.metricSource,
+                  sportFilter: g.sportFilter,
+                  completionOperator: g.completionOperator,
                   currentValue: 0,
+                  completed: isGoalValueSatisfied(
+                    0,
+                    g.targetValue,
+                    g.completionOperator
+                  ),
                 })),
               },
             },

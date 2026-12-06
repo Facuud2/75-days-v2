@@ -1,5 +1,10 @@
 import { Redis } from '@upstash/redis';
 import { Ratelimit } from '@upstash/ratelimit';
+import {
+  getEntitlements,
+  PLAN_LABELS,
+  type PlanTier,
+} from '../plans/entitlements';
 
 export type RateLimitKind = 'auth' | 'ai' | 'sensitive' | 'external';
 
@@ -264,23 +269,112 @@ export async function enforceUserAiBurst(userId: string): Promise<Response | nul
   return null;
 }
 
-export async function enforceUserAiQuota(userId: string): Promise<Response | null> {
-  const identifier = `ai-daily:${userId}`;
-  const dailyLimit = getDailyAiUserQuota();
+function getUtcDayKey(now = Date.now()): { dayKey: string; resetAt: number } {
+  const d = new Date(now);
+  const dayKey = d.toISOString().slice(0, 10);
+  const nextMidnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0, 0);
+  return { dayKey, resetAt: nextMidnight };
+}
 
-  let result: {
-    success: boolean;
-    limit: number;
-    remaining: number;
-    reset: number;
+function getLocalDailyCounter(identifier: string, resetAt: number): number {
+  const existing = localWindows.get(identifier);
+  if (!existing || existing.resetAt <= Date.now()) {
+    return 0;
+  }
+  return existing.count;
+}
+
+function incrementLocalDailyCounter(identifier: string, resetAt: number): number {
+  const now = Date.now();
+  pruneLocalWindows(now);
+  const existing = localWindows.get(identifier);
+  if (!existing || existing.resetAt <= now) {
+    localWindows.set(identifier, { count: 1, resetAt });
+    return 1;
+  }
+  existing.count += 1;
+  return existing.count;
+}
+
+export async function getUserAiDailyUsage(
+  userId: string,
+  planTier: PlanTier = 'basico'
+): Promise<{ used: number; limit: number; remaining: number; resetAt: number }> {
+  const { dayKey, resetAt } = getUtcDayKey();
+  const identifier = `ai-daily:${userId}:${dayKey}`;
+  const limit = getEntitlements(planTier).aiDailyQuota;
+
+  let used = 0;
+  try {
+    const redis = getRedisClient();
+    if (redis) {
+      const val = await redis.get<number>(`rl:75days:${identifier}`);
+      used = typeof val === 'number' && Number.isFinite(val) ? val : Number(val || 0) || 0;
+    } else {
+      used = getLocalDailyCounter(identifier, resetAt);
+    }
+  } catch (error: any) {
+    const msg = String(error?.message || error);
+    if (msg.includes('NOPERM') && !upstashDisabledReason) {
+      upstashDisabledReason = msg;
+    }
+    used = getLocalDailyCounter(identifier, resetAt);
+  }
+
+  return {
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    resetAt,
   };
+}
+
+export async function enforceUserAiQuota(
+  userId: string,
+  options?: { dailyLimit?: number; currentTier?: PlanTier }
+): Promise<Response | null> {
+  const { dayKey, resetAt } = getUtcDayKey();
+  const identifier = `ai-daily:${userId}:${dayKey}`;
+  const envQuotaOverride =
+    process.env.NODE_ENV === 'test' && process.env.AI_DAILY_USER_QUOTA
+      ? Number(process.env.AI_DAILY_USER_QUOTA)
+      : NaN;
+
+  const dailyLimit =
+    Number.isInteger(envQuotaOverride) && envQuotaOverride > 0
+      ? envQuotaOverride
+      : options?.dailyLimit ?? getDailyAiUserQuota();
+  const currentTier: PlanTier = options?.currentTier ?? 'basico';
+
+  let currentUsed = 0;
+  let newUsed = 0;
+  let exceededBeforeIncrement = false;
 
   try {
-    const limiter = getAiDailyQuotaLimiter();
-    if (limiter) {
-      result = await limiter.limit(identifier);
+    const redis = getRedisClient();
+    if (redis) {
+      const redisKey = `rl:75days:${identifier}`;
+      const raw = await redis.get<number>(redisKey);
+      currentUsed = typeof raw === 'number' && Number.isFinite(raw) ? raw : Number(raw || 0) || 0;
+      if (currentUsed >= dailyLimit) {
+        exceededBeforeIncrement = true;
+      } else {
+        newUsed = await redis.incr(redisKey);
+        if (newUsed === 1) {
+          const ttlSec = Math.max(60, Math.ceil((resetAt - Date.now()) / 1000));
+          await redis.expire(redisKey, ttlSec);
+        }
+        if (newUsed > dailyLimit) {
+          exceededBeforeIncrement = true;
+        }
+      }
     } else {
-      result = checkLocalWindow(identifier, dailyLimit, DAILY_WINDOW_MS);
+      currentUsed = getLocalDailyCounter(identifier, resetAt);
+      if (currentUsed >= dailyLimit) {
+        exceededBeforeIncrement = true;
+      } else {
+        newUsed = incrementLocalDailyCounter(identifier, resetAt);
+      }
     }
   } catch (error: any) {
     const msg = String(error?.message || error);
@@ -290,24 +384,37 @@ export async function enforceUserAiQuota(userId: string): Promise<Response | nul
         '[rateLimit] Upstash token lacks EVALSHA write permissions (Read-Only token?). Falling back to in-memory limiter.'
       );
     }
-    result = checkLocalWindow(identifier, dailyLimit, DAILY_WINDOW_MS);
+    currentUsed = getLocalDailyCounter(identifier, resetAt);
+    if (currentUsed >= dailyLimit) {
+      exceededBeforeIncrement = true;
+    } else {
+      newUsed = incrementLocalDailyCounter(identifier, resetAt);
+    }
   }
 
-  if (!result.success) {
-    const retryAfterSec = String(
-      Math.max(1, Math.ceil((result.reset - Date.now()) / 1000))
-    );
+  if (exceededBeforeIncrement) {
+    const usedCount = Math.max(currentUsed, newUsed);
+    const retryAfterSec = String(Math.max(1, Math.ceil((resetAt - Date.now()) / 1000)));
+    const nextTier: PlanTier = currentTier === 'basico' ? 'pro' : 'elite';
+    const isPlanGated = Boolean(options?.currentTier) && currentTier !== 'elite';
+
     return Response.json(
       {
-        error:
-          'Alcanzaste el límite diario de solicitudes a la IA. Volvé a intentarlo mañana.',
+        error: isPlanGated
+          ? `Alcanzaste el límite de ${dailyLimit} usos diarios de IA del plan ${PLAN_LABELS[currentTier]} (${usedCount}/${dailyLimit}). Cambiá a ${PLAN_LABELS[nextTier]} para seguir hoy.`
+          : 'Alcanzaste el límite diario de solicitudes a la IA. Volvé a intentarlo mañana.',
+        code: 'PLAN_AI_QUOTA_EXCEEDED',
+        currentTier,
+        requiredTier: nextTier,
+        used: usedCount,
+        limit: dailyLimit,
       },
       {
-        status: 429,
+        status: isPlanGated ? 403 : 429,
         headers: {
-          'X-RateLimit-Limit': String(result.limit),
-          'X-RateLimit-Remaining': String(result.remaining),
-          'X-RateLimit-Reset': String(result.reset),
+          'X-RateLimit-Limit': String(dailyLimit),
+          'X-RateLimit-Remaining': '0',
+          'X-RateLimit-Reset': String(resetAt),
           'Retry-After': retryAfterSec,
         },
       }

@@ -27,6 +27,10 @@ interface UIState {
   isTutorialOpen: boolean;
   openTutorial: () => void;
   closeTutorial: () => void;
+  isMembershipSheetOpen: boolean;
+  membershipSheetReason: string | null;
+  openMembershipSheet: (reason?: string) => void;
+  closeMembershipSheet: () => void;
 }
 
 export const useUIStore = create<UIState>((set) => ({
@@ -63,4 +67,10 @@ export const useUIStore = create<UIState>((set) => ({
   isTutorialOpen: false,
   openTutorial: () => set({ isTutorialOpen: true }),
   closeTutorial: () => set({ isTutorialOpen: false }),
+  isMembershipSheetOpen: false,
+  membershipSheetReason: null,
+  openMembershipSheet: (reason) =>
+    set({ isMembershipSheetOpen: true, membershipSheetReason: reason ?? null }),
+  closeMembershipSheet: () =>
+    set({ isMembershipSheetOpen: false, membershipSheetReason: null }),
 }));

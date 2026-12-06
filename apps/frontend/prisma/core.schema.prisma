@@ -24,10 +24,42 @@ model User {
   height              Float?
   registeredAt        DateTime @default(now())
   onboardingCompleted Boolean  @default(false)
+  totalXp             Int       @default(0)
+  level               Int       @default(1)
+  cosmeticPoints      Int       @default(0)
+  planTier            String    @default("basico") // basico | pro | elite
+  planUpdatedAt       DateTime?
+  equippedAvatarFrame    String   @default("none")
+  equippedCardFinish     String   @default("matte")
+  equippedBanner         String?
+  equippedTheme          String?
+  equippedTitle          String?
+  pinnedAchievementCodes String[] @default([])
+  publicHandle           String?  @unique
+  isPublicProfile        Boolean  @default(false)
+  publicShowChallenge    Boolean  @default(true)
 
-  challenges   Challenge[]
-  sideQuests   SideQuest[]
-  achievements Achievement[]
+  challenges       Challenge[]
+  sideQuests       SideQuest[]
+  achievements     Achievement[]
+  xpEvents         XpEvent[]
+  cosmetics        UserCosmetic[]
+  createdSquads    Squad[]              @relation("SquadCreator")
+  squadMemberships SquadMember[]
+  squadSnapshots   SquadDailySnapshot[]
+}
+
+model UserCosmetic {
+  id         String   @id @default(uuid())
+  userId     String
+  cosmeticId String
+  source     String   @default("purchase") // purchase | achievement | level | membership
+  unlockedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cosmeticId])
+  @@index([userId])
 }
 
 model Challenge {
@@ -58,11 +90,16 @@ model GoalTemplate {
   description     String?
   icon            String?
   cadence         String  @default("daily") // daily, weekly, monthly
-  measurementType String  @default("boolean") // boolean, count, numeric
-  targetValue     Float   @default(1)
-  targetUnit      String?
-  order           Int     @default(0)
+  measurementType    String  @default("boolean") // boolean, count, numeric
+  targetValue        Float   @default(1)
+  targetUnit         String?
+  metricSource       String?
+  sportFilter        String?
+  completionOperator String  @default("gte") // gte, lte, eq
+  binding            Json?
+  order              Int     @default(0)
   isActive        Boolean @default(true)
+  isPrivate       Boolean @default(false)
 
   challenge      Challenge            @relation(fields: [challengeId], references: [id])
   periodProgress PeriodGoalProgress[]
@@ -93,10 +130,15 @@ model DailyGoal {
   description     String?
   icon            String?
   measurementType String  @default("boolean") // boolean, count, numeric
-  targetValue     Float   @default(1)
-  targetUnit      String?
-  currentValue    Float   @default(0)
-  completed       Boolean @default(false)
+  targetValue        Float   @default(1)
+  targetUnit         String?
+  metricSource       String?
+  sportFilter        String?
+  completionOperator String  @default("gte") // gte, lte, eq
+  binding            Json?
+  currentValue       Float   @default(0)
+  completed          Boolean @default(false)
+  isPrivate          Boolean @default(false)
 
   dailyLog DailyLog @relation(fields: [dailyLogId], references: [id])
 
@@ -111,15 +153,20 @@ model PeriodGoalProgress {
   description     String?
   icon            String?
   cadence         String   // weekly, monthly
-  measurementType String   @default("count") // boolean, count, numeric
-  targetValue     Float    @default(1)
-  targetUnit      String?
-  currentValue    Float    @default(0)
+  measurementType    String   @default("count") // boolean, count, numeric
+  targetValue        Float    @default(1)
+  targetUnit         String?
+  metricSource       String?
+  sportFilter        String?
+  completionOperator String   @default("gte") // gte, lte, eq
+  binding            Json?
+  currentValue       Float    @default(0)
   periodNumber    Int
   periodKey       String   // W01..W11, M01..M03
   startDate       String   // YYYY-MM-DD
   endDate         String   // YYYY-MM-DD
   status          String   @default("pending") // pending, success, fail
+  isPrivate       Boolean  @default(false)
   updatedAt       DateTime @updatedAt
 
   challenge Challenge     @relation(fields: [challengeId], references: [id], onDelete: Cascade)
@@ -142,6 +189,7 @@ model SideQuest {
   progress        Int      @default(0)
   completed       Boolean  @default(false)
   completionCount Int      @default(0)
+  isPrivate       Boolean  @default(false)
 
   user     User               @relation(fields: [userId], references: [id])
   template SideQuestTemplate? @relation(fields: [templateId], references: [id])
@@ -174,6 +222,7 @@ model SideQuestTaskTemplate {
   measurementType String  @default("boolean") // boolean, count, numeric
   targetValue     Float?
   targetUnit      String?
+  binding         Json?
 
   template SideQuestTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   tasks    SideQuestTask[]
@@ -208,6 +257,7 @@ model SideQuestTask {
   measurementType String    @default("boolean") // boolean, count, numeric
   targetValue     Float?
   targetUnit      String?
+  binding         Json?
   completed       Boolean   @default(false)
   completedAt     DateTime?
 
@@ -234,6 +284,10 @@ model SideQuestTaskLog {
 model Achievement {
   id          String    @id @default(uuid())
   userId      String
+  code        String?
+  category    String    @default("challenge")
+  tier        String    @default("bronze")
+  xpReward    Int       @default(50)
   title       String
   description String
   icon        String
@@ -245,5 +299,87 @@ model Achievement {
 
   user User @relation(fields: [userId], references: [id])
 
-  @@unique([userId, title])
+  @@unique([userId, code])
+  @@index([userId, unlocked])
+}
+
+model XpEvent {
+  id        String   @id @default(uuid())
+  userId    String
+  source    String
+  sourceKey String
+  amount    Int
+  isCrit    Boolean  @default(false)
+  rarity    String?
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sourceKey])
+  @@index([userId, createdAt])
+  @@index([userId, source])
+}
+
+model Squad {
+  id          String   @id @default(uuid())
+  name        String
+  inviteCode  String   @unique
+  maxMembers  Int      @default(2)
+  status      String   @default("active") // active | archived
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User                 @relation("SquadCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  members   SquadMember[]
+  snapshots SquadDailySnapshot[]
+
+  @@index([status])
+}
+
+model SquadMember {
+  id                    String   @id @default(uuid())
+  squadId               String
+  userId                String
+  role                  String   @default("member") // owner | member
+  joinedAt              DateTime @default(now())
+  shareWeight           Boolean  @default(false)
+  shareNutritionDetails Boolean  @default(false)
+  sharePhotos           Boolean  @default(false)
+
+  squad Squad @relation(fields: [squadId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([squadId, userId])
+  @@index([userId])
+}
+
+model SquadDailySnapshot {
+  id                  String   @id @default(uuid())
+  squadId             String
+  userId              String
+  date                String   // YYYY-MM-DD
+  challengeDay        Int      @default(1)
+  difficulty          String   @default("Medium")
+  status              String   // success | fail | pending
+  goalsCompleted      Int      @default(0)
+  goalsTotal          Int      @default(0)
+  completionPct       Int      @default(0)
+  sideQuestsCompleted Int      @default(0)
+  steps               Int      @default(0)
+  workoutMin          Int      @default(0)
+  dietCompliant       Boolean  @default(false)
+  workoutCompliant    Boolean  @default(false)
+  streak              Int      @default(0)
+  score               Int      @default(0)
+  rank                Int      @default(1)
+  settledAt           DateTime @default(now())
+
+  squad Squad @relation(fields: [squadId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([squadId, date, userId])
+  @@index([squadId, date])
+  @@index([userId, date])
 }

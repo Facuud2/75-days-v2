@@ -51,6 +51,31 @@ export async function healthClient<T>(
 
 export type ServingUnit = 'g' | 'ml' | 'u' | 'porcion';
 
+export type MealFoodCategory =
+  | 'meat'
+  | 'poultry'
+  | 'fish_seafood'
+  | 'egg'
+  | 'dairy'
+  | 'vegetable'
+  | 'fruit'
+  | 'grain'
+  | 'legume'
+  | 'nuts_seeds'
+  | 'oil_fat'
+  | 'sweet'
+  | 'beverage'
+  | 'other';
+
+export interface MealFoodItem {
+  id?: string;
+  name: string;
+  category: MealFoodCategory;
+  weightGrams: number;
+  confidence?: number | null;
+  source?: 'manual' | 'ai' | 'catalog';
+}
+
 export interface Meal {
   id: string;
   mealType: 'breakfast' | 'lunch' | 'dinner' | 'snack';
@@ -65,6 +90,7 @@ export interface Meal {
   servingAmount?: number | null;
   servingUnit?: ServingUnit | null;
   routineItemId?: string | null;
+  foodItems?: MealFoodItem[];
   createdAt?: string;
 }
 
@@ -169,6 +195,7 @@ export interface LogMealPayload {
   servingAmount?: number | null;
   servingUnit?: ServingUnit | null;
   routineItemId?: string | null;
+  foodItems?: MealFoodItem[];
   createdAt?: string;
 }
 

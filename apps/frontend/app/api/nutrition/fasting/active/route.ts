@@ -3,7 +3,10 @@ import { updateActiveFasting } from '@/lib/server/controllers/health/fastingCont
 
 export async function PATCH(req: Request, context: any) {
   try {
-    return await handleRoute(req, context, updateActiveFasting, { auth: true });
+    return await handleRoute(req, context, updateActiveFasting, {
+      auth: true,
+      requiredFeature: 'intermittentFasting',
+    });
   } catch (error) {
     console.error('[/api/nutrition/fasting/active PATCH]', error);
     return Response.json({ error: 'Internal server error' }, { status: 500 });

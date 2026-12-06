@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import {
+  buildPlanRequiredPayload,
+  getUserPlanTier,
+} from '../../utils/planTier';
+import { getPlanLimit, PLAN_LABELS } from '../../../plans/entitlements';
 
 const CustomFoodSchema = z.object({
   name: z.string().min(1).max(200),
@@ -62,6 +67,25 @@ export const createCustomFood = async (
 
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten() });
+  }
+
+  const currentTier = await getUserPlanTier(userId);
+  const maxCustomFoods = getPlanLimit(currentTier, 'maxCustomFoods');
+  if (Number.isFinite(maxCustomFoods)) {
+    const existingCount = await prisma.customFood.count({ where: { userId } });
+    if (existingCount >= maxCustomFoods) {
+      return res.status(403).json(
+        buildPlanRequiredPayload({
+          code: 'PLAN_LIMIT_REACHED',
+          limitKey: 'maxCustomFoods',
+          currentTier,
+          requiredTier: 'pro',
+          used: existingCount,
+          limit: maxCustomFoods,
+          message: `El plan ${PLAN_LABELS[currentTier]} permite hasta ${maxCustomFoods} comidas custom. Cambiá a Pro para crear ilimitadas.`,
+        })
+      );
+    }
   }
 
   let totalCals = 0;

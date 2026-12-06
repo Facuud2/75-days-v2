@@ -415,4 +415,51 @@ describe('shareCardData', () => {
     expect(challenge.weightDeltaKg).toBe(-2.4);
     expect(challenge.unlockedAchievementsCount).toBe(5);
   });
+
+  it('construye el payload de perfil con cosméticos por defecto y límite de 3 insignias', () => {
+    const baseProfile = buildProfileSharePayload({
+      name: 'Facu Fit',
+      level: 1,
+      streak: 2,
+      currentDay: 7,
+      isChallengeActive: true,
+      difficulty: 'Normal',
+      unlockedAchievements: 1,
+      totalAchievements: 6,
+    });
+
+    expect(baseProfile.handle).toBe('@facufit');
+    expect(baseProfile.cosmetics).toEqual({
+      avatarFrame: 'neon-ring',
+      cardFinish: 'matte',
+      levelTitle: null,
+      featuredPins: [],
+    });
+
+    const deckedProfile = buildProfileSharePayload({
+      name: 'Facu Fit',
+      level: 12,
+      cosmetics: {
+        avatarFrame: 'conic-aura',
+        cardFinish: 'obsidian-foil',
+        levelTitle: 'Imparable',
+        featuredPins: [
+          { label: 'Racha 30D', tone: 'emerald' },
+          { label: 'Madrugador', tone: 'amber' },
+          { label: 'Fuerza Pro', tone: 'rose' },
+          { label: 'Cuarto ignorado', tone: 'emerald' },
+        ],
+      },
+    });
+
+    expect(deckedProfile.cosmetics.avatarFrame).toBe('conic-aura');
+    expect(deckedProfile.cosmetics.cardFinish).toBe('obsidian-foil');
+    expect(deckedProfile.cosmetics.levelTitle).toBe('Imparable');
+    expect(deckedProfile.cosmetics.featuredPins).toHaveLength(3);
+    expect(deckedProfile.cosmetics.featuredPins.map((p) => p.label)).toEqual([
+      'Racha 30D',
+      'Madrugador',
+      'Fuerza Pro',
+    ]);
+  });
 });

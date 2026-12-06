@@ -172,8 +172,22 @@ export async function baseRequest<T>(
             .join(', ');
       }
 
-      const error = new Error(errorMessage) as Error & { status?: number };
+      const error = new Error(errorMessage) as Error & {
+        status?: number;
+        code?: string;
+        feature?: string;
+        requiredTier?: string;
+        currentTier?: string;
+        used?: number;
+        limit?: number;
+      };
       error.status = response.status;
+      if (typeof errorBody.code === 'string') error.code = errorBody.code;
+      if (typeof errorBody.feature === 'string') error.feature = errorBody.feature;
+      if (typeof errorBody.requiredTier === 'string') error.requiredTier = errorBody.requiredTier;
+      if (typeof errorBody.currentTier === 'string') error.currentTier = errorBody.currentTier;
+      if (typeof errorBody.used === 'number') error.used = errorBody.used;
+      if (typeof errorBody.limit === 'number') error.limit = errorBody.limit;
       throw error;
     }
 

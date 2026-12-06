@@ -16,6 +16,7 @@ import {
 } from '@/lib/calendar/challengeDays';
 import MonthCalendarCard, { type CalendarViewMode } from '@/components/calendar/MonthCalendarCard';
 import SelectedDayPanel from '@/components/calendar/SelectedDayPanel';
+import DayDetailsSheet from '@/components/calendar/DayDetailsSheet';
 import { readDevDataset } from '@/components/dev/DevDatasetPicker';
 import type { DevDataset } from '@/components/dev/DevDatasetPicker';
 
@@ -107,6 +108,7 @@ export default function CalendarView() {
   const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
   const [selectedDayOverride, setSelectedDayOverride] = useState<number | null>(null);
   const [activeMonthKeyOverride, setActiveMonthKeyOverride] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [devDataset, setDevDataset] = useState<DevDataset>(() => readDevDataset());
 
   useEffect(() => {
@@ -169,18 +171,29 @@ export default function CalendarView() {
     [days],
   );
 
+  const openSheetForDay = useCallback(
+    (dayNumber: number) => {
+      selectDay(dayNumber);
+      setSheetOpen(true);
+    },
+    [selectDay],
+  );
+
   const handleJumpToday = useCallback(() => {
     setViewMode('month');
     selectDay(defaultDayNumber);
+    setSheetOpen(false);
   }, [defaultDayNumber, selectDay]);
 
   const handlePreviousDay = useCallback(() => {
-    selectDay(selectedDayNumber - 1);
-  }, [selectDay, selectedDayNumber]);
+    const prev = Math.max(1, selectedDayNumber - 1);
+    openSheetForDay(prev);
+  }, [openSheetForDay, selectedDayNumber]);
 
   const handleNextDay = useCallback(() => {
-    selectDay(selectedDayNumber + 1);
-  }, [selectDay, selectedDayNumber]);
+    const next = Math.min(days.length, selectedDayNumber + 1);
+    openSheetForDay(next);
+  }, [openSheetForDay, selectedDayNumber, days.length]);
 
   const devToggle = IS_DEV_BUILD ? (
     <DevDatasetPicker
@@ -207,7 +220,7 @@ export default function CalendarView() {
           activeMonth={activeMonth}
           onChangeMonth={setActiveMonthKeyOverride}
           selectedDayNumber={selectedDayNumber}
-          onSelectDay={selectDay}
+          onSelectDay={openSheetForDay}
           viewMode={viewMode}
           onChangeViewMode={setViewMode}
           onJumpToday={handleJumpToday}
@@ -223,6 +236,15 @@ export default function CalendarView() {
           onNextDay={selectedDayNumber < days.length ? handleNextDay : undefined}
         />
       </div>
+
+      {sheetOpen && selectedDay && (
+        <DayDetailsSheet
+          day={selectedDay}
+          onClose={() => setSheetOpen(false)}
+          onPrevious={selectedDay.dayNumber > 1 ? () => openSheetForDay(selectedDay.dayNumber - 1) : undefined}
+          onNext={selectedDay.dayNumber < days.length ? () => openSheetForDay(selectedDay.dayNumber + 1) : undefined}
+        />
+      )}
 
       {periodGoals && periodGoals.length > 0 && (
         <div className="mt-5">

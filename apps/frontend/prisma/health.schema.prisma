@@ -17,6 +17,7 @@ model UserHealthProfile {
   carbGoalG        Float    @default(200)
   fatGoalG         Float    @default(65)
   dailyStepGoal    Int      @default(8000)
+  dailyWaterGoalMl Int      @default(2500)
   weightKg         Float    @default(70)
   heightCm         Float    @default(170)
 
@@ -47,8 +48,25 @@ model MealEntry {
   servingUnit   String?
   routineItemId String?
   createdAt     DateTime @default(now())
+  foodItems     MealEntryFoodItem[]
 
   @@index([userId, date])
+}
+
+model MealEntryFoodItem {
+  id          String   @id @default(uuid())
+  mealEntryId String
+  name        String
+  category    String   @default("other")
+  weightGrams Float
+  confidence  Float?
+  source      String   @default("manual") // manual | ai | catalog
+  createdAt   DateTime @default(now())
+
+  mealEntry MealEntry @relation(fields: [mealEntryId], references: [id], onDelete: Cascade)
+
+  @@index([mealEntryId])
+  @@index([category])
 }
 
 model MealRoutine {
@@ -244,6 +262,7 @@ model Ingredient {
   proteinPer100g  Float
   carbPer100g     Float
   fatPer100g      Float
+  category        String @default("other")
 
   customFoodIngredients CustomFoodIngredient[]
 }
@@ -313,4 +332,18 @@ model DailySteps {
 
   @@unique([userId, date])
   @@index([userId, date])
+}
+
+model HydrationLog {
+  id        String   @id @default(uuid())
+  userId    String
+  date      String   // YYYY-MM-DD (local date)
+  amountMl  Int      // 1..5000
+  drinkType String   @default("water") // water | mate | tea | coffee | infusion | electrolyte | other
+  loggedAt  DateTime @default(now())
+  notes     String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, date])
+  @@index([userId, loggedAt])
 }

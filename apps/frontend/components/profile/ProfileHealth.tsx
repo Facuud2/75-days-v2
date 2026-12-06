@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Dumbbell,
   Link2,
+  Lock,
   Minus,
   Pencil,
   Plus,
@@ -19,6 +20,7 @@ import ProgressBar from './ProgressBar';
 import Sparkline from './Sparkline';
 import type { HealthSummary, MealSummary, WorkoutSummary } from './types';
 import { formatDecimal, formatInteger, formatNumber, mealTypeLabel, pluralize } from '@/lib/utils/display';
+import { usePlan } from '@/hooks/usePlan';
 
 interface ProfileHealthProps {
   data: HealthSummary;
@@ -51,6 +53,8 @@ export default function ProfileHealth({
 }: ProfileHealthProps) {
   const [showAllMeals, setShowAllMeals] = useState(false);
   const [showAllWorkouts, setShowAllWorkouts] = useState(false);
+  const { hasFeature, openUpgrade } = usePlan();
+  const canUseStrava = hasFeature('stravaSync');
 
   if (loading) {
     return (
@@ -308,7 +312,17 @@ export default function ProfileHealth({
             Actividad
           </h3>
           <div className="flex flex-wrap items-center gap-1">
-            {data.isStravaConnected ? (
+            {!canUseStrava ? (
+              <button
+                type="button"
+                onClick={() => openUpgrade('La sincronización con Strava está disponible en el plan Pro.')}
+                className="pv2-link min-h-9 whitespace-nowrap text-xs grayscale opacity-65"
+                aria-label="Strava disponible en plan Pro"
+              >
+                <Lock size={13} strokeWidth={2} aria-hidden="true" />
+                Strava · Pro
+              </button>
+            ) : data.isStravaConnected ? (
               <button
                 type="button"
                 onClick={onSyncStrava}

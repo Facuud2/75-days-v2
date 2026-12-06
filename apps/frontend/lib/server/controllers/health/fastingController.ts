@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { HEALTH_FASTING_XP } from '../../../utils/progression';
+import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { isValidCalendarDate } from '../../utils/validation';
 import { getTodayStringForUser } from '../../utils/workoutGoalSync';
 import { syncFastingLinkedGoal } from '../../utils/fastingGoalSync';
@@ -334,11 +336,23 @@ export const endFasting = async (req: ControllerRequest, res: ControllerResponse
     });
   }
 
+  let xpAward = null;
+  if (nextStatus === 'completed') {
+    xpAward = await safeAwardXpEvent({
+      userId,
+      source: 'health_fasting',
+      sourceKey: `health_fasting:${updated.date}`,
+      baseAmount: HEALTH_FASTING_XP,
+      allowCrit: true,
+    });
+  }
+
   const overview = await buildOverviewPayload(userId, todayDate, null);
 
   res.json({
     session: serializeFastingSession(updated),
     goalSync,
+    ...(xpAward?.awarded ? { xpAward } : {}),
     ...overview,
   });
 };

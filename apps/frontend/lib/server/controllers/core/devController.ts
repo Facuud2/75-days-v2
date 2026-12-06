@@ -357,11 +357,16 @@ export const resetAccount = async (
 
       await tx.sideQuest.deleteMany({ where: { userId } });
       await tx.achievement.deleteMany({ where: { userId } });
+      if ((tx as any).xpEvent) {
+        await (tx as any).xpEvent.deleteMany({ where: { userId } });
+      }
 
       await tx.user.update({
         where: { id: userId },
         data: {
           onboardingCompleted: false,
+          totalXp: 0,
+          level: 1,
           ...(keepProfile
             ? {}
             : {

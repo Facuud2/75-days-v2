@@ -1,8 +1,21 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { HEALTH_NUTRITION_XP } from '../../../utils/progression';
+import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { syncHealthMetricsToGoals } from '../../utils/dynamicGoalSync';
 import { isSafeImageUrl, isValidCalendarDate } from '../../utils/validation';
+import { GOAL_FOOD_CATEGORIES } from '../../../utils/goalBinding';
+
+const MealFoodItemSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    category: z.enum(GOAL_FOOD_CATEGORIES).default('other'),
+    weightGrams: z.number().finite().min(0).max(5000),
+    confidence: z.number().min(0).max(1).nullable().optional(),
+    source: z.enum(['manual', 'ai', 'catalog']).default('manual'),
+  })
+  .strict();
 
 const MealEntrySchema = z.object({
   date: z
@@ -26,6 +39,7 @@ const MealEntrySchema = z.object({
   servingAmount: z.number().positive().max(10000).nullable().optional(),
   servingUnit: z.enum(['g', 'ml', 'u', 'porcion']).nullable().optional(),
   routineItemId: z.string().max(120).nullable().optional(),
+  foodItems: z.array(MealFoodItemSchema).max(50).optional(),
   createdAt: z
     .string()
     .refine((val) => !Number.isNaN(Date.parse(val)), 'Invalid createdAt timestamp')
@@ -65,13 +79,27 @@ export const logMeal = async (req: ControllerRequest, res: ControllerResponse) =
     return res.status(400).json({ error: parsed.error.flatten() });
   }
 
-  const { createdAt, ...mealFields } = parsed.data;
+  const { createdAt, foodItems, ...mealFields } = parsed.data;
   const meal = await prisma.mealEntry.create({
     data: {
       userId,
       ...mealFields,
+      ...(foodItems?.length
+        ? {
+            foodItems: {
+              create: foodItems.map((item) => ({
+                name: item.name,
+                category: item.category,
+                weightGrams: item.weightGrams,
+                confidence: item.confidence ?? null,
+                source: item.source,
+              })),
+            },
+          }
+        : {}),
       ...(createdAt ? { createdAt: new Date(createdAt) } : {}),
     },
+    include: { foodItems: true },
   });
 
   let goalSync = null;
@@ -86,7 +114,19 @@ export const logMeal = async (req: ControllerRequest, res: ControllerResponse) =
     console.warn('[nutritionController.logMeal] dynamic sync skipped:', err);
   }
 
-  return res.status(201).json({ ...meal, goalSync });
+  const xpAward = await safeAwardXpEvent({
+    userId,
+    source: 'health_nutrition',
+    sourceKey: `health_nutrition:${meal.date}`,
+    baseAmount: HEALTH_NUTRITION_XP,
+    allowCrit: true,
+  });
+
+  return res.status(201).json({
+    ...meal,
+    goalSync,
+    ...(xpAward?.awarded ? { xpAward } : {}),
+  });
 };
 
 export const getMealsForDay = async (
@@ -104,6 +144,7 @@ export const getMealsForDay = async (
   const meals = await prisma.mealEntry.findMany({
     where: { userId, date },
     orderBy: { createdAt: 'asc' },
+    include: { foodItems: true },
   });
 
   const grouped = {
@@ -171,13 +212,28 @@ export const editMeal = async (req: ControllerRequest, res: ControllerResponse) 
   if (!meal) return res.status(404).json({ error: 'Meal not found' });
   if (meal.userId !== userId) return res.status(403).json({ error: 'Forbidden' });
 
-  const { createdAt, ...mealFields } = parsed.data;
+  const { createdAt, foodItems, ...mealFields } = parsed.data;
   const updated = await prisma.mealEntry.update({
     where: { id },
     data: {
       ...mealFields,
+      ...(foodItems !== undefined
+        ? {
+            foodItems: {
+              deleteMany: {},
+              create: foodItems.map((item) => ({
+                name: item.name,
+                category: item.category,
+                weightGrams: item.weightGrams,
+                confidence: item.confidence ?? null,
+                source: item.source,
+              })),
+            },
+          }
+        : {}),
       ...(createdAt ? { createdAt: new Date(createdAt) } : {}),
     },
+    include: { foodItems: true },
   });
 
   let goalSync = null;

@@ -6,6 +6,7 @@ export async function GET(req: Request, context: any) {
     return await handleRoute(req, context, connectStrava, {
       auth: true,
       rateLimit: 'external',
+      requiredFeature: 'stravaSync',
     });
   } catch (error) {
     console.error('[/api/strava/auth]', error);

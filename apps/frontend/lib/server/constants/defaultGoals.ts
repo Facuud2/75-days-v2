@@ -1,4 +1,8 @@
 import type { GoalCadence, GoalMeasurementType } from '../utils/periodRules';
+import {
+  createMetricBinding,
+  type GoalBinding,
+} from '../../utils/goalBinding';
 
 export interface DefaultGoalDefinition {
   title: string;
@@ -8,7 +12,12 @@ export interface DefaultGoalDefinition {
   measurementType: GoalMeasurementType;
   targetValue: number;
   targetUnit?: string;
+  /** Common plans keep system-defined links that the assistant cannot edit. */
+  binding: GoalBinding;
+  locked: true;
 }
+
+const MANUAL: GoalBinding = { version: 1, kind: 'manual', comparison: 'gte' };
 
 export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultGoalDefinition[]> = {
   Soft: [
@@ -19,6 +28,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       cadence: 'daily',
       measurementType: 'boolean',
       targetValue: 1,
+      binding: MANUAL,
+      locked: true,
     },
     {
       title: 'Agua (3L)',
@@ -28,6 +39,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       measurementType: 'numeric',
       targetValue: 3,
       targetUnit: 'L',
+      binding: MANUAL,
+      locked: true,
     },
     {
       title: 'Entrenamiento',
@@ -37,6 +50,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       measurementType: 'count',
       targetValue: 6,
       targetUnit: 'sesiones',
+      binding: createMetricBinding('workout_sessions'),
+      locked: true,
     },
     {
       title: 'Lectura (10 págs)',
@@ -46,6 +61,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       measurementType: 'numeric',
       targetValue: 10,
       targetUnit: 'págs',
+      binding: MANUAL,
+      locked: true,
     },
   ],
   Medium: [
@@ -56,6 +73,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       cadence: 'daily',
       measurementType: 'boolean',
       targetValue: 1,
+      binding: MANUAL,
+      locked: true,
     },
     {
       title: 'Entrenamiento',
@@ -64,6 +83,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       cadence: 'daily',
       measurementType: 'boolean',
       targetValue: 1,
+      binding: MANUAL,
+      locked: true,
     },
     {
       title: 'Lectura (10 págs)',
@@ -73,6 +94,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       measurementType: 'numeric',
       targetValue: 10,
       targetUnit: 'págs',
+      binding: MANUAL,
+      locked: true,
     },
     {
       title: 'Fotos de Progreso',
@@ -82,6 +105,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       measurementType: 'count',
       targetValue: 4,
       targetUnit: 'fotos',
+      binding: MANUAL,
+      locked: true,
     },
   ],
   Hard: [
@@ -92,6 +117,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       cadence: 'daily',
       measurementType: 'boolean',
       targetValue: 1,
+      binding: MANUAL,
+      locked: true,
     },
     {
       title: 'Primer Entrenamiento',
@@ -100,6 +127,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       cadence: 'daily',
       measurementType: 'boolean',
       targetValue: 1,
+      binding: MANUAL,
+      locked: true,
     },
     {
       title: 'Segundo Entrenamiento',
@@ -108,6 +137,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       cadence: 'daily',
       measurementType: 'boolean',
       targetValue: 1,
+      binding: MANUAL,
+      locked: true,
     },
     {
       title: 'Agua (3.7L)',
@@ -117,6 +148,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       measurementType: 'numeric',
       targetValue: 3.7,
       targetUnit: 'L',
+      binding: MANUAL,
+      locked: true,
     },
     {
       title: 'Lectura (10 págs)',
@@ -126,6 +159,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       measurementType: 'numeric',
       targetValue: 10,
       targetUnit: 'págs',
+      binding: MANUAL,
+      locked: true,
     },
     {
       title: 'Foto de Progreso',
@@ -134,6 +169,8 @@ export const DEFAULT_GOALS: Record<'Soft' | 'Medium' | 'Hard', readonly DefaultG
       cadence: 'daily',
       measurementType: 'boolean',
       targetValue: 1,
+      binding: MANUAL,
+      locked: true,
     },
   ],
 };

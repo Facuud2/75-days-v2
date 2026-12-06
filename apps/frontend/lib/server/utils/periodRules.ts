@@ -1,8 +1,23 @@
 import { addDays, differenceInCalendarDays, format } from 'date-fns';
-import { inferGoalMeasurement } from '../../utils/goalInference';
+import {
+  bindingFromLegacyFields,
+  bindingToLegacyFields,
+  validateGoalBindingForTask,
+  type GoalBinding,
+} from '../../utils/goalBinding';
+import { inferGoalMeasurement, type DynamicMetricSource } from '../../utils/goalInference';
 
 export type GoalCadence = 'daily' | 'weekly' | 'monthly';
 export type GoalMeasurementType = 'boolean' | 'count' | 'numeric';
+export type GoalCompletionOperator = 'gte' | 'lte' | 'eq';
+export type GoalSportFilter =
+  | 'walking'
+  | 'running'
+  | 'cycling'
+  | 'swimming'
+  | 'strength'
+  | 'yoga'
+  | null;
 
 export interface GoalTemplateSpec {
   title: string;
@@ -12,7 +27,12 @@ export interface GoalTemplateSpec {
   measurementType?: GoalMeasurementType;
   targetValue?: number;
   targetUnit?: string | null;
+  binding?: GoalBinding | null;
+  metricSource?: DynamicMetricSource | 'manual' | null;
+  sportFilter?: GoalSportFilter;
+  completionOperator?: GoalCompletionOperator;
   order?: number;
+  isPrivate?: boolean;
 }
 
 export interface NormalizedGoalSpec {
@@ -23,7 +43,12 @@ export interface NormalizedGoalSpec {
   measurementType: GoalMeasurementType;
   targetValue: number;
   targetUnit: string | null;
+  binding: GoalBinding;
+  metricSource: DynamicMetricSource | 'manual' | null;
+  sportFilter: GoalSportFilter;
+  completionOperator: GoalCompletionOperator;
   order: number;
+  isPrivate: boolean;
 }
 
 export interface PeriodWindow {
@@ -55,10 +80,7 @@ export function normalizeGoalSpec(
     input.cadence === 'weekly' ||
     input.cadence === 'monthly';
 
-  const inferred =
-    !hasExplicitMeasurement
-      ? inferGoalMeasurement(input.title, input.description)
-      : null;
+  const inferred = inferGoalMeasurement(input.title, input.description);
 
   const cadence: GoalCadence = hasExplicitCadence
     ? (input.cadence as GoalCadence)
@@ -92,6 +114,34 @@ export function normalizeGoalSpec(
     measurementType === 'boolean'
       ? null
       : trimmedUnit ?? inferred?.targetUnit ?? (measurementType === 'count' ? 'veces' : null);
+  const proposedBinding =
+    input.binding ??
+    bindingFromLegacyFields({
+      title: input.title,
+      description: input.description,
+      targetUnit,
+      metricSource: input.metricSource,
+      sportFilter: input.sportFilter,
+      completionOperator: input.completionOperator,
+    });
+
+  // Una tarea booleana es por definición un check manual. Si el título o la
+  // unidad hicieron inferir una métrica, se degrada a manual en lugar de
+  // romper el alta del plan (la UI ya impide elegir métrica para booleanas).
+  const binding: GoalBinding =
+    measurementType === 'boolean' && proposedBinding.kind === 'metric'
+      ? {
+          version: 1,
+          kind: 'manual',
+          comparison: proposedBinding.comparison,
+        }
+      : validateGoalBindingForTask({
+          binding: proposedBinding,
+          measurementType,
+        });
+  const legacyBinding = bindingToLegacyFields(binding);
+  const metricSource = legacyBinding.metricSource as DynamicMetricSource | 'manual';
+  const sportFilter = legacyBinding.sportFilter as GoalSportFilter;
 
   return {
     title: input.title.trim(),
@@ -107,7 +157,12 @@ export function normalizeGoalSpec(
     measurementType,
     targetValue,
     targetUnit,
+    binding,
+    metricSource,
+    sportFilter,
+    completionOperator: legacyBinding.completionOperator,
     order: typeof input.order === 'number' ? input.order : fallbackOrder,
+    isPrivate: Boolean(input.isPrivate),
   };
 }
 
@@ -168,6 +223,7 @@ export interface GoalProgressInput {
   measurementType: string;
   targetValue: number;
   currentValue: number;
+  completionOperator?: GoalCompletionOperator | string;
   completed?: boolean;
   nextCompleted?: boolean;
   nextCurrentValue?: number;
@@ -177,6 +233,18 @@ export interface GoalProgressInput {
 export interface GoalProgressResult {
   currentValue: number;
   completed: boolean;
+}
+
+export function isGoalValueSatisfied(
+  currentValue: number,
+  targetValue: number,
+  operator: GoalCompletionOperator | string = 'gte'
+): boolean {
+  if (!Number.isFinite(currentValue) || !Number.isFinite(targetValue)) return false;
+  const epsilon = 1e-9;
+  if (operator === 'lte') return currentValue <= targetValue + epsilon;
+  if (operator === 'eq') return Math.abs(currentValue - targetValue) <= epsilon;
+  return currentValue + epsilon >= targetValue;
 }
 
 export function computeNextGoalProgress(
@@ -215,14 +283,22 @@ export function computeNextGoalProgress(
     const rounded = Math.max(0, Math.round(nextVal));
     return {
       currentValue: rounded,
-      completed: rounded >= safeTarget,
+      completed: isGoalValueSatisfied(
+        rounded,
+        safeTarget,
+        input.completionOperator ?? 'gte'
+      ),
     };
   }
 
   const rounded = Math.max(0, roundMetric(nextVal));
   return {
     currentValue: rounded,
-    completed: rounded + 1e-9 >= safeTarget,
+    completed: isGoalValueSatisfied(
+      rounded,
+      safeTarget,
+      input.completionOperator ?? 'gte'
+    ),
   };
 }
 

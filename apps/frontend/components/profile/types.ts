@@ -1,5 +1,10 @@
 export interface ProfileAchievement {
   id: string;
+  code?: string;
+  category?: string;
+  tier?: string;
+  xpReward?: number;
+  unit?: string;
   title: string;
   description: string;
   icon?: string;
@@ -8,6 +13,11 @@ export interface ProfileAchievement {
   unlockedAt: string | null;
   progress: number;
   total: number;
+  rewardCosmetic?: {
+    type: 'avatarFrame' | 'cardFinish' | 'title';
+    id: string;
+    label: string;
+  };
 }
 
 export interface QuestSummary {

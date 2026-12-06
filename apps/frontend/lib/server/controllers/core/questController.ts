@@ -17,6 +17,22 @@ import {
   SIDE_QUEST_RUN_BONUS_POINTS,
   syncSideQuestActionToChallenge,
 } from '../../utils/questChallengeSync';
+import {
+  buildPlanRequiredPayload,
+  getUserPlanTier,
+} from '../../utils/planTier';
+import { getPlanLimit, PLAN_LABELS } from '../../../plans/entitlements';
+import {
+  calculateSideQuestRunXp,
+  SIDE_QUEST_DAY_XP,
+  type XpAwardFeedback,
+} from '../../../utils/progression';
+import { safeAwardXpEvent, safeRevokeXpEvent } from '../../utils/xpEngine';
+import {
+  bindingFromLegacyFields,
+  goalBindingSchema,
+  validateGoalBindingForTask,
+} from '../../../utils/goalBinding';
 
 const taskInclude = {
   tasks: {
@@ -45,6 +61,7 @@ export const serializeQuest = (quest: any, rawTimezoneOffset?: unknown) => {
       completed: quest.completed,
       todayCompleted: false,
       completionCount: quest.completionCount,
+      isPrivate: Boolean(quest.isPrivate),
       currentRun: null,
     };
   }
@@ -91,6 +108,7 @@ export const serializeQuest = (quest: any, rawTimezoneOffset?: unknown) => {
     completed: evaluated.runCompleted,
     todayCompleted: evaluated.todayCompleted,
     completionCount: quest.completionCount,
+    isPrivate: Boolean(quest.isPrivate),
     currentRun: {
       id: run.id,
       runNumber: run.runNumber,
@@ -194,6 +212,7 @@ const addQuestSchema = z.object({
   icon: z.string().max(40).nullish().transform((v) => v || 'target'),
   difficulty: z.enum(['Easy', 'Medium', 'Hard']),
   durationDays: z.number().int().positive().max(365),
+  isPrivate: z.boolean().optional(),
   tasks: z
     .array(
       z.object({
@@ -204,6 +223,7 @@ const addQuestSchema = z.object({
         measurementType: z.enum(['boolean', 'count', 'numeric']).optional(),
         targetValue: z.number().positive().nullable().optional(),
         targetUnit: z.string().max(40).nullish().transform((v) => v || null),
+        binding: goalBindingSchema.nullish(),
       }).strict()
     )
     .min(1)
@@ -251,6 +271,22 @@ const normalizeQuestTaskForCreate = (task: any, index: number) => {
     targetValue = roundDynamicValue(targetValue ?? 1);
   }
 
+  const binding = validateGoalBindingForTask({
+    binding:
+      task.binding ??
+      (measurementType === 'boolean'
+        ? { version: 1 as const, kind: 'manual' as const, comparison: 'gte' as const }
+        : bindingFromLegacyFields({
+            title: task.title,
+            description: task.description,
+            targetUnit,
+            metricSource: task.metricSource,
+            sportFilter: task.sportFilter,
+            completionOperator: task.completionOperator,
+          })),
+    measurementType,
+  });
+
   return {
     templateTaskId: task.id,
     title: task.title,
@@ -261,6 +297,7 @@ const normalizeQuestTaskForCreate = (task: any, index: number) => {
     measurementType,
     targetValue,
     targetUnit,
+    binding,
   };
 };
 
@@ -289,7 +326,7 @@ export const addQuest = async (req: ControllerRequest, res: ControllerResponse) 
   try {
     const prisma = getCorePrisma();
     const userId = req.user!.id;
-    const { title, description, icon, difficulty, durationDays, tasks } =
+    const { title, description, icon, difficulty, durationDays, isPrivate, tasks } =
       addQuestSchema.parse(req.body);
     const trimmedTitle = title.trim();
 
@@ -324,6 +361,31 @@ export const addQuest = async (req: ControllerRequest, res: ControllerResponse) 
         return { quest: existing, created: false };
       }
 
+      const currentTier = await getUserPlanTier(userId);
+      const maxActive = getPlanLimit(currentTier, 'maxActiveSideQuests');
+      if (Number.isFinite(maxActive)) {
+        const activeCount = await tx.sideQuest.count({
+          where: { userId, completed: false },
+        });
+        if (activeCount >= maxActive) {
+          const nextTier = currentTier === 'basico' ? 'pro' : 'elite';
+          const err = new Error(
+            `El plan ${PLAN_LABELS[currentTier]} permite hasta ${maxActive} misiones secundarias activas. Cambiá a ${PLAN_LABELS[nextTier]} para sumar más.`
+          ) as Error & { status?: number; payload?: unknown };
+          err.status = 403;
+          err.payload = buildPlanRequiredPayload({
+            code: 'PLAN_LIMIT_REACHED',
+            limitKey: 'maxActiveSideQuests',
+            currentTier,
+            requiredTier: nextTier,
+            used: activeCount,
+            limit: maxActive,
+            message: err.message,
+          });
+          throw err;
+        }
+      }
+
       const createdQuest = await tx.sideQuest.create({
         data: {
           userId,
@@ -333,6 +395,7 @@ export const addQuest = async (req: ControllerRequest, res: ControllerResponse) 
           icon,
           difficulty,
           durationDays,
+          isPrivate: Boolean(isPrivate),
         },
         include: { template: { include: { tasks: { orderBy: { order: 'asc' } } } } },
       });
@@ -344,7 +407,10 @@ export const addQuest = async (req: ControllerRequest, res: ControllerResponse) 
       return { quest: hydrated, created: true };
     });
     return res.status(created ? 201 : 200).json(serializeQuest(quest));
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.status === 403 && error?.payload) {
+      return res.status(403).json(error.payload);
+    }
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
@@ -367,6 +433,16 @@ const toggleTaskBodySchema = z
     date: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format. Use YYYY-MM-DD')
+      .optional(),
+    rule: z
+      .object({
+        measurementType: z.enum(['boolean', 'count', 'numeric']).optional(),
+        cadence: z.enum(['daily', 'weekly', 'monthly', 'once']).optional(),
+        targetValue: z.number().finite().positive().max(1_000_000).optional(),
+        targetUnit: z.string().max(40).nullable().optional(),
+        binding: goalBindingSchema.nullable().optional(),
+      })
+      .strict()
       .optional(),
   })
   .strict()
@@ -403,10 +479,86 @@ export const toggleQuestTask = async (
     if (!quest?.runs[0]) {
       return res.status(404).json({ error: 'Active side quest run not found' });
     }
+
+    if (!quest.completed) {
+      const currentTier = await getUserPlanTier(req.user!.id);
+      const maxActive = getPlanLimit(currentTier, 'maxActiveSideQuests');
+      if (Number.isFinite(maxActive)) {
+        const activeQuests = await prisma.sideQuest.findMany({
+          where: { userId: req.user!.id, completed: false },
+          orderBy: { startedAt: 'asc' },
+          select: { id: true },
+        });
+        const idx = activeQuests.findIndex((q) => q.id === quest.id);
+        if (idx >= maxActive) {
+          const nextTier = currentTier === 'basico' ? 'pro' : 'elite';
+          return res.status(403).json(
+            buildPlanRequiredPayload({
+              code: 'PLAN_LIMIT_REACHED',
+              limitKey: 'maxActiveSideQuests',
+              currentTier,
+              requiredTier: nextTier,
+              used: activeQuests.length,
+              limit: maxActive,
+              message: `Esta misión excede el cupo de ${maxActive} misiones activas de tu plan ${PLAN_LABELS[currentTier]}. Cambiá a ${PLAN_LABELS[nextTier]} para reactivarla.`,
+            })
+          );
+        }
+      }
+    }
     const run = quest.runs[0];
     const task = run.tasks.find((item: any) => item.id === req.params.taskId);
     if (!task) {
       return res.status(404).json({ error: 'Side quest task not found' });
+    }
+
+    // Cambio de regla confirmado por el usuario: actualiza solo la definición
+    // de la tarea; no toca días cerrados ni otros logs de período.
+    if (parsedBody.rule) {
+      const rule = parsedBody.rule;
+      const nextMeasurement: 'boolean' | 'count' | 'numeric' =
+        (rule.measurementType ??
+          task.measurementType ??
+          'boolean') as 'boolean' | 'count' | 'numeric';
+      const nextCadence = rule.cadence ?? task.frequency ?? 'daily';
+      const nextTargetValue =
+        rule.targetValue !== undefined ? rule.targetValue : task.targetValue;
+      const nextTargetUnit =
+        rule.targetUnit !== undefined ? rule.targetUnit : task.targetUnit;
+      const nextBinding: ReturnType<typeof goalBindingSchema.parse> | null | undefined =
+        rule.binding !== undefined
+          ? rule.binding
+          : (() => {
+              const parsed = goalBindingSchema.safeParse(task.binding ?? null);
+              return parsed.success ? parsed.data : undefined;
+            })();
+
+      if (nextBinding) {
+        validateGoalBindingForTask({
+          binding: nextBinding,
+          measurementType: nextMeasurement,
+        });
+      }
+
+      await prisma.sideQuestTask.update({
+        where: { id: task.id },
+        data: {
+          measurementType: nextMeasurement,
+          frequency: nextCadence,
+          targetValue:
+            nextMeasurement === 'boolean' ? 1 : nextTargetValue ?? 1,
+          targetUnit: nextMeasurement === 'boolean' ? null : nextTargetUnit ?? null,
+          binding: nextBinding as any,
+        },
+      });
+
+      // Un cambio de frecuencia invalida las claves de período anteriores.
+      if (nextCadence !== task.frequency) {
+        await prisma.sideQuestTaskLog.deleteMany({ where: { taskId: task.id } });
+      }
+
+      const refreshed = await getOwnedQuest(quest.id, req.user!.id);
+      return res.json(serializeQuest(refreshed, rawTzOffset));
     }
 
     const { runStartDateStr, currentWeek, currentMonth } = getRunCurrentWeekAndDay(
@@ -549,6 +701,42 @@ export const toggleQuestTask = async (
 
     await prisma.$transaction(txOps);
 
+    let xpAward: XpAwardFeedback | null = null;
+    if (!wasTargetDayDone && isTargetDayDone) {
+      xpAward = await safeAwardXpEvent({
+        userId: req.user!.id,
+        source: 'side_quest_day',
+        sourceKey: `side_quest_day:${quest.id}:${run.id}:${periodKey}`,
+        baseAmount: SIDE_QUEST_DAY_XP,
+        allowCrit: true,
+        streak: quest.progress,
+      });
+    } else if (wasTargetDayDone && !isTargetDayDone) {
+      await safeRevokeXpEvent({
+        userId: req.user!.id,
+        sourceKey: `side_quest_day:${quest.id}:${run.id}:${periodKey}`,
+      });
+    }
+
+    if (!wasCompleted && runCompleted) {
+      const runAward = await safeAwardXpEvent({
+        userId: req.user!.id,
+        source: 'side_quest_run',
+        sourceKey: `side_quest_run:${quest.id}:${run.id}`,
+        baseAmount: calculateSideQuestRunXp(quest.difficulty),
+        allowCrit: true,
+        streak: quest.progress,
+      });
+      if (runAward?.awarded) {
+        xpAward = runAward;
+      }
+    } else if (wasCompleted && !runCompleted) {
+      await safeRevokeXpEvent({
+        userId: req.user!.id,
+        sourceKey: `side_quest_run:${quest.id}:${run.id}`,
+      });
+    }
+
     let goalSync = null;
     try {
       const dayBonusDelta =
@@ -574,6 +762,7 @@ export const toggleQuestTask = async (
           title: task.title,
           description: task.description,
           targetUnit: task.targetUnit,
+          binding: task.binding,
           value: nextValue,
           completed: Boolean(targetDayEvaluated.taskStates.get(task.id)?.completed),
         },
@@ -585,8 +774,18 @@ export const toggleQuestTask = async (
     // Bidirectional sync: if a daily steps side quest task was updated, mirror to universal DailySteps
     try {
       if ((task.frequency ?? 'daily') === 'daily') {
-        const metric = detectMetricSource(task.title, task.description, task.targetUnit);
-        if (metric.metricSource === 'workout_steps' && !metric.sportFilter) {
+        const inferredMetric = detectMetricSource(task.title, task.description, task.targetUnit);
+        const parsedBinding = task.binding ? goalBindingSchema.safeParse(task.binding) : null;
+        const metricSource = parsedBinding?.success
+          ? parsedBinding.data.kind === 'metric'
+            ? parsedBinding.data.source
+            : 'manual'
+          : inferredMetric.metricSource;
+        const sportFilter =
+          parsedBinding?.success && parsedBinding.data.kind === 'metric'
+            ? parsedBinding.data.filters?.sport ?? null
+            : inferredMetric.sportFilter;
+        if (metricSource === 'workout_steps' && !sportFilter) {
           const healthPrisma = getHealthPrisma();
           if (healthPrisma.dailySteps?.upsert) {
             const clampedSteps = Math.max(0, Math.min(MAX_DAILY_STEPS, Math.round(nextValue)));
@@ -634,6 +833,7 @@ export const toggleQuestTask = async (
     return res.json({
       ...serializeQuest(updatedQuest, tzOffset),
       goalSync,
+      ...(xpAward?.awarded ? { xpAward } : {}),
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -691,4 +891,42 @@ export const progressQuest = async (
   if (!task) return res.status(404).json({ error: 'Side quest task not found' });
   req.params.taskId = task.id;
   return toggleQuestTask(req, res);
+};
+
+const privacyPatchSchema = z.object({
+  isPrivate: z.boolean(),
+}).strict();
+
+export const updateQuestPrivacy = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const prisma = getCorePrisma();
+    const userId = req.user!.id;
+    const questId = (req.params.id ?? req.params.questId) as string;
+    const { isPrivate } = privacyPatchSchema.parse(req.body);
+
+    const quest = await prisma.sideQuest.findFirst({
+      where: { id: questId, userId },
+      select: { id: true },
+    });
+    if (!quest) {
+      return res.status(404).json({ error: 'Side quest not found' });
+    }
+
+    const updated = await prisma.sideQuest.update({
+      where: { id: quest.id },
+      data: { isPrivate },
+      include: questInclude,
+    });
+
+    return res.json(serializeQuest(updated));
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'Validation failed', details: error.issues });
+    }
+    console.error('[questController.updateQuestPrivacy]', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
 };

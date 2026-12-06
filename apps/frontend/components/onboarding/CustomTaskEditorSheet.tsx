@@ -11,6 +11,7 @@ import {
   Flame,
   GripVertical,
   HeartPulse,
+  Lock,
   Plus,
   Sparkles,
   Sun,
@@ -25,7 +26,23 @@ import {
   SHEET_EXIT_TRANSITION,
   shouldDismissSheet,
 } from '@/lib/motion/sheetPhysics';
-import type { GoalCadence, GoalMeasurementType } from '@/store/useChallengeStore';
+import type {
+  GoalCadence,
+  GoalCompletionOperator,
+  GoalMeasurementType,
+} from '@/store/useChallengeStore';
+import type { DynamicMetricSource } from '@/lib/utils/goalInference';
+import {
+  bindingFromLegacyFields,
+  bindingToLegacyFields,
+  createMetricBinding,
+  GOAL_FOOD_CATEGORIES,
+  type GoalBinding,
+  type GoalEnvironment,
+  type GoalFoodCategory,
+  type GoalMetricSource,
+  type GoalSport,
+} from '@/lib/utils/goalBinding';
 import { inferGoalMeasurement, UNIT_PRESETS } from '@/lib/utils/goalInference';
 
 export type CustomTask = {
@@ -37,6 +54,11 @@ export type CustomTask = {
   measurementType?: GoalMeasurementType;
   targetValue?: number;
   targetUnit?: string;
+  binding?: GoalBinding | null;
+  metricSource?: DynamicMetricSource | 'manual' | null;
+  sportFilter?: 'walking' | 'running' | 'cycling' | 'swimming' | 'strength' | 'yoga' | null;
+  completionOperator?: GoalCompletionOperator;
+  isPrivate?: boolean;
 };
 
 export const CADENCE_LABELS: Record<GoalCadence, string> = {
@@ -51,18 +73,46 @@ export const MEASUREMENT_LABELS: Record<GoalMeasurementType, string> = {
   numeric: 'Cantidad',
 };
 
+const METRIC_SOURCE_OPTIONS: Array<{
+  value: DynamicMetricSource | 'manual' | 'auto';
+  label: string;
+}> = [
+  { value: 'auto', label: 'Auto-detectar por la tarea' },
+  { value: 'manual', label: 'Sin enlace · marcar manualmente' },
+  { value: 'workout_steps', label: 'Pasos' },
+  { value: 'workout_minutes', label: 'Minutos de actividad' },
+  { value: 'workout_distance_km', label: 'Distancia de actividad' },
+  { value: 'workout_sessions', label: 'Sesiones de actividad' },
+  { value: 'workout_calories', label: 'Calorías de actividad' },
+  { value: 'nutrition_meals', label: 'Comidas registradas' },
+  { value: 'nutrition_food_grams', label: 'Gramos por categoría de alimento' },
+  { value: 'nutrition_calories', label: 'Calorías consumidas' },
+  { value: 'nutrition_protein_g', label: 'Proteína consumida' },
+  { value: 'nutrition_carbs_g', label: 'Carbohidratos consumidos' },
+  { value: 'nutrition_fat_g', label: 'Grasas consumidas' },
+  { value: 'nutrition_fiber_g', label: 'Fibra consumida' },
+  { value: 'nutrition_sugar_g', label: 'Azúcar consumida' },
+  { value: 'weight_loss_kg', label: 'Cambio de peso (kg)' },
+  { value: 'weight_target_kg', label: 'Peso actual (kg)' },
+];
+
 export function formatTaskBadge(task: {
   cadence?: GoalCadence;
   measurementType?: GoalMeasurementType;
   targetValue?: number;
   targetUnit?: string | null;
+  completionOperator?: GoalCompletionOperator;
 }): string {
   const cadenceLabel = CADENCE_LABELS[task.cadence || 'daily'];
   const measurement = task.measurementType || 'boolean';
   if (measurement === 'boolean') return cadenceLabel;
   const value = task.targetValue ?? 1;
   const unit = (task.targetUnit || (measurement === 'count' ? 'veces' : '')).trim();
-  return unit ? `${cadenceLabel} · ${value} ${unit}` : `${cadenceLabel} · ${value}`;
+  const operator = task.completionOperator ?? 'gte';
+  const relation = operator === 'lte' ? '≤ ' : operator === 'eq' ? '= ' : '';
+  return unit
+    ? `${cadenceLabel} · ${relation}${value} ${unit}`
+    : `${cadenceLabel} · ${relation}${value}`;
 }
 
 export const CUSTOM_ICON_OPTIONS = [
@@ -237,6 +287,36 @@ export default function CustomTaskEditorSheet({
                   task.measurementType || 'boolean';
                 const targetValue = task.targetValue ?? 1;
                 const targetUnit = task.targetUnit ?? '';
+                const binding = task.binding ?? bindingFromLegacyFields({
+                  title: task.title,
+                  description: task.description,
+                  targetUnit,
+                  metricSource: task.metricSource,
+                  sportFilter: task.sportFilter,
+                  completionOperator: task.completionOperator,
+                });
+                const completionOperator =
+                  binding.kind === 'metric' ? binding.comparison : 'gte';
+                const selectedBindingSource = task.binding
+                  ? task.binding.kind === 'manual'
+                    ? 'manual'
+                    : task.binding.source
+                  : task.metricSource
+                    ? task.metricSource
+                    : 'auto';
+                const patchBinding = (next: GoalBinding | null) => {
+                  if (!next) {
+                    patchTask(task.id, {
+                      binding: null,
+                      metricSource: null,
+                      sportFilter: null,
+                      completionOperator: 'gte',
+                    });
+                    return;
+                  }
+                  const legacy = bindingToLegacyFields(next);
+                  patchTask(task.id, { binding: next, ...legacy });
+                };
 
                 return (
                   <article
@@ -437,6 +517,39 @@ export default function CustomTaskEditorSheet({
                           </div>
                         </div>
 
+                        {/* Privacidad en duelo */}
+                        <div className="flex items-center justify-between gap-3 rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--surface-card)' }}>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Lock size={14} style={{ color: task.isPrivate ? 'var(--accent-text)' : 'var(--text-muted)' }} className="shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-[12px] font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                                Meta privada en duelo
+                              </p>
+                              <p className="text-[10.5px] truncate" style={{ color: 'var(--text-muted)' }}>
+                                Tu compañero ve el % pero no el título
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={Boolean(task.isPrivate)}
+                            onClick={() => patchTask(task.id, { isPrivate: !task.isPrivate })}
+                            className="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border transition-colors"
+                            style={{
+                              backgroundColor: task.isPrivate ? 'var(--accent-fill)' : 'var(--surface-inset)',
+                              borderColor: task.isPrivate ? 'var(--accent-fill)' : 'var(--border-subtle)',
+                            }}
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                                task.isPrivate ? 'translate-x-5' : 'translate-x-0.5'
+                              }`}
+                              style={{ marginTop: '1px' }}
+                            />
+                          </button>
+                        </div>
+
                         {/* Selector de Medición */}
                         <div className="space-y-1">
                           <span
@@ -479,6 +592,9 @@ export default function CustomTaskEditorSheet({
                                           ? ''
                                           : targetUnit ||
                                             (opt === 'count' ? 'veces' : 'km'),
+                                      ...(opt === 'boolean'
+                                        ? { completionOperator: 'gte' as const }
+                                        : {}),
                                     });
                                   }}
                                   className="py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
@@ -498,7 +614,97 @@ export default function CustomTaskEditorSheet({
                             })}
                           </div>
                         </div>
+
+                        {measurementType !== 'boolean' && (
+                          <div className="space-y-1">
+                            <span
+                              className="block text-[10px] font-bold uppercase tracking-wider"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              Condición de cumplimiento
+                            </span>
+                            <div
+                              className="grid grid-cols-3 gap-1 p-1 rounded-xl border"
+                              style={{
+                                backgroundColor: 'var(--surface-card)',
+                                borderColor: 'var(--border-subtle)',
+                              }}
+                              role="group"
+                              aria-label="Condición de cumplimiento"
+                            >
+                              {([
+                                ['gte', 'Al menos'],
+                                ['lte', 'Máximo'],
+                                ['eq', 'Exactamente'],
+                              ] as const).map(([operator, label]) => {
+                                const active = completionOperator === operator;
+                                return (
+                                  <button
+                                    key={operator}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                      patchTask(task.id, { completionOperator: operator })
+                                    }
+                                    className="py-1.5 px-1 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer"
+                                    style={{
+                                      touchAction: 'manipulation',
+                                      backgroundColor: active
+                                        ? 'var(--accent-fill)'
+                                        : 'transparent',
+                                      color: active
+                                        ? 'var(--on-accent)'
+                                        : 'var(--text-muted)',
+                                    }}
+                                  >
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
+
+                      {measurementType !== 'boolean' && (
+                        <label className="block space-y-1">
+                          <span
+                            className="block text-[10px] font-bold uppercase tracking-wider"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            Se actualiza desde
+                          </span>
+                          <select
+                            value={task.metricSource ?? 'auto'}
+                            onChange={(e) =>
+                              patchTask(task.id, {
+                                metricSource:
+                                  e.target.value === 'auto'
+                                    ? null
+                                    : (e.target.value as DynamicMetricSource | 'manual'),
+                              })
+                            }
+                            aria-label="Estadística vinculada a la tarea"
+                            className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+                            style={{
+                              backgroundColor: 'var(--surface-card)',
+                              borderColor: 'var(--border-subtle)',
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            {METRIC_SOURCE_OPTIONS.map((option) => (
+                              <option key={option.value || 'manual'} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                          {task.metricSource && (
+                            <span className="block text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              El progreso de esta meta se sincroniza automáticamente con esa estadística.
+                            </span>
+                          )}
+                        </label>
+                      )}
 
                       {(() => {
                         const suggestion = inferGoalMeasurement(task.title, task.description);

@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Image as ImageIcon, PanelTop, Quote, UserRound } from 'lucide-react';
+import { ChevronRight, Globe, Image as ImageIcon, PanelTop, Quote, Sparkles, UserRound } from 'lucide-react';
 import BottomSheet from './BottomSheet';
 import type { ProfileEditMode } from '@/components/EditProfileSheet';
 
@@ -8,6 +8,8 @@ interface ProfileEditMenuProps {
   open: boolean;
   onClose: () => void;
   onSelect: (mode: ProfileEditMode) => void;
+  onOpenCustomize?: () => void;
+  onOpenPublicProfile?: () => void;
 }
 
 const OPTIONS: { mode: ProfileEditMode; label: string; icon: typeof UserRound }[] = [
@@ -17,10 +19,40 @@ const OPTIONS: { mode: ProfileEditMode; label: string; icon: typeof UserRound }[
   { mode: 'banner', label: 'Portada', icon: PanelTop },
 ];
 
-export default function ProfileEditMenu({ open, onClose, onSelect }: ProfileEditMenuProps) {
+export default function ProfileEditMenu({
+  open,
+  onClose,
+  onSelect,
+  onOpenCustomize,
+  onOpenPublicProfile,
+}: ProfileEditMenuProps) {
   return (
     <BottomSheet open={open} onClose={onClose} title="Editar perfil" description="Elige qué quieres cambiar.">
       <ul className="space-y-1">
+        {onOpenCustomize ? (
+          <li>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenCustomize();
+              }}
+              className="pv2-row pv2-row--interactive -mx-2"
+            >
+              <span
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                style={{ backgroundColor: 'color-mix(in srgb, var(--accent-fill) 16%, var(--surface-inset))', color: 'var(--accent-text)' }}
+                aria-hidden="true"
+              >
+                <Sparkles size={20} strokeWidth={1.6} />
+              </span>
+              <span className="min-w-0 flex-1 text-sm font-semibold" style={{ color: 'var(--accent-text)' }}>
+                Personalizar y Tienda
+              </span>
+              <ChevronRight size={16} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            </button>
+          </li>
+        ) : null}
         {OPTIONS.map((option) => {
           const Icon = option.icon;
           return (
@@ -45,6 +77,30 @@ export default function ProfileEditMenu({ open, onClose, onSelect }: ProfileEdit
             </li>
           );
         })}
+        {onOpenPublicProfile ? (
+          <li>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenPublicProfile();
+              }}
+              className="pv2-row pv2-row--interactive -mx-2"
+            >
+              <span
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                style={{ backgroundColor: 'var(--surface-inset)', color: 'var(--accent-text)' }}
+                aria-hidden="true"
+              >
+                <Globe size={20} strokeWidth={1.5} />
+              </span>
+              <span className="min-w-0 flex-1 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                Link público (/u/...)
+              </span>
+              <ChevronRight size={16} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            </button>
+          </li>
+        ) : null}
       </ul>
     </BottomSheet>
   );

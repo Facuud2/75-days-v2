@@ -621,6 +621,16 @@ export default function MealPhotoAnalyzer({
       fiberG: totals.fiberG,
       sugarG: totals.sugarG,
       mealType,
+      foodItems: items.map((item) => ({
+        name: item.name,
+        category: (item.category ?? 'other') as any,
+        weightGrams: item.estimatedGrams,
+        source: item.id.startsWith('manual-')
+          ? 'manual'
+          : item.id.startsWith('ing-')
+            ? 'catalog'
+            : 'ai',
+      })),
       ...(thumbnailUrl || capturedImage?.previewUrl
         ? { photoUrl: thumbnailUrl ?? capturedImage?.previewUrl }
         : {}),

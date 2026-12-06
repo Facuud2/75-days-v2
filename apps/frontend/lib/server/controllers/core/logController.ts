@@ -12,7 +12,17 @@ import {
 import { isSafeImageUrl } from '../../utils/validation';
 import { MAX_DAILY_PROGRESS_PHOTOS } from '../../../utils/progressPhotos';
 import { detectMetricSource } from '../../../utils/goalInference';
+import { goalBindingSchema } from '../../../utils/goalBinding';
 import { estimateCaloriesFromSteps, MAX_DAILY_STEPS } from '../../../utils/steps';
+import {
+  calculateDailySuccessXp,
+  calculatePeriodGoalXp,
+  CHALLENGE_COMPLETE_XP,
+  DAILY_GOAL_XP,
+  HEALTH_WEIGHT_XP,
+  type XpAwardFeedback,
+} from '../../../utils/progression';
+import { safeAwardXpEvent, safeRevokeXpEvent } from '../../utils/xpEngine';
 
 function getTodayStrFromRequest(req: ControllerRequest): string {
   const rawTz =
@@ -258,8 +268,10 @@ export const updateGoalStatus = async (
           challenge: {
             select: {
               id: true,
+              difficulty: true,
               points: true,
               streak: true,
+              challengesCompleted: true,
               customGoalsTemplate: {
                 where: { isActive: true },
                 orderBy: { order: 'asc' },
@@ -284,6 +296,7 @@ export const updateGoalStatus = async (
       const nextProgress = computeNextGoalProgress({
         measurementType: targetGoal.measurementType || 'boolean',
         targetValue: targetGoal.targetValue || 1,
+        completionOperator: targetGoal.completionOperator || 'gte',
         currentValue: targetGoal.currentValue || 0,
         completed: targetGoal.completed,
         nextCompleted: payload.completed,
@@ -336,6 +349,7 @@ export const updateGoalStatus = async (
 
       await Promise.all(writeOps);
 
+      let completedChallengeNow = false;
       if (status !== logWithContext.status) {
         const allChallengeLogs = await tx.dailyLog.findMany({
           where: { challengeId: logWithContext.challenge.id },
@@ -343,15 +357,27 @@ export const updateGoalStatus = async (
         });
         const effectiveToday = date > todayStr ? date : todayStr;
         streak = recalculateChallengeStreak(allChallengeLogs, effectiveToday);
+
+        if (status === 'success' && (logWithContext.challenge.challengesCompleted ?? 0) === 0) {
+          const successCount = allChallengeLogs.filter((l) => l.status === 'success').length;
+          if (successCount >= 75) {
+            completedChallengeNow = true;
+          }
+        }
       }
 
       if (
         points !== logWithContext.challenge.points ||
-        streak !== logWithContext.challenge.streak
+        streak !== logWithContext.challenge.streak ||
+        completedChallengeNow
       ) {
         await tx.challenge.update({
           where: { id: logWithContext.challenge.id },
-          data: { points, streak },
+          data: {
+            points,
+            streak,
+            ...(completedChallengeNow ? { challengesCompleted: 1 } : {}),
+          },
         });
       }
 
@@ -362,18 +388,87 @@ export const updateGoalStatus = async (
         goals: sortDailyGoals(updatedGoals, _challenge.customGoalsTemplate),
       };
 
-      return { updatedLog, streak, points, targetGoal, nextCurrentValue: nextProgress.currentValue };
+      return {
+        updatedLog,
+        streak,
+        points,
+        targetGoal,
+        nextCurrentValue: nextProgress.currentValue,
+        goalChangedToCompleted: !targetGoal.completed && nextProgress.completed,
+        goalRevertedFromCompleted: targetGoal.completed && !nextProgress.completed,
+        statusChangedToSuccess: status === 'success' && logWithContext.status !== 'success',
+        statusRevertedFromSuccess: status !== 'success' && logWithContext.status === 'success',
+        challengeId: logWithContext.challenge.id,
+        difficulty: logWithContext.challenge.difficulty,
+        completedChallengeNow,
+      };
     });
+
+    let xpAward: XpAwardFeedback | null = null;
+    if (result.goalChangedToCompleted) {
+      xpAward = await safeAwardXpEvent({
+        userId,
+        source: 'daily_goal',
+        sourceKey: `daily_goal:${date}:${resolvedGoalId}`,
+        baseAmount: DAILY_GOAL_XP,
+        allowCrit: false,
+      });
+    } else if (result.goalRevertedFromCompleted) {
+      await safeRevokeXpEvent({
+        userId,
+        sourceKey: `daily_goal:${date}:${resolvedGoalId}`,
+      });
+    }
+
+    if (result.statusChangedToSuccess) {
+      xpAward = await safeAwardXpEvent({
+        userId,
+        source: 'daily_success',
+        sourceKey: `daily_success:${date}`,
+        baseAmount: calculateDailySuccessXp(result.difficulty, result.streak),
+        allowCrit: true,
+        streak: result.streak,
+      });
+      if (result.completedChallengeNow) {
+        await safeAwardXpEvent({
+          userId,
+          source: 'challenge_complete',
+          sourceKey: `challenge_complete:${result.challengeId}`,
+          baseAmount: CHALLENGE_COMPLETE_XP,
+        });
+      }
+    } else if (result.statusRevertedFromSuccess) {
+      await safeRevokeXpEvent({
+        userId,
+        sourceKey: `daily_success:${date}`,
+      });
+    }
 
     // Bidirectional sync: if the user edited a numeric steps DailyGoal directly, mirror to universal DailySteps
     try {
       if (result.targetGoal && (result.targetGoal.measurementType || 'boolean') !== 'boolean') {
-        const metric = detectMetricSource(
+        const inferredMetric = detectMetricSource(
           result.targetGoal.title,
           result.targetGoal.description,
           result.targetGoal.targetUnit
         );
-        if (metric.metricSource === 'workout_steps' && !metric.sportFilter) {
+        const parsedBinding = result.targetGoal.binding
+          ? goalBindingSchema.safeParse(result.targetGoal.binding)
+          : null;
+        const metricSource = parsedBinding?.success
+          ? parsedBinding.data.kind === 'metric'
+            ? parsedBinding.data.source
+            : null
+          : result.targetGoal.metricSource === 'manual'
+            ? null
+            : result.targetGoal.metricSource ?? inferredMetric.metricSource;
+        const sportFilter =
+          parsedBinding?.success && parsedBinding.data.kind === 'metric'
+            ? parsedBinding.data.filters?.sport ?? null
+            : result.targetGoal.metricSource
+              ? result.targetGoal.sportFilter
+              : inferredMetric.sportFilter;
+        if (metricSource === 'workout_steps' && !sportFilter) {
           const healthPrisma = getHealthPrisma();
           if (healthPrisma.dailySteps?.upsert) {
             const clampedSteps = Math.max(0, Math.min(MAX_DAILY_STEPS, Math.round(result.nextCurrentValue)));
@@ -402,6 +497,7 @@ export const updateGoalStatus = async (
       ...result.updatedLog,
       challengeStreak: result.streak,
       challengePoints: result.points,
+      ...(xpAward?.awarded ? { xpAward } : {}),
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -467,6 +563,7 @@ export const updatePeriodGoalProgress = async (
       const nextProgress = computeNextGoalProgress({
         measurementType: pg.measurementType || 'count',
         targetValue: pg.targetValue || 1,
+        completionOperator: pg.completionOperator || 'gte',
         currentValue: pg.currentValue || 0,
         completed: pg.status === 'success',
         nextCompleted: payload.completed,
@@ -510,13 +607,34 @@ export const updatePeriodGoalProgress = async (
         updatedGoal,
         points,
         streak: pg.challenge.streak,
+        becameSuccess: nextStatus === 'success' && pg.status !== 'success',
+        revertedSuccess: nextStatus !== 'success' && pg.status === 'success',
+        cadence: pg.cadence === 'monthly' ? ('monthly' as const) : ('weekly' as const),
       };
     });
+
+    let xpAward: XpAwardFeedback | null = null;
+    if (result.becameSuccess) {
+      xpAward = await safeAwardXpEvent({
+        userId,
+        source: 'period_goal',
+        sourceKey: `period_goal:${periodGoalId}`,
+        baseAmount: calculatePeriodGoalXp(result.cadence),
+        allowCrit: true,
+        streak: result.streak,
+      });
+    } else if (result.revertedSuccess) {
+      await safeRevokeXpEvent({
+        userId,
+        sourceKey: `period_goal:${periodGoalId}`,
+      });
+    }
 
     return res.json({
       ...result.updatedGoal,
       challengePoints: result.points,
       challengeStreak: result.streak,
+      ...(xpAward?.awarded ? { xpAward } : {}),
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -637,6 +755,16 @@ export const updateMetrics = async (
         });
       }
       if (weight !== null) {
+        if (weight > 0) {
+          await safeAwardXpEvent({
+            userId,
+            source: 'health_weight',
+            sourceKey: `health_weight:${log.date}`,
+            baseAmount: HEALTH_WEIGHT_XP,
+            allowCrit: true,
+            streak: challenge.streak,
+          });
+        }
         try {
           const { syncHealthMetricsToGoals } = await import('../../utils/dynamicGoalSync');
           await syncHealthMetricsToGoals({
@@ -687,6 +815,61 @@ export const checkDailyReset = async (
     });
   } catch (error) {
     console.error('[logController.checkDailyReset]', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+const goalPrivacySchema = z.object({
+  isPrivate: z.boolean(),
+}).strict();
+
+export const updateGoalPrivacy = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const prisma = getCorePrisma();
+    const userId = req.user!.id;
+    const goalId = req.params.goalId as string;
+    const { isPrivate } = goalPrivacySchema.parse(req.body);
+
+    const goal = await prisma.dailyGoal.findUnique({
+      where: { id: goalId },
+      include: {
+        dailyLog: {
+          include: {
+            challenge: { select: { userId: true } },
+          },
+        },
+      },
+    });
+
+    if (!goal || goal.dailyLog.challenge.userId !== userId) {
+      return res.status(404).json({ error: 'Goal not found' });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextGoal = await tx.dailyGoal.update({
+        where: { id: goal.id },
+        data: { isPrivate },
+      });
+
+      if (goal.templateId) {
+        await tx.goalTemplate.updateMany({
+          where: { id: goal.templateId },
+          data: { isPrivate },
+        });
+      }
+
+      return nextGoal;
+    });
+
+    return res.json({ goal: updated });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'Validation failed', details: error.issues });
+    }
+    console.error('[logController.updateGoalPrivacy]', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

@@ -1,81 +1,41 @@
 'use client';
 
 import React from 'react';
-import { Check, Crown, Infinity, Shield, Target, Zap } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { Check, Crown, Infinity as InfinityIcon, Shield, Sparkles, Target } from 'lucide-react';
 import { useChallengeStore } from '@/store/useChallengeStore';
 import { useUIStore } from '@/store/useUIStore';
-import { PlanId, useSettingsStore } from '@/store/useSettingsStore';
+import { usePlan } from '@/hooks/usePlan';
+import { PLAN_CATALOG, type PlanTier } from '@/lib/plans/entitlements';
 import { SettingsGroup } from '../SettingsGroup';
 import { SettingsRow } from '../SettingsRow';
 
-interface PlanDefinition {
-  id: PlanId;
-  name: string;
-  price: string;
-  icon: React.ElementType;
-  iconColor: string;
-  iconBg: string;
-  badge: string | null;
-  features: string[];
-}
-
-export const MEMBERSHIP_PLANS: PlanDefinition[] = [
-  {
-    id: 'free',
-    name: 'Gratuito',
-    price: 'Gratis',
+const PLAN_VISUALS: Record<
+  PlanTier,
+  { icon: React.ElementType; iconColor: string; iconBg: string }
+> = {
+  basico: {
     icon: Shield,
     iconColor: 'text-[var(--text-muted)]',
     iconBg: 'bg-[var(--surface-inset)]',
-    badge: null,
-    features: [
-      '1 desafío activo',
-      '3 planes predefinidos',
-      'Estadísticas básicas',
-    ],
   },
-  {
-    id: 'pro',
-    name: 'Pro',
-    price: '$4.99/mes',
-    icon: Zap,
+  pro: {
+    icon: Sparkles,
     iconColor: 'text-amber-500',
     iconBg: 'bg-amber-500/15',
-    badge: 'Popular',
-    features: [
-      'Desafíos ilimitados',
-      'Plan personalizado',
-      'Estadísticas avanzadas',
-      'Sin anuncios',
-    ],
   },
-  {
-    id: 'elite',
-    name: 'Elite',
-    price: '$9.99/mes',
-    icon: Infinity,
+  elite: {
+    icon: InfinityIcon,
     iconColor: 'text-[var(--accent-text)]',
     iconBg: 'bg-rose-500/15',
-    badge: null,
-    features: [
-      'Todo lo de Pro',
-      'Coach IA personalizado',
-      'Exportar datos',
-      'Acceso anticipado',
-    ],
   },
-];
+};
+
+export const MEMBERSHIP_PLANS = PLAN_CATALOG;
 
 export function ChallengeMembershipDetails() {
   const { isActive } = useChallengeStore();
   const { openPlansModal } = useUIStore();
-  const { selectedPlan, setSelectedPlan } = useSettingsStore();
-
-  const handleSelectPlan = (plan: PlanDefinition) => {
-    setSelectedPlan(plan.id);
-    toast.success(`Plan ${plan.name} seleccionado`);
-  };
+  const { tier, changePlanTier, isUpdatingPlan } = usePlan();
 
   return (
     <div className="space-y-6">
@@ -104,12 +64,13 @@ export function ChallengeMembershipDetails() {
 
       <div className="space-y-2">
         <h3 className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-          Membresía Premium
+          Membresía (Modo Testing)
         </h3>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {MEMBERSHIP_PLANS.map((plan) => {
-            const Icon = plan.icon;
-            const isCurrent = selectedPlan === plan.id;
+          {PLAN_CATALOG.map((plan) => {
+            const visual = PLAN_VISUALS[plan.id];
+            const Icon = visual.icon;
+            const isCurrent = tier === plan.id;
             return (
               <div
                 key={plan.id}
@@ -131,22 +92,22 @@ export function ChallengeMembershipDetails() {
                 )}
 
                 <div
-                  className={`${plan.iconBg} mb-3 flex h-9 w-9 items-center justify-center rounded-xl`}
+                  className={`${visual.iconBg} mb-3 flex h-9 w-9 items-center justify-center rounded-xl`}
                 >
-                  <Icon className={`h-4 w-4 ${plan.iconColor}`} />
+                  <Icon className={`h-4 w-4 ${visual.iconColor}`} />
                 </div>
 
                 <h4 className="text-sm font-bold text-[var(--text-primary)]">
                   {plan.name}
                 </h4>
                 <p
-                  className={`mt-0.5 mb-3 text-lg font-extrabold ${
+                  className={`mt-0.5 mb-3 text-xs font-semibold ${
                     isCurrent
                       ? 'text-[var(--accent-text)]'
-                      : 'text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)]'
                   }`}
                 >
-                  {plan.price}
+                  {plan.priceLabel}
                 </p>
 
                 <ul className="mb-4 flex-1 space-y-1.5">
@@ -165,14 +126,15 @@ export function ChallengeMembershipDetails() {
                 </ul>
 
                 {isCurrent ? (
-                  <div className="min-h-[40px] flex items-center justify-center rounded-xl border border-[var(--accent-fill)]/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-[var(--accent-text)]">
+                  <div className="flex min-h-[40px] items-center justify-center rounded-xl border border-[var(--accent-fill)]/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-[var(--accent-text)]">
                     Plan actual
                   </div>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => handleSelectPlan(plan)}
-                    className="min-h-[40px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                    disabled={isUpdatingPlan}
+                    onClick={() => changePlanTier(plan.id)}
+                    className="min-h-[40px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-60"
                   >
                     Elegir {plan.name}
                   </button>
@@ -182,8 +144,7 @@ export function ChallengeMembershipDetails() {
           })}
         </div>
         <p className="px-1 pt-1 text-center text-xs text-[var(--text-muted)]">
-          Los pagos son procesados de forma segura. Podés cancelar en cualquier
-          momento.
+          Cambiá de plan libremente para probar cuotas de IA, hidratación con horarios y comportamiento de downgrade.
         </p>
       </div>
     </div>
@@ -199,10 +160,7 @@ export function ChallengeMembershipSummary({
 }: ChallengeMembershipSummaryProps) {
   const { isActive } = useChallengeStore();
   const { openPlansModal } = useUIStore();
-  const { selectedPlan } = useSettingsStore();
-
-  const currentPlanLabel =
-    MEMBERSHIP_PLANS.find((p) => p.id === selectedPlan)?.name ?? 'Gratuito';
+  const { tierLabel } = usePlan();
 
   return (
     <SettingsGroup title="Desafío y Membresía">
@@ -221,9 +179,9 @@ export function ChallengeMembershipSummary({
         icon={Crown}
         iconBgClass="bg-amber-500/15"
         iconColorClass="text-amber-500"
-        title="Plan Premium"
-        subtitle="Gestioná tu suscripción y beneficios"
-        detail={currentPlanLabel}
+        title="Plan de Membresía"
+        subtitle="Probá Básico, Pro o Elite sin pagos"
+        detail={tierLabel}
         onClick={onOpenPlansSheet}
       />
     </SettingsGroup>

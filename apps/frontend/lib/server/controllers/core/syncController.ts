@@ -1,6 +1,7 @@
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
+import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import {
   deduplicateSerializedQuests,
   fetchCachedAvailableQuestTemplates,
@@ -17,6 +18,10 @@ export const getCoreSync = async (
     const prisma = getCorePrisma();
     const userId = req.user!.id;
     const includeProfile = String(req.query?.includeProfile) === 'true';
+    const tzOffset = parseTimezoneOffset(
+      req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset']
+    );
+    const todayStr = localChallengeDate(tzOffset);
 
     const [challenge, rawQuests, availableQuests, profile] = await Promise.all([
       reconcileAndGetActiveChallenge(userId, req.query?.timezoneOffset),
@@ -26,7 +31,7 @@ export const getCoreSync = async (
         include: questInclude,
       }),
       fetchCachedAvailableQuestTemplates(),
-      includeProfile ? buildUserProfilePayload(userId) : Promise.resolve(null),
+      includeProfile ? buildUserProfilePayload(userId, todayStr) : Promise.resolve(null),
     ]);
 
     return res.json({

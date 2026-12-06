@@ -92,7 +92,7 @@ export function getNameHandle(name: string | null | undefined): string | null {
 
 export function formatMemberSince(value: string | null | undefined): string | null {
   const parsed = parseDisplayDate(value);
-  if (!parsed) return null;
+  if (!parsed || parsed.getUTCFullYear() < 2000) return null;
   return format(parsed, 'MMM yyyy', { locale: es });
 }
 

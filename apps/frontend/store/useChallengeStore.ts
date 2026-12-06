@@ -1,7 +1,20 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { differenceInCalendarDays, format } from 'date-fns';
+import toast from 'react-hot-toast';
 import { parseLocalDate } from '@/lib/utils/date';
+import type { XpAwardFeedback } from '@/lib/utils/progression';
+import type { DynamicMetricSource } from '@/lib/utils/goalInference';
+import type { GoalBinding } from '@/lib/utils/goalBinding';
+
+function notifyXpAward(xpAward?: XpAwardFeedback | null) {
+  if (!xpAward?.awarded) return;
+  if (xpAward.leveledUp && xpAward.newLevel) {
+    toast.success(`¡Subiste a Nivel ${xpAward.newLevel}! (+${xpAward.amount} XP)`);
+  } else if (xpAward.isCrit) {
+    toast.success(`¡Crítico ×2! +${xpAward.amount} XP`);
+  }
+}
 import { challengeService } from '../lib/api/challenges';
 import {
   logService,
@@ -12,6 +25,7 @@ import {
 export type Difficulty = 'Soft' | 'Medium' | 'Hard' | 'Custom';
 export type GoalCadence = 'daily' | 'weekly' | 'monthly';
 export type GoalMeasurementType = 'boolean' | 'count' | 'numeric';
+export type GoalCompletionOperator = 'gte' | 'lte' | 'eq';
 
 export interface GoalTemplate {
   id?: string;
@@ -22,7 +36,12 @@ export interface GoalTemplate {
   measurementType?: GoalMeasurementType;
   targetValue?: number;
   targetUnit?: string | null;
+  binding?: GoalBinding | null;
+  metricSource?: DynamicMetricSource | 'manual' | null;
+  sportFilter?: 'walking' | 'running' | 'cycling' | 'swimming' | 'strength' | 'yoga' | null;
+  completionOperator?: GoalCompletionOperator;
   order?: number;
+  isPrivate?: boolean;
 }
 
 export interface Goal extends GoalTemplate {
@@ -43,12 +62,17 @@ export interface PeriodGoalProgress {
   measurementType: GoalMeasurementType;
   targetValue: number;
   targetUnit?: string | null;
+  binding?: GoalBinding | null;
+  metricSource?: DynamicMetricSource | 'manual' | null;
+  sportFilter?: 'walking' | 'running' | 'cycling' | 'swimming' | 'strength' | 'yoga' | null;
+  completionOperator?: GoalCompletionOperator;
   currentValue: number;
   periodNumber: number;
   periodKey: string;
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   status: 'pending' | 'success' | 'fail';
+  isPrivate?: boolean;
 }
 
 export interface DailyLog {
@@ -118,6 +142,7 @@ export interface ChallengeState {
     challengeStreak?: number;
     challengePoints?: number;
   } | null | undefined) => void;
+  toggleGoalPrivacy: (date: string, goalId: string, isPrivate: boolean) => Promise<void>;
   reset: () => void;
 }
 
@@ -697,6 +722,7 @@ export const useChallengeStore = create<ChallengeState>()(
                   : state.points,
               };
             });
+            notifyXpAward((response as any)?.xpAward);
             break;
           }
 
@@ -799,6 +825,7 @@ export const useChallengeStore = create<ChallengeState>()(
             points: response.challengePoints ?? state.points,
             streak: response.challengeStreak ?? state.streak,
           }));
+          notifyXpAward((response as any)?.xpAward);
         } catch (error: any) {
           set({
             periodGoals: previousPeriodGoals,
@@ -1016,6 +1043,51 @@ export const useChallengeStore = create<ChallengeState>()(
                 : state.points,
           };
         });
+      },
+
+      toggleGoalPrivacy: async (date, goalId, isPrivate) => {
+        const snapshot = get();
+        const prevLog = snapshot.logs[date];
+        if (!prevLog) return;
+
+        const targetGoal = prevLog.goals.find((g) => g.id === goalId);
+        const templateId = targetGoal?.templateId ?? null;
+
+        set((state) => {
+          const log = state.logs[date];
+          if (!log) return state;
+          return {
+            logs: {
+              ...state.logs,
+              [date]: {
+                ...log,
+                goals: log.goals.map((g) =>
+                  g.id === goalId ? { ...g, isPrivate } : g
+                ),
+              },
+            },
+            customGoalsTemplate: templateId
+              ? state.customGoalsTemplate.map((t) =>
+                  t.id === templateId ? { ...t, isPrivate } : t
+                )
+              : state.customGoalsTemplate,
+          };
+        });
+
+        try {
+          await logService.updateGoalPrivacy(goalId, isPrivate);
+          toast.success(
+            isPrivate
+              ? 'Meta marcada como privada en tu duelo'
+              : 'Meta visible para tu compañero'
+          );
+        } catch (error) {
+          set({
+            logs: snapshot.logs,
+            customGoalsTemplate: snapshot.customGoalsTemplate,
+          });
+          toast.error('No se pudo actualizar la privacidad de la meta');
+        }
       },
 
       reset: () => {

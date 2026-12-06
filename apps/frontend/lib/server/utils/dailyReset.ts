@@ -4,6 +4,7 @@ import { parseTimezoneOffset } from './challengeDate';
 import {
   getChallengeDayNumber,
   getPeriodWindow,
+  isGoalValueSatisfied,
   shouldBreakStreakOnPeriodFail,
   sortDailyGoals,
 } from './periodRules';
@@ -123,6 +124,11 @@ export async function reconcileAndGetActiveChallenge(
     measurementType: string;
     targetValue: number;
     targetUnit: string | null;
+    binding: any;
+    metricSource: string | null;
+    sportFilter: string | null;
+    completionOperator: string;
+    isPrivate: boolean;
     currentValue: number;
     periodNumber: number;
     periodKey: string;
@@ -144,12 +150,23 @@ export async function reconcileAndGetActiveChallenge(
         measurementType: tpl.measurementType || 'count',
         targetValue: tpl.targetValue || 1,
         targetUnit: tpl.targetUnit,
+        binding: tpl.binding as any,
+        metricSource: tpl.metricSource,
+        sportFilter: tpl.sportFilter,
+        completionOperator: tpl.completionOperator || 'gte',
+        isPrivate: Boolean(tpl.isPrivate),
         currentValue: 0,
         periodNumber: currentWeekWindow.periodNumber,
         periodKey: currentWeekWindow.periodKey,
         startDate: currentWeekWindow.startDate,
         endDate: currentWeekWindow.endDate,
-        status: 'pending',
+        status: isGoalValueSatisfied(
+          0,
+          tpl.targetValue || 1,
+          tpl.completionOperator || 'gte'
+        )
+          ? 'success'
+          : 'pending',
       });
     }
   }
@@ -167,12 +184,23 @@ export async function reconcileAndGetActiveChallenge(
         measurementType: tpl.measurementType || 'count',
         targetValue: tpl.targetValue || 1,
         targetUnit: tpl.targetUnit,
+        binding: tpl.binding as any,
+        metricSource: tpl.metricSource,
+        sportFilter: tpl.sportFilter,
+        completionOperator: tpl.completionOperator || 'gte',
+        isPrivate: Boolean(tpl.isPrivate),
         currentValue: 0,
         periodNumber: currentMonthWindow.periodNumber,
         periodKey: currentMonthWindow.periodKey,
         startDate: currentMonthWindow.startDate,
         endDate: currentMonthWindow.endDate,
-        status: 'pending',
+        status: isGoalValueSatisfied(
+          0,
+          tpl.targetValue || 1,
+          tpl.completionOperator || 'gte'
+        )
+          ? 'success'
+          : 'pending',
       });
     }
   }
@@ -258,7 +286,17 @@ export async function reconcileAndGetActiveChallenge(
                 measurementType: g.measurementType || 'boolean',
                 targetValue: g.targetValue || 1,
                 targetUnit: g.targetUnit,
+                binding: g.binding as any,
+                metricSource: g.metricSource,
+                sportFilter: g.sportFilter,
+                completionOperator: g.completionOperator || 'gte',
+                isPrivate: Boolean(g.isPrivate),
                 currentValue: 0,
+                completed: isGoalValueSatisfied(
+                  0,
+                  g.targetValue || 1,
+                  g.completionOperator || 'gte'
+                ),
               })),
             },
           },

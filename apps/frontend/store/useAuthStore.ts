@@ -8,6 +8,7 @@ import {
   RegisterData,
 } from '../lib/api/auth';
 import { useThemeStore } from './useThemeStore';
+import type { PlanTier } from '../lib/plans/entitlements';
 
 export interface User {
   id: string;
@@ -22,6 +23,7 @@ export interface User {
   height?: number;
   registeredAt: string;
   onboardingCompleted: boolean;
+  planTier?: PlanTier;
   isGoogleUser?: boolean;
   hasPassword?: boolean;
 }

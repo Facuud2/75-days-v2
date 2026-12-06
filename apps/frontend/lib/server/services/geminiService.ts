@@ -4,6 +4,7 @@ import { getServerConfig } from '../config';
 import { DEFAULT_GOALS } from '../constants/defaultGoals';
 import { computeMealTotals } from '@/lib/utils/mealMath';
 import { inferGoalMeasurement, roundDynamicValue } from '@/lib/utils/goalInference';
+import { GOAL_FOOD_CATEGORIES, goalMetricSourceSchema } from '@/lib/utils/goalBinding';
 import { withTimeout } from '../utils/validation';
 import {
   AI_MAX_OUTPUT_TOKENS,
@@ -74,6 +75,31 @@ export const aiTaskSchema = z.object({
   measurementType: z.enum(['boolean', 'count', 'numeric']).optional().default('boolean'),
   targetValue: z.number().positive().optional().default(1),
   targetUnit: optionalBoundedString(30),
+  metricSource: z
+    .enum([
+      'manual',
+      'workout_minutes',
+      'workout_distance_km',
+      'workout_steps',
+      'workout_sessions',
+      'workout_calories',
+      'nutrition_calories',
+      'nutrition_meals',
+      'nutrition_protein_g',
+      'nutrition_carbs_g',
+      'nutrition_fat_g',
+      'nutrition_fiber_g',
+      'nutrition_sugar_g',
+      'weight_loss_kg',
+      'weight_target_kg',
+    ])
+    .nullable()
+    .optional(),
+  sportFilter: z
+    .enum(['walking', 'running', 'cycling', 'swimming', 'strength', 'yoga'])
+    .nullable()
+    .optional(),
+  completionOperator: z.enum(['gte', 'lte', 'eq']).optional().default('gte'),
   changeType: z.enum(['kept', 'modified', 'added']).optional(),
 }).strict();
 
@@ -159,6 +185,48 @@ export const aiTranscribeResponseSchema = z.object({
   transcript: optionalBoundedString(2500),
   hasSpeech: z.boolean().optional().default(true),
 });
+
+export const aiTaskRuleProposalSchema = z
+  .object({
+    measurementType: z.enum(['count', 'numeric']).optional(),
+    cadence: z.enum(['daily', 'weekly', 'monthly']).optional(),
+    targetValue: z
+      .number()
+      .finite()
+      .positive()
+      .max(1_000_000)
+      .transform((v) => roundDynamicValue(v))
+      .optional(),
+    targetUnit: optionalBoundedString(30),
+    metricSource: z.union([
+      goalMetricSourceSchema,
+      z.literal('manual'),
+    ]),
+    comparison: z.enum(['gte', 'lte', 'eq']).default('gte'),
+    unitScale: z.number().finite().positive().max(1_000_000).optional(),
+    sport: z
+      .enum(['walking', 'running', 'cycling', 'swimming', 'strength', 'yoga'])
+      .nullable()
+      .optional(),
+    environment: z
+      .array(z.enum(['home', 'gym', 'outdoor']))
+      .max(3)
+      .optional(),
+    foodCategories: z.array(z.enum(GOAL_FOOD_CATEGORIES)).max(GOAL_FOOD_CATEGORIES.length).optional(),
+  })
+  .strict();
+
+export const aiTaskRuleResponseSchema = z
+  .object({
+    action: z.enum(['explain', 'propose', 'clarify']),
+    assistantMessage: boundedString(2500),
+    question: optionalBoundedString(600),
+    proposal: aiTaskRuleProposalSchema.nullable().optional(),
+  })
+  .strict();
+
+export type AiTaskRuleProposal = z.infer<typeof aiTaskRuleProposalSchema>;
+export type AiTaskRuleResponse = z.infer<typeof aiTaskRuleResponseSchema>;
 
 export const aiUserContextSchema = z.object({
   age: z.number().int().min(10).max(120).nullable().optional(),
@@ -399,6 +467,41 @@ const CUSTOM_PLAN_JSON_SCHEMA = {
             description:
               'Unidad corta cuando measurementType es count o numeric (ej. "sesiones", "veces", "L", "km", "págs", "min"). Vacío si es boolean.',
           },
+          metricSource: {
+            type: ['string', 'null'],
+            enum: [
+              'manual',
+              'workout_minutes',
+              'workout_distance_km',
+              'workout_steps',
+              'workout_sessions',
+              'workout_calories',
+              'nutrition_calories',
+              'nutrition_meals',
+              'nutrition_protein_g',
+              'nutrition_carbs_g',
+              'nutrition_fat_g',
+              'nutrition_fiber_g',
+              'nutrition_sugar_g',
+              'weight_loss_kg',
+              'weight_target_kg',
+              null,
+            ],
+            description:
+              'Estadística estructurada de la que se calcula el progreso; usa manual si requiere marcado manual y null solo para conservar auto-inferencia legacy. No infieras categoría de alimento (ej. carne) si el registro no la guarda.',
+          },
+          sportFilter: {
+            type: ['string', 'null'],
+            enum: ['walking', 'running', 'cycling', 'swimming', 'strength', 'yoga', null],
+            description:
+              'Filtro opcional de deporte para una métrica de actividad; null si se cuentan todas las actividades compatibles.',
+          },
+          completionOperator: {
+            type: 'string',
+            enum: ['gte', 'lte', 'eq'],
+            description:
+              'Condición de cumplimiento: gte para al menos/objetivo mínimo, lte para máximo/límite superior, eq para exactamente. En metas cuantitativas comunes, usa gte.',
+          },
           changeType: {
             type: 'string',
             enum: ['kept', 'modified', 'added'],
@@ -406,7 +509,17 @@ const CUSTOM_PLAN_JSON_SCHEMA = {
               'Indica si la tarea se mantuvo intacta (kept), fue modificada (modified) o fue recién agregada (added).',
           },
         },
-        required: ['title', 'description', 'icon', 'cadence', 'measurementType', 'targetValue'],
+        required: [
+          'title',
+          'description',
+          'icon',
+          'cadence',
+          'measurementType',
+          'targetValue',
+          'metricSource',
+          'sportFilter',
+          'completionOperator',
+        ],
         additionalProperties: false,
       },
     },
@@ -642,8 +755,9 @@ PRINCIPIOS CLAVE DE CONVERSACIÓN Y DISEÑO:
      b) **Eliminar** tareas (seleccionadas o mencionadas).
      c) **Agregar** nuevas tareas atómicas.
      d) **Reordenar** la lista ("ponela primero", "mandala al final", "antes de lectura", "intercambiá 2 y 4").
-   - **Preservación estricta**: Toda tarea NO seleccionada y NO mencionada para editar/eliminar/mover debe conservarse EXACTAMENTE igual (\`id\`, \`title\`, \`description\`, \`icon\`, \`cadence\`, \`measurementType\`, \`targetValue\`, \`targetUnit\`, \`changeType: "kept"\`).
+   - **Preservación estricta**: Toda tarea NO seleccionada y NO mencionada para editar/eliminar/mover debe conservarse EXACTAMENTE igual (\`id\`, \`title\`, \`description\`, \`icon\`, \`cadence\`, \`measurementType\`, \`targetValue\`, \`targetUnit\`, \`metricSource\`, \`sportFilter\`, \`completionOperator\`, \`changeType: "kept"\`).
    - Las tareas modificadas llevan \`changeType: "modified"\` (conservando su \`id\`), y las nuevas \`changeType: "added"\`.
+   - Para metas cuantitativas, elegí \`completionOperator: "gte"\` para alcanzar al menos el objetivo, \`"lte"\` para no superar un máximo (y desmarcar al excederlo), y \`"eq"\` solo cuando cumplir requiere exactamente el valor indicado. Elegí \`metricSource\` explícita cuando exista una estadística compatible (\`nutrition_meals\` para comidas registradas, métricas \`nutrition_*\` para nutrición, \`workout_*\` para actividad, \`weight_*\` para peso); usá \`manual\` si no existe enlace. Nunca inventes una categoría de alimento que la app no registre estructuradamente. Para actividad, definí \`sportFilter\` solo si el usuario restringe el tipo de actividad.
    - Si el usuario seleccionó tareas pero no explicó qué cambio quiere hacerles, preguntale de forma puntual devolviendo \`status: "needs_clarification"\` y preservando \`tasks\` actuales intactas.
 6. **Íconos permitidos**: ÚNICAMENTE estos 8 valores exactos:
    - "utensils": alimentación, dieta, ayuno, permitidos, bebidas/alcohol
@@ -759,6 +873,13 @@ export async function processCustomPlanTurn(
         title: t.title,
         description: t.description,
         icon: t.icon,
+        cadence: t.cadence,
+        measurementType: t.measurementType,
+        targetValue: t.targetValue,
+        targetUnit: t.targetUnit,
+        metricSource: t.metricSource ?? null,
+        sportFilter: t.sportFilter ?? null,
+        completionOperator: t.completionOperator ?? 'gte',
       };
     });
 
@@ -1094,6 +1215,7 @@ export const aiMealItemSchema = z.object({
     .optional()
     .transform((v) => (v && v.trim() ? v.trim().slice(0, 64) : '')),
   name: boundedString(100),
+  category: z.enum(GOAL_FOOD_CATEGORIES).optional().default('other'),
   servingLabel: optionalBoundedString(80),
   /** Preserves unrounded floating-point values internally; UI & totals round at boundary. */
   estimatedGrams: z
@@ -1254,6 +1376,12 @@ const MEAL_ANALYSIS_JSON_SCHEMA = {
             description:
               'Nombre claro del alimento en español especificando estado comestible y cocción cuando aplique (ej. "Banana pelada", "Manzana roja con cáscara", "Arroz blanco cocido", "Muslo de pollo al horno sin hueso").',
           },
+          category: {
+            type: 'string',
+            enum: [...GOAL_FOOD_CATEGORIES],
+            description:
+              'Categoría alimentaria principal del ítem para reglas de gramos por categoría. Usá "other" si no encaja en ninguna.',
+          },
           servingLabel: {
             type: 'string',
             description:
@@ -1292,6 +1420,7 @@ const MEAL_ANALYSIS_JSON_SCHEMA = {
         },
         required: [
           'name',
+          'category',
           'estimatedGrams',
           'calories',
           'proteinG',
@@ -1337,10 +1466,13 @@ REGLAS CRÍTICAS DE PRECISIÓN NUTRICIONAL:
    - \`estimatedGrams\` debe representar **siempre la porción neta comestible en el estado servido**:
      - Descontá cáscaras no comestibles (banana pelada, naranja pelada, cáscara de huevo), huesos (pollo/asado con hueso) y carozos (palta, durazno).
      - Distinguí rigurosamente entre peso **cocido** y **crudo/seco** (ej. 150g de arroz cocido ≠ 150g de arroz crudo) y dejalo explícito en \`name\` (ej. *"Banana pelada"*, *"Arroz blanco cocido"*, *"Pata-muslo al horno sin hueso"*).
-5. **Fibra y Azúcares sin alterar Carbohidratos totales**:
+5. **Categoría alimentaria por ítem**:
+    - Asigná siempre \`category\` según el alimento principal, usando exactamente uno de: meat, poultry, fish_seafood, egg, dairy, vegetable, fruit, grain, legume, nuts_seeds, oil_fat, sweet, beverage, other.
+    - Ejemplos: carne vacuna/cerdo = meat; pollo/pavo = poultry; pescado/mariscos = fish_seafood; huevo = egg; leche/queso/yogur = dairy; verduras = vegetable; frutas = fruit; arroz/pasta/pan/avena = grain; lentejas/garbanzos/tofu = legume; frutos secos/semillas = nuts_seeds; aceite/manteca = oil_fat; azúcar/miel/chocolate = sweet; agua/jugos = beverage.
+6. **Fibra y Azúcares sin alterar Carbohidratos totales**:
    - \`carbG\` es siempre **Carbohidratos totales por diferencia** (estándar USDA).
    - Informá \`fiberG\` (fibra alimentaria) y \`sugarG\` (azúcares totales) como datos adicionales independientes sin restarlos de \`carbG\` (\`fiberG + sugarG <= carbG\`).
-6. **Modo Corrección (\`correctionPrompt\`) y Notas del usuario**:
+7. **Modo Corrección (\`correctionPrompt\`) y Notas del usuario**:
    - Cuando recibís \`Elementos actuales en pantalla\` junto con una corrección del usuario, aplicá exactamente esa corrección conservando intactos (\`id\`, gramos y nutrientes) los ítems que el usuario NO pidió cambiar.
    - Priorizá siempre los datos explícitos del usuario (pesos de balanza, "sin aceite", "descremado", "media unidad") sobre la estimación visual.`;
 
@@ -1508,4 +1640,211 @@ export async function analyzeMealInput(
     items: normalizedItems,
     totals,
   };
+}
+
+const TASK_RULE_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    action: {
+      type: 'string',
+      enum: ['explain', 'propose', 'clarify'],
+      description:
+        'explain para solo diagnosticar/explicar; propose para devolver una regla nueva completa; clarify si falta un dato imprescindible para proponer.',
+    },
+    assistantMessage: {
+      type: 'string',
+      description:
+        'Respuesta breve en español rioplatense: qué está midiendo la tarea, qué registros contribuyen y por qué el conteo actual es correcto o no. Si proponés un cambio, resumí el antes/después.',
+    },
+    question: {
+      type: 'string',
+      description:
+        'Solo si action es clarify: una única pregunta concreta para destrabar la propuesta.',
+    },
+    proposal: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        measurementType: { type: 'string', enum: ['count', 'numeric'] },
+        cadence: { type: 'string', enum: ['daily', 'weekly', 'monthly'] },
+        targetValue: { type: 'number' },
+        targetUnit: { type: 'string' },
+        metricSource: {
+          type: 'string',
+          enum: [
+            'manual',
+            'workout_minutes',
+            'workout_distance_km',
+            'workout_steps',
+            'workout_sessions',
+            'workout_calories',
+            'nutrition_calories',
+            'nutrition_meals',
+            'nutrition_food_grams',
+            'nutrition_protein_g',
+            'nutrition_carbs_g',
+            'nutrition_fat_g',
+            'nutrition_fiber_g',
+            'nutrition_sugar_g',
+            'weight_loss_kg',
+            'weight_target_kg',
+          ],
+        },
+        comparison: { type: 'string', enum: ['gte', 'lte', 'eq'] },
+        unitScale: { type: 'number' },
+        sport: {
+          type: 'string',
+          nullable: true,
+          enum: ['walking', 'running', 'cycling', 'swimming', 'strength', 'yoga'],
+        },
+        environment: {
+          type: 'array',
+          items: { type: 'string', enum: ['home', 'gym', 'outdoor'] },
+        },
+        foodCategories: {
+          type: 'array',
+          items: { type: 'string', enum: [...GOAL_FOOD_CATEGORIES] },
+        },
+      },
+      required: ['metricSource', 'comparison'],
+    },
+  },
+  required: ['action', 'assistantMessage'],
+};
+
+function buildTaskRuleSystemInstruction(params: { locked: boolean }): string {
+  return `Sos el asistente de diagnóstico de reglas de tareas de "75 Days".
+Tu trabajo NO es contar registros: el servidor ya calcula los valores de forma determinística. Vos explicás qué está midiendo la tarea, revisás los registros que contribuyen y proponés una regla declarativa nueva cuando el usuario quiere corregirla.
+
+REGLAS:
+1. **Una tarea, una regla**: la regla se compone de fuente de métrica, filtros (deporte, entorno o categoría de alimento), comparador (\`gte\` = alcanzar al menos, \`lte\` = no superar un máximo, \`eq\` = exacto), meta numérica, unidad, tipo de medición y frecuencia.
+2. **Fuentes disponibles y qué miden**:
+   - \`workout_minutes\`, \`workout_distance_km\`, \`workout_steps\`, \`workout_sessions\`, \`workout_calories\`: entrenamientos registrados. Podés filtrar por \`sport\` (walking, running, cycling, swimming, strength, yoga) y \`environment\` (home, gym, outdoor).
+   - \`nutrition_calories\`, \`nutrition_meals\`, \`nutrition_protein_g\`, \`nutrition_carbs_g\`, \`nutrition_fat_g\`, \`nutrition_fiber_g\`, \`nutrition_sugar_g\`: comidas registradas. \`nutrition_meals\` cuenta comidas, no ítems.
+   - \`nutrition_food_grams\`: suma gramos de los ítems de comida según \`foodCategories\` (obligatorio al menos una). Categorías: meat, poultry, fish_seafood, egg, dairy, vegetable, fruit, grain, legume, nuts_seeds, oil_fat, sweet, beverage, other.
+   - \`weight_loss_kg\`: kilos perdidos respecto del peso inicial. \`weight_target_kg\`: último peso registrado.
+   - \`manual\`: la tarea se completa marcándola a mano; no tiene filtros.
+3. **Límites**: para "máximo 2 comidas", "no más de 1 kg de carne" o similares usá \`comparison: "lte"\` y la meta como tope. Para "al menos 10.000 pasos" usá \`gte\`.
+4. **Booleanas**: si la tarea es booleana y no hay una métrica natural, dejá \`metricSource: "manual"\`. Si el usuario quiere medir una magnitud, proponé \`measurementType: "numeric"\` (o "count" para cantidades enteras) y una meta.
+5. **No inventes datos**: si los registros no alcanzan para explicar una diferencia, decilo y pedí el dato faltante. Nunca inventes registros ni categorías fuera de la lista.
+6. **Bloqueada**: ${params.locked ? 'Esta tarea pertenece a un plan común bloqueado. NO devuelvas proposal: explicá la regla actual y aclarale al usuario que no se puede editar.' : 'La tarea es editable: si el usuario pide un cambio, devolvé action "propose" con la propuesta completa.'}
+7. **Formato**: \`assistantMessage\` breve y claro. Si proponés, incluí \`proposal\` completo con \`targetValue\`, \`targetUnit\`, \`measurementType\`, \`cadence\` y \`foodCategories\` si corresponde.`;
+}
+
+export interface TaskRuleAssistantInput {
+  task: {
+    title: string;
+    description?: string | null;
+    scope: 'daily' | 'period' | 'sidequest';
+    cadence: string;
+    measurementType: string;
+    targetValue: number;
+    targetUnit?: string | null;
+    currentValue: number;
+    periodTarget: number;
+    locked: boolean;
+    currentBindingSummary: string;
+  };
+  records: Array<{
+    kind: string;
+    label: string;
+    date?: string;
+    amount?: number;
+    unit?: string;
+    meta?: string;
+  }>;
+  message?: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+}
+
+export async function suggestTaskRule(
+  input: TaskRuleAssistantInput,
+  clientOverride?: GeminiClientLike
+): Promise<AiTaskRuleResponse> {
+  const ai = getGeminiClient(clientOverride);
+  const contextLines: string[] = [];
+
+  contextLines.push(
+    'Tarea a diagnosticar:\n' +
+      wrapUntrustedUserBlock(
+        'draft_data',
+        JSON.stringify(
+          {
+            title: input.task.title,
+            description: input.task.description ?? '',
+            scope: input.task.scope,
+            cadence: input.task.cadence,
+            measurementType: input.task.measurementType,
+            targetValue: input.task.targetValue,
+            targetUnit: input.task.targetUnit ?? null,
+            currentValue: input.task.currentValue,
+            periodTarget: input.task.periodTarget,
+            currentRule: input.task.currentBindingSummary,
+            locked: input.task.locked,
+          },
+          null,
+          2
+        ),
+        6000
+      )
+  );
+
+  contextLines.push(
+    'Registros que contribuyen al período actual (calculados por el servidor):\n' +
+      wrapUntrustedUserBlock(
+        'user_context',
+        input.records.length > 0
+          ? JSON.stringify(input.records, null, 2)
+          : 'Sin registros para el período actual.',
+        12_000
+      )
+  );
+
+  if (input.history && input.history.length > 0) {
+    contextLines.push(
+      'Historial del asistente:\n' +
+        wrapUntrustedUserBlock(
+          'conversation_history',
+          input.history
+            .slice(-8)
+            .map((turn) => `${turn.role === 'user' ? 'Usuario' : 'Asistente'}: ${turn.text}`)
+            .join('\n'),
+          6000
+        )
+    );
+  }
+
+  contextLines.push(
+    input.message?.trim()
+      ? `Pedido actual del usuario:\n${wrapUntrustedUserBlock('user_input', input.message.trim(), 2000)}`
+      : 'El usuario abrió el asistente sin escribir nada: explicá brevemente qué mide la tarea y qué registros contribuyen.'
+  );
+
+  const interaction = await withTimeout(
+    ai.interactions.create({
+      model: 'gemini-4-hydrogen',
+      system_instruction: `${buildTaskRuleSystemInstruction({
+        locked: input.task.locked,
+      })}${AI_SECURITY_GUARDRAIL_PROMPT}`,
+      generation_config: {
+        max_output_tokens: AI_MAX_OUTPUT_TOKENS.taskRule,
+      },
+      input: [{ type: 'user_input', content: [{ type: 'text', text: contextLines.join('\n\n') }] }],
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: TASK_RULE_JSON_SCHEMA,
+      },
+      store: false,
+    }),
+    GEMINI_TIMEOUT_MS,
+    'Gemini task-rule-assistant'
+  );
+
+  const rawText = interaction.output_text?.trim();
+  if (!rawText) {
+    throw new Error('Gemini devolvió una respuesta vacía.');
+  }
+
+  return aiTaskRuleResponseSchema.parse(JSON.parse(rawText));
 }

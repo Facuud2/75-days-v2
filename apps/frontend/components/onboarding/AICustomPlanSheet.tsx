@@ -48,6 +48,7 @@ import {
   getCustomTaskIcon,
   type CustomTask,
 } from './CustomTaskEditorSheet';
+import { describeGoalRule } from '@/lib/utils/goalBinding';
 import AISideQuestSheet, { getSideQuestIcon } from './AISideQuestSheet';
 import {
   AIConversationStreamItem,
@@ -62,6 +63,7 @@ import QuickReplyOptionsCard, { isConfirmationQuickReply } from './QuickReplyOpt
 
 type DraftCustomTask = CustomTask & {
   changeType?: 'kept' | 'modified' | 'added';
+  bindingSummary?: string;
 };
 
 type AsyncActionLock = 'ai' | 'voice' | 'save' | 'manual' | null;
@@ -147,6 +149,11 @@ function toDraftCustomTasks(aiTasks: AiCustomTask[]): DraftCustomTask[] {
     measurementType: t.measurementType ?? 'boolean',
     targetValue: t.targetValue ?? 1,
     targetUnit: t.targetUnit ?? '',
+    binding: t.binding ?? null,
+    bindingSummary: t.bindingSummary,
+    metricSource: t.metricSource ?? null,
+    sportFilter: t.sportFilter ?? null,
+    completionOperator: t.completionOperator ?? 'gte',
     changeType: t.changeType,
   }));
 }
@@ -163,12 +170,16 @@ function toAiTasks(tasks: DraftCustomTask[]): AiCustomTask[] {
       measurementType: t.measurementType ?? 'boolean',
       targetValue: t.targetValue ?? 1,
       targetUnit: t.targetUnit ?? '',
+      ...(t.binding !== undefined ? { binding: t.binding } : {}),
+      metricSource: t.metricSource ?? null,
+      sportFilter: t.sportFilter ?? null,
+      completionOperator: t.completionOperator ?? 'gte',
     }));
 }
 
 function stripChangeTypes(tasks: DraftCustomTask[]): CustomTask[] {
   return tasks.map(
-    ({ id, title, description, icon, cadence, measurementType, targetValue, targetUnit }) => ({
+    ({
       id,
       title,
       description,
@@ -177,6 +188,23 @@ function stripChangeTypes(tasks: DraftCustomTask[]): CustomTask[] {
       measurementType,
       targetValue,
       targetUnit,
+      binding,
+      metricSource,
+      sportFilter,
+      completionOperator,
+    }) => ({
+      id,
+      title,
+      description,
+      icon,
+      cadence,
+      measurementType,
+      targetValue,
+      targetUnit,
+      ...(binding !== undefined ? { binding } : {}),
+      metricSource: metricSource ?? null,
+      sportFilter: sportFilter ?? null,
+      completionOperator: completionOperator ?? 'gte',
     })
   );
 }
@@ -1451,6 +1479,19 @@ export default function AICustomPlanSheet({
                                 >
                                   {formatTaskBadge(task)}
                                 </span>
+                                {(task.bindingSummary || task.binding) && (
+                                  <span
+                                    className="mt-0.5 block text-[11px] leading-snug"
+                                    style={{ color: 'var(--text-secondary)' }}
+                                  >
+                                    {task.bindingSummary ??
+                                      describeGoalRule(
+                                        task.binding!,
+                                        task.targetValue ?? 1,
+                                        task.targetUnit || null
+                                      )}
+                                  </span>
+                                )}
                               </div>
                             </button>
                           </li>

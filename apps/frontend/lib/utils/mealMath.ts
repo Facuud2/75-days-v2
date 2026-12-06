@@ -10,6 +10,7 @@ export interface MealItemBaseDensity {
 export interface DetectedMealItem {
   id: string;
   name: string;
+  category?: string;
   servingLabel?: string;
   estimatedGrams: number;
   /** Internal values kept at full floating-point precision; round only at display/save boundary. */

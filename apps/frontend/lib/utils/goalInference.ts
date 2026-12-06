@@ -8,6 +8,8 @@ export type DynamicMetricSource =
   | 'workout_sessions'
   | 'workout_calories'
   | 'nutrition_calories'
+  | 'nutrition_meals'
+  | 'nutrition_food_grams'
   | 'nutrition_protein_g'
   | 'nutrition_carbs_g'
   | 'nutrition_fat_g'
@@ -130,6 +132,14 @@ export function detectMetricSource(
     if (/\b(peso|pesar|llegar\s+a|alcanzar)\b/i.test(combined) && /\bkg\b/i.test(combined + ' ' + unit)) {
       return { metricSource: 'weight_target_kg', sportFilter: null };
     }
+  }
+
+  // Count meal entries only when the task clearly refers to eating or logging meals.
+  if (
+    unit === 'comidas' &&
+    /\b(comer|consumir|ingesta|registrar|registro|registrad[ao]s?)\b/i.test(combined)
+  ) {
+    return { metricSource: 'nutrition_meals', sportFilter: null };
   }
 
   // Nutrition goals

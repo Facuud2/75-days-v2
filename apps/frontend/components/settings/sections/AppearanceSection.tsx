@@ -1,11 +1,18 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Check, Monitor, Moon, Palette, Sliders, Sun } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Lock, Monitor, Moon, Palette, Sliders, Sparkles, Sun } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import toast from 'react-hot-toast';
 import { startCircularReveal } from '@/lib/themeTransition';
+import { usePlan } from '@/hooks/usePlan';
+import { userService } from '@/lib/api/users';
+import { COSMETICS_CATALOG, type ExclusiveThemeId } from '@/lib/utils/cosmeticsCatalog';
 import {
   AppearanceMode,
   ColorPalette,
+  EXCLUSIVE_PALETTES,
+  getPaletteConfig,
   PALETTES,
   PaletteConfig,
   useThemeStore,
@@ -52,6 +59,26 @@ export function AppearanceSection() {
 
   const [customDraft, setCustomDraft] = useState(customPalette);
   const [isCustomSheetOpen, setIsCustomSheetOpen] = useState(false);
+  const [unlockedThemeIds, setUnlockedThemeIds] = useState<Set<string>>(() => new Set());
+  const { hasFeature, openUpgrade } = usePlan();
+  const router = useRouter();
+  const canUseCustomPalettes = hasFeature('customPalettes');
+
+  useEffect(() => {
+    let active = true;
+    userService
+      .getCosmetics()
+      .then((res) => {
+        if (!active) return;
+        setUnlockedThemeIds(new Set(res.unlockedIds || []));
+      })
+      .catch(() => {
+        // Silencioso si no hay sesión o en preview
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const switchAppearance = (
     mode: AppearanceMode,
@@ -74,6 +101,10 @@ export function AppearanceSection() {
     palette: ColorPalette,
     e: React.MouseEvent<HTMLButtonElement>
   ) => {
+    if (palette !== 'pink-neon' && !canUseCustomPalettes) {
+      openUpgrade('Las paletas de color adicionales están disponibles en el plan Pro.');
+      return;
+    }
     startCircularReveal(e, () => {
       applyPaletteVariables(palette, customPalette);
       setColorPalette(palette);
@@ -81,6 +112,10 @@ export function AppearanceSection() {
   };
 
   const openCustomEditor = () => {
+    if (!canUseCustomPalettes) {
+      openUpgrade('La paleta personalizada está disponible en el plan Pro.');
+      return;
+    }
     setCustomDraft(customPalette);
     setIsCustomSheetOpen(true);
   };
@@ -95,9 +130,38 @@ export function AppearanceSection() {
   };
 
   const presetEntries = Object.entries(PALETTES) as [
-    Exclude<ColorPalette, 'custom'>,
+    keyof typeof PALETTES,
     PaletteConfig,
   ][];
+
+  const exclusiveEntries = Object.entries(EXCLUSIVE_PALETTES) as [
+    ExclusiveThemeId,
+    PaletteConfig,
+  ][];
+
+  const switchExclusiveTheme = (
+    themeId: ExclusiveThemeId,
+    e: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    const unlocked = unlockedThemeIds.has(themeId);
+    const catalogItem = COSMETICS_CATALOG.find(
+      (item) => item.category === 'globalTheme' && item.id === themeId
+    );
+    if (!unlocked) {
+      if (catalogItem?.requiredTier && !catalogItem.price) {
+        openUpgrade(`El tema ${catalogItem.name} está incluido en el plan ${catalogItem.requiredTier.toUpperCase()}.`);
+      } else {
+        toast('Desbloqueá este tema en tu Perfil → Personalizar y Tienda.');
+        router.push('/profile?customize=globalTheme');
+      }
+      return;
+    }
+    startCircularReveal(e, () => {
+      applyPaletteVariables(themeId, customPalette);
+      setColorPalette(themeId);
+    });
+    void userService.equipCosmetics({ globalTheme: themeId }).catch(() => {});
+  };
 
   const colorKeys: { key: keyof typeof customPalette; label: string }[] = [
     { key: 'primary', label: 'Primary' },
@@ -108,7 +172,7 @@ export function AppearanceSection() {
   const activePaletteLabel =
     colorPalette === 'custom'
       ? 'Personalizada'
-      : PALETTES[colorPalette]?.label ?? 'Pink Neon';
+      : getPaletteConfig(colorPalette)?.label ?? 'Pink Neon';
 
   return (
     <div className="space-y-5">
@@ -158,6 +222,7 @@ export function AppearanceSection() {
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {presetEntries.map(([id, palette]) => {
               const active = colorPalette === id;
+              const locked = id !== 'pink-neon' && !canUseCustomPalettes;
               return (
                 <button
                   key={id}
@@ -165,9 +230,11 @@ export function AppearanceSection() {
                   onClick={(e) => switchPalette(id, e)}
                   aria-pressed={active}
                   className={`relative flex min-h-[82px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
-                    active
-                      ? 'border-[var(--accent-fill)] bg-rose-500/10 shadow-sm'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)]'
+                    locked
+                      ? 'border-[var(--border-subtle)] bg-[var(--surface-inset)] grayscale opacity-60 hover:opacity-85'
+                      : active
+                        ? 'border-[var(--accent-fill)] bg-rose-500/10 shadow-sm'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)]'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
@@ -180,11 +247,13 @@ export function AppearanceSection() {
                         />
                       ))}
                     </div>
-                    {active && (
+                    {locked ? (
+                      <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+                    ) : active ? (
                       <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
                         <Check className="h-2.5 w-2.5" strokeWidth={3} />
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   <p className="text-xs font-semibold text-[var(--text-primary)]">
                     {palette.label}
@@ -196,15 +265,18 @@ export function AppearanceSection() {
             {/* Custom palette trigger */}
             {(() => {
               const active = colorPalette === 'custom';
+              const locked = !canUseCustomPalettes;
               return (
                 <button
                   type="button"
                   onClick={openCustomEditor}
                   aria-pressed={active}
                   className={`relative flex min-h-[82px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
-                    active
-                      ? 'border-[var(--accent-fill)] bg-rose-500/10 shadow-sm'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)]'
+                    locked
+                      ? 'border-[var(--border-subtle)] bg-[var(--surface-inset)] grayscale opacity-60 hover:opacity-85'
+                      : active
+                        ? 'border-[var(--accent-fill)] bg-rose-500/10 shadow-sm'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)]'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
@@ -217,11 +289,13 @@ export function AppearanceSection() {
                         />
                       ))}
                     </div>
-                    {active && (
+                    {locked ? (
+                      <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+                    ) : active ? (
                       <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
                         <Check className="h-2.5 w-2.5" strokeWidth={3} />
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                     <Sliders
@@ -244,6 +318,75 @@ export function AppearanceSection() {
           detail={activePaletteLabel}
           onClick={openCustomEditor}
         />
+      </SettingsGroup>
+
+      <SettingsGroup
+        title="Temas exclusivos"
+        footer="Gradientes y atmósferas únicas para toda la app y tus tarjetas compartibles. Conseguilos en tu perfil o con tu membresía."
+      >
+        <div className="p-3.5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            {exclusiveEntries.map(([id, palette]) => {
+              const active = colorPalette === id;
+              const unlocked = unlockedThemeIds.has(id);
+              const catalogItem = COSMETICS_CATALOG.find(
+                (item) => item.category === 'globalTheme' && item.id === id
+              );
+              const badgeText = catalogItem?.includedInTier
+                ? catalogItem.includedInTier.toUpperCase()
+                : catalogItem?.price
+                  ? `${catalogItem.price} pts`
+                  : null;
+
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={(e) => switchExclusiveTheme(id, e)}
+                  aria-pressed={active}
+                  className={`relative flex min-h-[86px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                    !unlocked
+                      ? 'border-[var(--border-subtle)] bg-[var(--surface-inset)] opacity-75 hover:opacity-95'
+                      : active
+                        ? 'border-[var(--accent-fill)] bg-rose-500/10 shadow-sm'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)]'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <div className="flex gap-1">
+                      {palette.preview.map((color, i) => (
+                        <span
+                          key={i}
+                          className="h-3.5 w-3.5 rounded-full border border-black/15 dark:border-white/15"
+                          style={{ backgroundColor: color }}
+                        />
+                      ))}
+                    </div>
+                    {!unlocked ? (
+                      <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+                    ) : active ? (
+                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
+                        <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                      </span>
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="w-full">
+                    <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                      {palette.label}
+                    </p>
+                    {!unlocked && badgeText ? (
+                      <p className="mt-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                        {badgeText}
+                      </p>
+                    ) : null}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </SettingsGroup>
 
       <SettingsSheet

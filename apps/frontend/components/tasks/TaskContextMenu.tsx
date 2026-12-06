@@ -22,6 +22,8 @@ import {
   Camera,
   Brain,
   HeartPulse,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import InlineMetricEditor from '@/components/InlineMetricEditor';
 import {
@@ -75,6 +77,8 @@ export interface TaskContextMenuProps {
     }
   ) => Promise<void>;
   onRequestEdit: (task: ContextTaskTarget) => void;
+  onAskAssistant: (task: ContextTaskTarget) => void;
+  onTogglePrivacy?: (task: ContextTaskTarget, nextPrivate: boolean) => void;
   onConfirmDelete: (task: ContextTaskTarget) => Promise<void>;
 }
 
@@ -93,6 +97,8 @@ export default function TaskContextMenu({
   onChangeStepOverride,
   onQuickChangeMeasurement,
   onRequestEdit,
+  onAskAssistant,
+  onTogglePrivacy,
   onConfirmDelete,
 }: TaskContextMenuProps) {
   const reduceMotion = useReducedMotion();
@@ -610,6 +616,64 @@ export default function TaskContextMenu({
                   />
                   <span className="flex-1 truncate">Editar tarea</span>
                 </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onClose();
+                    onAskAssistant(task);
+                  }}
+                  className="w-full min-h-[44px] px-3 py-2.5 rounded-[18px] flex items-center gap-3 text-left text-[15.5px] font-[450] tracking-[-0.012em] text-[var(--text-primary)] hover:bg-[var(--context-menu-hover)] active:bg-[var(--context-menu-active)] active:scale-[0.985] focus-visible:outline-none focus-visible:bg-[var(--context-menu-hover)] transition-[background-color,transform] duration-150 cursor-pointer"
+                >
+                  <Brain
+                    size={19}
+                    strokeWidth={1.65}
+                    style={{ color: 'var(--context-menu-icon)' }}
+                    className="shrink-0"
+                  />
+                  <span className="flex-1 truncate">Explicar regla con IA</span>
+                </button>
+
+                {task.kind === 'daily' && onTogglePrivacy && (
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={Boolean(task.isPrivate)}
+                    onClick={() => {
+                      onTogglePrivacy(task, !task.isPrivate);
+                      onClose();
+                    }}
+                    className="w-full min-h-[44px] px-3 py-2.5 rounded-[18px] flex items-center gap-3 text-left text-[15.5px] font-[450] tracking-[-0.012em] text-[var(--text-primary)] hover:bg-[var(--context-menu-hover)] active:bg-[var(--context-menu-active)] active:scale-[0.985] focus-visible:outline-none focus-visible:bg-[var(--context-menu-hover)] transition-[background-color,transform] duration-150 cursor-pointer"
+                  >
+                    {task.isPrivate ? (
+                      <Lock
+                        size={19}
+                        strokeWidth={1.65}
+                        style={{ color: 'var(--accent-text)' }}
+                        className="shrink-0"
+                      />
+                    ) : (
+                      <Unlock
+                        size={19}
+                        strokeWidth={1.65}
+                        style={{ color: 'var(--context-menu-icon)' }}
+                        className="shrink-0"
+                      />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="truncate">
+                        {task.isPrivate ? 'Meta privada (activa)' : 'Hacer meta privada'}
+                      </div>
+                      <div
+                        className="text-[11px] truncate"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Tu compañero solo ve si la cumpliste
+                      </div>
+                    </div>
+                  </button>
+                )}
 
                 {/* Separador hairline inset estilo WhatsApp iOS antes de acción destructiva */}
                 <div

@@ -30,6 +30,10 @@ import { buildMealTimestamp, defaultTimeForMealSlot } from '@/lib/utils/mealTime
 import FoodPhotoGrid from '@/components/FoodPhotoGrid';
 import CaloriesBurnedCard from '@/components/CaloriesBurnedCard';
 import MealsPlanCard from '@/components/MealsPlanCard';
+import HydrationCard from '@/components/nutrition/HydrationCard';
+import { FeatureGate } from '@/components/plans/FeatureGate';
+import { AiQuotaPill } from '@/components/plans/AiQuotaPill';
+import { usePlan } from '@/hooks/usePlan';
 import NutritionSkeleton from '@/components/nutrition/NutritionSkeleton';
 import { readDevDataset } from '@/components/dev/DevDatasetPicker';
 import type { DevDataset } from '@/components/dev/DevDatasetPicker';
@@ -112,6 +116,7 @@ function NutritionPageInner() {
   const [isAiRecommendationsOpen, setIsAiRecommendationsOpen] = useState(false);
   const [isStartFastingOpen, setIsStartFastingOpen] = useState(false);
   const [isFastingStatsOpen, setIsFastingStatsOpen] = useState(false);
+  const { hasFeature, openUpgrade } = usePlan();
   const [isReadOnlyTodayOpen, setIsReadOnlyTodayOpen] = useState(false);
   const [routineBuilderDraft, setRoutineBuilderDraft] = useState<{
     name: string;
@@ -456,16 +461,25 @@ function NutritionPageInner() {
 
       {/* Top Header + Date Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-[28px] font-bold leading-[1.12] tracking-[-0.025em] text-[var(--text-primary)]">
             Nutrición
           </h1>
+          <AiQuotaPill />
           {!activeFasting ? (
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setIsStartFastingOpen(true)}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-xs font-bold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                onClick={() => {
+                  if (!hasFeature('intermittentFasting')) {
+                    openUpgrade('El seguimiento de ayuno intermitente requiere el plan Pro.');
+                    return;
+                  }
+                  setIsStartFastingOpen(true);
+                }}
+                className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-xs font-bold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-inset)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                  !hasFeature('intermittentFasting') ? 'grayscale opacity-65' : ''
+                }`}
               >
                 <Flame size={13} className="text-[#b8d420]" aria-hidden="true" />
                 <span>Ayuno</span>
@@ -745,29 +759,31 @@ function NutritionPageInner() {
               )}
 
               {hasMicros ? (
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] font-medium text-[var(--text-muted)] tabular-nums">
-                  {(macros.fiberG ?? 0) > 0 ? (
-                    <span>
-                      Fibra{' '}
-                      {(Math.round((macros.fiberG ?? 0) * 10) / 10).toLocaleString('es-AR', {
-                        maximumFractionDigits: 1,
-                      })}
-                      g
-                    </span>
-                  ) : null}
-                  {(macros.fiberG ?? 0) > 0 && (macros.sugarG ?? 0) > 0 ? (
-                    <span aria-hidden="true">·</span>
-                  ) : null}
-                  {(macros.sugarG ?? 0) > 0 ? (
-                    <span>
-                      Azúcares{' '}
-                      {(Math.round((macros.sugarG ?? 0) * 10) / 10).toLocaleString('es-AR', {
-                        maximumFractionDigits: 1,
-                      })}
-                      g
-                    </span>
-                  ) : null}
-                </div>
+                <FeatureGate feature="detailedMacros" mode="badge">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] font-medium text-[var(--text-muted)] tabular-nums">
+                    {(macros.fiberG ?? 0) > 0 ? (
+                      <span>
+                        Fibra{' '}
+                        {(Math.round((macros.fiberG ?? 0) * 10) / 10).toLocaleString('es-AR', {
+                          maximumFractionDigits: 1,
+                        })}
+                        g
+                      </span>
+                    ) : null}
+                    {(macros.fiberG ?? 0) > 0 && (macros.sugarG ?? 0) > 0 ? (
+                      <span aria-hidden="true">·</span>
+                    ) : null}
+                    {(macros.sugarG ?? 0) > 0 ? (
+                      <span>
+                        Azúcares{' '}
+                        {(Math.round((macros.sugarG ?? 0) * 10) / 10).toLocaleString('es-AR', {
+                          maximumFractionDigits: 1,
+                        })}
+                        g
+                      </span>
+                    ) : null}
+                  </div>
+                </FeatureGate>
               ) : null}
             </div>
           ) : null}
@@ -919,20 +935,38 @@ function NutritionPageInner() {
           onPressSteps={() => openLogStepsSheet(selectedDate)}
         />
 
-        {/* Card 3: Plan de comidas con pills por turno */}
-        <MealsPlanCard
-          meals={allMealsForPlan}
-          activeRoutine={activeRoutine}
-          pendingPlannedItems={pendingPlannedItems}
-          onLogPlannedItem={(item) => void handleLogPlannedItem(item)}
-          onApplyAllPlanned={() => void handleApplyAllPlanned()}
-          onOpenRoutineBuilder={() => {
-            setRoutineBuilderDraft(null);
-            setIsRoutineBuilderOpen(true);
-          }}
-          onOpenAiRecommendations={() => setIsAiRecommendationsOpen(true)}
-          onMealPress={(meal) => setEditingMeal(meals.find((m) => m.id === meal.id)!)}
-        />
+        {/* Card 3: Hidratación detallada con horarios (Pro / Elite) */}
+        <FeatureGate
+          feature="detailedHydration"
+          mode="lock"
+          reason="La hidratación detallada con horarios y tipos de bebida está disponible en el plan Pro."
+        >
+          <HydrationCard
+            selectedDate={selectedDate}
+            isToday={isToday}
+          />
+        </FeatureGate>
+
+        {/* Card 4: Plan de comidas con pills por turno */}
+        <FeatureGate
+          feature="mealRoutines"
+          mode="lock"
+          reason="Las rutinas de comidas y aplicación en 1 toque están disponibles en el plan Pro."
+        >
+          <MealsPlanCard
+            meals={allMealsForPlan}
+            activeRoutine={activeRoutine}
+            pendingPlannedItems={pendingPlannedItems}
+            onLogPlannedItem={(item) => void handleLogPlannedItem(item)}
+            onApplyAllPlanned={() => void handleApplyAllPlanned()}
+            onOpenRoutineBuilder={() => {
+              setRoutineBuilderDraft(null);
+              setIsRoutineBuilderOpen(true);
+            }}
+            onOpenAiRecommendations={() => setIsAiRecommendationsOpen(true)}
+            onMealPress={(meal) => setEditingMeal(meals.find((m) => m.id === meal.id)!)}
+          />
+        </FeatureGate>
       </div>
 
       {isRoutineBuilderOpen ? (

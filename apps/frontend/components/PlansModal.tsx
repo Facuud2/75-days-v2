@@ -144,6 +144,10 @@ export default function PlansModal() {
           measurementType: goal.measurementType || 'boolean',
           targetValue: goal.targetValue ?? 1,
           targetUnit: goal.targetUnit ?? '',
+          binding: goal.binding ?? null,
+          metricSource: goal.metricSource ?? null,
+          sportFilter: goal.sportFilter ?? null,
+          completionOperator: goal.completionOperator ?? 'gte',
         }))
       : DEFAULT_CUSTOM_TASKS
   );
@@ -368,6 +372,10 @@ export default function PlansModal() {
           measurementType,
           targetValue,
           targetUnit,
+          binding,
+          metricSource,
+          sportFilter,
+          completionOperator,
         }) => ({
           id,
           title: title.trim(),
@@ -377,6 +385,10 @@ export default function PlansModal() {
           measurementType: measurementType || 'boolean',
           targetValue: targetValue ?? 1,
           targetUnit: targetUnit?.trim() || null,
+          ...(binding !== undefined ? { binding } : {}),
+          metricSource: metricSource ?? null,
+          sportFilter: sportFilter ?? null,
+          completionOperator: completionOperator ?? 'gte',
         })
       );
 

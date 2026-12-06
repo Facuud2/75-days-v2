@@ -305,3 +305,68 @@ describe('syncWorkoutsToChallengeGoals — protección de días futuros', () => 
     });
   });
 });
+
+describe('computeDailyWorkoutGoalUpdates — planes comunes vs Custom con metricSource manual', () => {
+  it('auto-completa metas booleanas de ejercicio en planes comunes (allowBooleanAutoLink: true) aunque tengan metricSource manual', () => {
+    const updates = computeDailyWorkoutGoalUpdates(
+      [
+        {
+          id: 'w1',
+          sport: 'strength',
+          durationMin: 50,
+          environment: 'gym',
+        },
+      ],
+      [
+        {
+          id: 'g-medium',
+          title: 'Entrenamiento',
+          description: '45 minutos de actividad física.',
+          icon: 'dumbbell',
+          measurementType: 'boolean',
+          targetValue: 1,
+          currentValue: 0,
+          completed: false,
+          metricSource: 'manual',
+        },
+      ],
+      { allowBooleanAutoLink: true }
+    );
+
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({
+      goalId: 'g-medium',
+      completed: true,
+      currentValue: 1,
+    });
+  });
+
+  it('respeta metricSource manual en plan Custom (allowBooleanAutoLink: false)', () => {
+    const updates = computeDailyWorkoutGoalUpdates(
+      [
+        {
+          id: 'w1',
+          sport: 'strength',
+          durationMin: 50,
+          environment: 'gym',
+        },
+      ],
+      [
+        {
+          id: 'g-custom',
+          title: 'Entrenamiento',
+          description: '45 minutos de actividad física.',
+          icon: 'dumbbell',
+          measurementType: 'boolean',
+          targetValue: 1,
+          currentValue: 0,
+          completed: false,
+          metricSource: 'manual',
+        },
+      ],
+      { allowBooleanAutoLink: false }
+    );
+
+    expect(updates).toEqual([]);
+  });
+});

@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import {
+  buildPlanRequiredPayload,
+  getUserPlanTier,
+} from '../../utils/planTier';
+import { getPlanLimit, PLAN_LABELS } from '../../../plans/entitlements';
 
 const RoutineExerciseInputSchema = z
   .object({
@@ -51,6 +56,25 @@ export const createRoutine = async (req: ControllerRequest, res: ControllerRespo
   const parsed = RoutineSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten() });
+  }
+
+  const currentTier = await getUserPlanTier(userId);
+  const maxRoutines = getPlanLimit(currentTier, 'maxWorkoutRoutines');
+  if (Number.isFinite(maxRoutines)) {
+    const existingCount = await prisma.workoutRoutine.count({ where: { userId } });
+    if (existingCount >= maxRoutines) {
+      return res.status(403).json(
+        buildPlanRequiredPayload({
+          code: 'PLAN_LIMIT_REACHED',
+          limitKey: 'maxWorkoutRoutines',
+          currentTier,
+          requiredTier: 'pro',
+          used: existingCount,
+          limit: maxRoutines,
+          message: `El plan ${PLAN_LABELS[currentTier]} permite hasta ${maxRoutines} rutinas. Cambiá a Pro para crear rutinas ilimitadas.`,
+        })
+      );
+    }
   }
 
   const { name, description, sport, exercises } = parsed.data;

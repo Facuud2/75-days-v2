@@ -1,8 +1,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import toast from 'react-hot-toast';
+import {
+  normalizePlanTier,
+  PLAN_LABELS,
+  type PlanTier,
+} from '@/lib/plans/entitlements';
+import { userService, type AiDailyUsage } from '@/lib/api/users';
+import { useAuthStore } from './useAuthStore';
 
 export type NotificationKey = 'daily' | 'streak' | 'achievements' | 'weekly';
-export type PlanId = 'free' | 'pro' | 'elite';
+export type PlanId = PlanTier;
 
 export interface NotificationPreferences {
   daily: boolean;
@@ -13,24 +21,31 @@ export interface NotificationPreferences {
 
 interface SettingsState {
   notifications: NotificationPreferences;
-  selectedPlan: PlanId;
+  selectedPlan: PlanTier;
+  aiUsage: AiDailyUsage | null;
+  isUpdatingPlan: boolean;
   goalStepOverrides: Record<string, number>;
   setNotification: (key: NotificationKey, value: boolean) => void;
   toggleNotification: (key: NotificationKey) => void;
-  setSelectedPlan: (plan: PlanId) => void;
+  setSelectedPlan: (plan: PlanTier | string) => void;
+  setAiUsage: (usage: AiDailyUsage | null) => void;
+  syncPlanFromServer: () => Promise<void>;
+  changePlanTier: (tier: PlanTier) => Promise<void>;
   setGoalStepOverride: (key: string, step: number | null) => void;
 }
 
 export const useSettingsStore = create<SettingsState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       notifications: {
         daily: true,
         streak: true,
         achievements: false,
         weekly: false,
       },
-      selectedPlan: 'free',
+      selectedPlan: 'basico',
+      aiUsage: null,
+      isUpdatingPlan: false,
       goalStepOverrides: {},
       setNotification: (key, value) =>
         set((state) => ({
@@ -43,7 +58,41 @@ export const useSettingsStore = create<SettingsState>()(
             [key]: !state.notifications[key],
           },
         })),
-      setSelectedPlan: (plan) => set({ selectedPlan: plan }),
+      setSelectedPlan: (plan) => set({ selectedPlan: normalizePlanTier(plan) }),
+      setAiUsage: (aiUsage) => set({ aiUsage }),
+      syncPlanFromServer: async () => {
+        if (!useAuthStore.getState().token) return;
+        try {
+          const data = await userService.getPlan();
+          const normalized = normalizePlanTier(data.planTier);
+          set({ selectedPlan: normalized, aiUsage: data.aiUsage });
+          useAuthStore.getState().updateProfile({ planTier: normalized });
+        } catch (error) {
+          console.warn('[useSettingsStore.syncPlanFromServer]', error);
+        }
+      },
+      changePlanTier: async (tier) => {
+        const prevTier = get().selectedPlan;
+        const normalized = normalizePlanTier(tier);
+        set({ selectedPlan: normalized, isUpdatingPlan: true });
+        useAuthStore.getState().updateProfile({ planTier: normalized });
+        try {
+          const data = await userService.updatePlan(normalized);
+          const confirmedTier = normalizePlanTier(data.planTier);
+          set({
+            selectedPlan: confirmedTier,
+            aiUsage: data.aiUsage,
+            isUpdatingPlan: false,
+          });
+          useAuthStore.getState().updateProfile({ planTier: confirmedTier });
+          toast.success(`Plan actualizado a ${PLAN_LABELS[confirmedTier]}`);
+        } catch (error: any) {
+          set({ selectedPlan: prevTier, isUpdatingPlan: false });
+          useAuthStore.getState().updateProfile({ planTier: prevTier });
+          toast.error(error?.message || 'No se pudo cambiar el plan');
+          throw error;
+        }
+      },
       setGoalStepOverride: (key, step) =>
         set((state) => {
           const next = { ...(state.goalStepOverrides || {}) };
@@ -57,7 +106,12 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'settings-preferences-storage',
-      version: 2,
+      version: 3,
+      partialize: (state) => ({
+        notifications: state.notifications,
+        selectedPlan: state.selectedPlan,
+        goalStepOverrides: state.goalStepOverrides,
+      }),
       migrate: (persisted: any) => ({
         notifications: persisted?.notifications ?? {
           daily: true,
@@ -65,7 +119,7 @@ export const useSettingsStore = create<SettingsState>()(
           achievements: false,
           weekly: false,
         },
-        selectedPlan: persisted?.selectedPlan ?? 'free',
+        selectedPlan: normalizePlanTier(persisted?.selectedPlan),
         goalStepOverrides: persisted?.goalStepOverrides ?? {},
       }),
     }

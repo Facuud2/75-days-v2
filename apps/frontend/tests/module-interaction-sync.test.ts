@@ -182,6 +182,109 @@ describe('module-interaction-sync — cross-module fitness, nutrition, quests & 
     expect(resOver.updatedLog?.goals[0].completed).toBe(false);
   });
 
+  it('reverses a custom max-meals goal immediately when the user exceeds its limit', async () => {
+    let meals = [
+      { date: '2026-12-02', calories: 500, proteinG: 20, carbG: 40, fatG: 10, fiberG: 3, sugarG: 2 },
+      { date: '2026-12-02', calories: 600, proteinG: 25, carbG: 50, fatG: 15, fiberG: 4, sugarG: 3 },
+    ];
+    let goalValue = 0;
+    let goalCompleted = false;
+    let logStatus = 'pending';
+    let challengePoints = 0;
+
+    const dailyGoalUpdate = vi.fn(async ({ data }: any) => {
+      goalValue = data.currentValue;
+      goalCompleted = data.completed;
+      return {};
+    });
+    const dailyLogUpdate = vi.fn(async ({ data }: any) => {
+      logStatus = data.status;
+      return {};
+    });
+    const challengeUpdate = vi.fn(async ({ data }: any) => {
+      challengePoints = data.points;
+      return {};
+    });
+    const freshGoal = () => ({
+      id: 'goal-meals',
+      title: 'Límite diario de ingestas',
+      description: 'Control de comidas registradas en el día.',
+      measurementType: 'count',
+      targetValue: 2,
+      targetUnit: 'comidas',
+      completionOperator: 'lte',
+      currentValue: goalValue,
+      completed: goalCompleted,
+    });
+
+    const coreTx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      dailyGoal: { update: dailyGoalUpdate },
+      dailyLog: {
+        findUnique: vi.fn(async () => ({
+          id: 'log-meals',
+          challengeId: 'challenge-meals',
+          date: '2026-12-02',
+          status: logStatus,
+          challenge: { id: 'challenge-meals', points: challengePoints, streak: 0 },
+          goals: [freshGoal()],
+        })),
+        findMany: vi.fn(async () => [{ date: '2026-12-02', status: logStatus }]),
+        update: dailyLogUpdate,
+      },
+      challenge: { update: challengeUpdate },
+    };
+
+    vi.spyOn(dbModule, 'getCorePrisma').mockReturnValue({
+      challenge: {
+        findFirst: vi.fn(async () => ({
+          id: 'challenge-meals',
+          userId: 'u1',
+          difficulty: 'Custom',
+          isActive: true,
+          streak: 0,
+          points: challengePoints,
+          dailyLogs: [
+            {
+              id: 'log-meals',
+              date: '2026-12-02',
+              status: logStatus,
+              goals: [freshGoal()],
+            },
+          ],
+          periodGoals: [],
+        })),
+      },
+      user: { findUnique: vi.fn().mockResolvedValue({ weight: 70 }) },
+      sideQuest: { findMany: vi.fn().mockResolvedValue([]) },
+      $transaction: vi.fn(async (callback: any) => callback(coreTx)),
+    } as any);
+
+    vi.spyOn(dbModule, 'getHealthPrisma').mockReturnValue({
+      userHealthProfile: { findUnique: vi.fn().mockResolvedValue({ dailyCalorieGoal: 2000 }) },
+      mealEntry: { findMany: vi.fn(async () => meals) },
+      workoutEntry: { findMany: vi.fn().mockResolvedValue([]) },
+    } as any);
+
+    const withinLimit = await syncHealthMetricsToGoals({
+      userId: 'u1',
+      date: '2026-12-02',
+      sources: ['nutrition'],
+    });
+    expect(withinLimit.updatedLog?.goals[0]).toMatchObject({ currentValue: 2, completed: true });
+    expect(withinLimit.updatedLog?.status).toBe('success');
+
+    meals = [...meals, { ...meals[0], calories: 450 }];
+    const exceeded = await syncHealthMetricsToGoals({
+      userId: 'u1',
+      date: '2026-12-02',
+      sources: ['nutrition'],
+    });
+    expect(exceeded.updatedLog?.goals[0]).toMatchObject({ currentValue: 3, completed: false });
+    expect(exceeded.updatedLog?.status).toBe('fail');
+    expect(exceeded.challengePoints).toBe(0);
+  });
+
   it('syncHealthMetricsToGoals scopes weekly SideQuest workouts to the current week and updates outdoor steps quest', async () => {
     const mockUpsertLog = vi.fn().mockResolvedValue({});
     const mockTaskUpdate = vi.fn().mockResolvedValue({});

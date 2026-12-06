@@ -61,7 +61,7 @@ describe('useSettingsStore', () => {
         achievements: false,
         weekly: false,
       },
-      selectedPlan: 'free',
+      selectedPlan: 'basico',
     });
   });
 

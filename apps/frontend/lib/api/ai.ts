@@ -1,4 +1,6 @@
 import { apiClient } from './client';
+import type { DynamicMetricSource } from '@/lib/utils/goalInference';
+import type { GoalBinding } from '@/lib/utils/goalBinding';
 
 export type AiCustomTaskIcon =
   | 'utensils'
@@ -30,6 +32,11 @@ export interface AiCustomTask {
   measurementType?: 'boolean' | 'count' | 'numeric';
   targetValue?: number;
   targetUnit?: string;
+  binding?: GoalBinding | null;
+  bindingSummary?: string;
+  metricSource?: DynamicMetricSource | 'manual' | null;
+  sportFilter?: 'walking' | 'running' | 'cycling' | 'swimming' | 'strength' | 'yoga' | null;
+  completionOperator?: 'gte' | 'lte' | 'eq';
   changeType?: 'kept' | 'modified' | 'added';
 }
 
@@ -149,6 +156,7 @@ export interface AiTranscribeResponse {
 export interface AiMealItem {
   id: string;
   name: string;
+  category?: string;
   servingLabel?: string;
   estimatedGrams: number;
   calories: number;
@@ -187,6 +195,65 @@ export interface AiAnalyzeMealResponse {
     fiberG?: number;
     sugarG?: number;
   };
+}
+
+export type TaskAssistantScope = 'daily' | 'period' | 'sidequest';
+
+export interface TaskAssistantContributingRecord {
+  kind: 'workout' | 'meal' | 'meal_item' | 'steps' | 'weight';
+  label: string;
+  date?: string;
+  amount?: number;
+  unit?: string;
+  meta?: string;
+}
+
+export interface TaskAssistantProposal {
+  measurementType?: 'count' | 'numeric';
+  cadence?: 'daily' | 'weekly' | 'monthly';
+  targetValue?: number;
+  targetUnit?: string | null;
+  metricSource: DynamicMetricSource | 'manual';
+  comparison: 'gte' | 'lte' | 'eq';
+  unitScale?: number;
+  sport?: 'walking' | 'running' | 'cycling' | 'swimming' | 'strength' | 'yoga' | null;
+  environment?: string[];
+  foodCategories?: string[];
+  binding: GoalBinding;
+  bindingSummary: string;
+}
+
+export interface AiTaskAssistantRequest {
+  scope: TaskAssistantScope;
+  goalId?: string;
+  questId?: string;
+  message?: string;
+  history?: AiConversationTurn[];
+  timezoneOffset?: number;
+}
+
+export interface AiTaskAssistantResponse {
+  action: 'explain' | 'propose' | 'clarify' | 'locked';
+  assistantMessage: string;
+  question?: string | null;
+  locked: boolean;
+  willConvertToCustom?: boolean;
+  planDifficulty?: string;
+  periodRange?: { startDate: string; endDate: string };
+  task: {
+    id: string;
+    title: string;
+    measurementType: 'boolean' | 'count' | 'numeric';
+    cadence: 'daily' | 'weekly' | 'monthly' | 'once';
+    targetValue: number;
+    targetUnit: string | null;
+    currentValue: number;
+    target: number;
+  };
+  currentBinding: GoalBinding;
+  currentBindingSummary: string;
+  records: TaskAssistantContributingRecord[];
+  proposal?: TaskAssistantProposal | null;
 }
 
 export async function blobToBase64(blob: Blob): Promise<string> {
@@ -232,6 +299,14 @@ export const aiService = {
   },
   analyzeMeal: (payload: AiAnalyzeMealRequest, signal?: AbortSignal) => {
     return apiClient<AiAnalyzeMealResponse>('/ai/analyze-meal', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+      timeoutMs: 45_000,
+    });
+  },
+  assistTaskRule: (payload: AiTaskAssistantRequest, signal?: AbortSignal) => {
+    return apiClient<AiTaskAssistantResponse>('/ai/task-assistant', {
       method: 'POST',
       body: JSON.stringify(payload),
       signal,

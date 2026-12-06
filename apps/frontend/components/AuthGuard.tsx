@@ -79,7 +79,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isHydrated, isAuthenticated, token, user?.id, user?.onboardingCompleted]);
 
-    const isPublicRoute = PUBLIC_ROUTES.includes(pathname);
+    const isPublicRoute = PUBLIC_ROUTES.includes(pathname) || pathname.startsWith('/u/');
     const isAuthRoute = AUTH_ROUTES.includes(pathname);
     const isOnboardingRoute = pathname === '/onboarding';
 

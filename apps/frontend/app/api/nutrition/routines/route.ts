@@ -9,5 +9,8 @@ export async function GET(req: Request, context: any) {
 }
 
 export async function POST(req: Request, context: any) {
-  return handleRoute(req, context, createMealRoutine, { auth: true });
+  return handleRoute(req, context, createMealRoutine, {
+    auth: true,
+    requiredFeature: 'mealRoutines',
+  });
 }

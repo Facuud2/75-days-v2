@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { HEALTH_WORKOUT_XP } from '../../../utils/progression';
+import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { estimateCaloriesBurned } from '../../utils/calorieCalculator';
 import {
   computeExerciseBestStats,
@@ -232,10 +234,22 @@ export const logWorkout = async (
     console.error('[workoutController.logWorkout.goalSync]', syncError);
   }
 
+  let xpAward = null;
+  if (workout.durationMin >= 15) {
+    xpAward = await safeAwardXpEvent({
+      userId,
+      source: 'health_workout',
+      sourceKey: `health_workout:${workout.date}`,
+      baseAmount: HEALTH_WORKOUT_XP,
+      allowCrit: true,
+    });
+  }
+
   return res.status(201).json({
     ...workout,
     personalRecords,
     goalSync,
+    ...(xpAward?.awarded ? { xpAward } : {}),
   });
 };
 

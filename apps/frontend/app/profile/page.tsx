@@ -21,8 +21,12 @@ import type { SideQuest } from '@/store/useQuestStore';
 import { useHealthStore } from '@/store/useHealthStore';
 import { useUIStore } from '@/store/useUIStore';
 import { healthService, Meal } from '@/lib/api/health';
+import { userService, type UserCosmeticsResponse } from '@/lib/api/users';
+import type { CustomizeTab } from '@/components/profile/CustomizeProfileSheet';
 import { syncCoreStores } from '@/lib/api/sync';
 import { getLocalDateString } from '@/lib/utils/date';
+import { computeLevelProgress, type UserProgression } from '@/lib/utils/progression';
+import { getTitleDisplayLabel } from '@/lib/utils/cosmeticsCatalog';
 import {
   formatDecimal,
   formatMemberSince,
@@ -33,11 +37,8 @@ import {
 import ProfileHeader from '@/components/profile/ProfileHeader';
 import ProfileVisualBoard, { type ProfileBoardSection } from '@/components/profile/ProfileVisualBoard';
 import BottomSheet from '@/components/profile/BottomSheet';
-import MembershipSheet, {
-  MEMBERSHIP_STORAGE_KEY,
-  membershipLabel,
-  type MembershipTier,
-} from '@/components/profile/MembershipSheet';
+import { membershipLabel } from '@/components/profile/MembershipSheet';
+import { usePlan } from '@/hooks/usePlan';
 import ProfileChallenges from '@/components/profile/ProfileChallenges';
 import ProfileHealth from '@/components/profile/ProfileHealth';
 import ProfileAchievements from '@/components/profile/ProfileAchievements';
@@ -62,6 +63,9 @@ const LogWorkoutModal = dynamic(() => import('@/components/LogWorkoutModal'), { 
 const SideQuestDetailModal = dynamic(() => import('@/components/SideQuestDetailModal'), { ssr: false });
 const SideQuestsModal = dynamic(() => import('@/components/SideQuestsModal'), { ssr: false });
 const ShareProgressModal = dynamic(() => import('@/components/ShareProgressModal'), { ssr: false });
+const ProgressionSheet = dynamic(() => import('@/components/profile/ProgressionSheet'), { ssr: false });
+const CustomizeProfileSheet = dynamic(() => import('@/components/profile/CustomizeProfileSheet'), { ssr: false });
+const PublicProfileSheet = dynamic(() => import('@/components/profile/PublicProfileSheet'), { ssr: false });
 
 const IS_DEV_BUILD = process.env.NODE_ENV === 'development';
 import type {
@@ -154,20 +158,20 @@ export default function Profile() {
   const [isSideQuestsModalOpen, setIsSideQuestsModalOpen] = useState(false);
   const [isShareProfileOpen, setIsShareProfileOpen] = useState(false);
   const [activeDetailSheet, setActiveDetailSheet] = useState<ProfileBoardSection | null>(null);
-  const [isMembershipSheetOpen, setIsMembershipSheetOpen] = useState(false);
-  const [tier, setTier] = useState<MembershipTier>(() => {
-    if (typeof window === 'undefined') return 'basico';
-    const saved = window.localStorage.getItem(MEMBERSHIP_STORAGE_KEY);
-    return saved === 'pro' || saved === 'elite' || saved === 'basico' ? saved : 'basico';
-  });
+  const [isProgressionSheetOpen, setIsProgressionSheetOpen] = useState(false);
+  const [isCustomizeSheetOpen, setIsCustomizeSheetOpen] = useState(false);
+  const [isPublicProfileSheetOpen, setIsPublicProfileSheetOpen] = useState(false);
+  const [customizeInitialTab, setCustomizeInitialTab] = useState<CustomizeTab>('avatarFrame');
+  const [cosmeticsState, setCosmeticsState] = useState<UserCosmeticsResponse | null>(null);
+  const { tier, openUpgrade } = usePlan();
 
-  const handleSelectTier = useCallback((nextTier: MembershipTier) => {
-    setTier(nextTier);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(MEMBERSHIP_STORAGE_KEY, nextTier);
-    }
-    toast.success(`Plan actualizado a ${membershipLabel(nextTier)}.`);
-  }, []);
+  const refreshCosmetics = useCallback(() => {
+    if (!user) return;
+    userService
+      .getCosmetics()
+      .then((res) => setCosmeticsState(res))
+      .catch(() => {});
+  }, [user]);
 
   const [isLogMealModalOpen, setIsLogMealModalOpen] = useState(false);
   const [isLogWorkoutModalOpen, setIsLogWorkoutModalOpen] = useState(false);
@@ -189,10 +193,21 @@ export default function Profile() {
   useEffect(() => {
     // Fase 2 (Patrón /api/sync): 1 petición unificada a :3001 + 1 petición unificada a :3002 en paralelo
     fetchProfile();
+    refreshCosmetics();
 
-    // Manejo de callbacks de Strava OAuth
+    // Manejo de callbacks de Strava OAuth y acceso directo a personalización
     let cancelled = false;
     const urlParams = new URLSearchParams(window.location.search);
+    const customizeParam = urlParams.get('customize') as CustomizeTab | null;
+    if (customizeParam) {
+      queueMicrotask(() => {
+        if (!cancelled) {
+          setCustomizeInitialTab(customizeParam);
+          setIsCustomizeSheetOpen(true);
+        }
+      });
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
     if (urlParams.get('strava') === 'success') {
       setStravaConnected(true);
       window.history.replaceState({}, document.title, window.location.pathname);
@@ -271,7 +286,8 @@ export default function Profile() {
      router.replace('/login');
    };
 
-  const level = Math.floor((safeNumber(points) ?? 0) / 100) + 1;
+  const progression: UserProgression | null = profileData?.progression ?? null;
+  const level = progression?.level ?? computeLevelProgress(safeNumber(points) ?? 0).level;
   const memberSince = formatMemberSince(profileData?.user.registeredAt);
 
   const todayGoals: Goal[] =
@@ -437,6 +453,61 @@ export default function Profile() {
 
   if (isInitialLoading) return <ProfileSkeleton />;
 
+  const effectiveCosmetics =
+    cosmeticsState?.equipped ?? profileData?.cosmetics?.equipped ?? null;
+
+  const pinnedKeys = effectiveCosmetics?.pinnedAchievementCodes ?? [];
+  const pinnedAchievementsList = (() => {
+    if (pinnedKeys.length === 0) return [];
+    const unlockedList = activeAchievements.filter((a) => a.unlocked);
+    const byCode = new Map(
+      unlockedList.filter((a) => a.code).map((a) => [a.code as string, a])
+    );
+    const byTitle = new Map(unlockedList.map((a) => [a.title, a]));
+    return pinnedKeys
+      .map((key) => byCode.get(key) ?? byTitle.get(key))
+      .filter((a): a is ProfileAchievement => Boolean(a))
+      .map((a) => ({ code: a.code, title: a.title, icon: a.icon ?? '🏆', tier: a.tier }));
+  })();
+
+  const handleTogglePinAchievement = async (achievement: ProfileAchievement) => {
+    if (!achievement.unlocked) return;
+    const pinKey = achievement.code || achievement.title;
+    const current = effectiveCosmetics?.pinnedAchievementCodes ?? [];
+    const exists =
+      current.includes(pinKey) ||
+      (achievement.code ? current.includes(achievement.title) : false);
+    if (!exists && current.length >= 3) {
+      toast.error('Podés fijar hasta 3 insignias en tu vitrina.');
+      return;
+    }
+    const nextPins = exists
+      ? current.filter((k) => k !== pinKey && k !== achievement.title)
+      : [...current, pinKey];
+    try {
+      const updated = await userService.equipCosmetics({
+        pinnedAchievementCodes: nextPins,
+      });
+      setCosmeticsState(updated);
+      useHealthStore.setState((state) => ({
+        profileData: state.profileData
+          ? {
+              ...state.profileData,
+              cosmetics: {
+                ...state.profileData.cosmetics,
+                equipped: updated.equipped,
+                ownedIds: updated.ownedIds,
+                cosmeticPoints: updated.cosmeticPoints,
+              },
+            }
+          : state.profileData,
+      }));
+      toast.success(exists ? 'Insignia quitada de tu vitrina.' : 'Insignia fijada en tu perfil.');
+    } catch (error: any) {
+      toast.error(error?.message || 'No pudimos actualizar tu vitrina.');
+    }
+  };
+
   return (
     <div className="pv2-page mx-auto w-full max-w-5xl pb-6">
       <div className="lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-8">
@@ -446,6 +517,14 @@ export default function Profile() {
             avatarUrl={user.avatarUrl}
             bannerUrl={user.bannerUrl}
             level={level}
+            progression={progression}
+            cosmetics={effectiveCosmetics}
+            cosmeticPoints={
+              cosmeticsState?.cosmeticPoints ??
+              progression?.cosmeticPoints ??
+              profileData?.user.cosmeticPoints
+            }
+            pinnedAchievements={pinnedAchievementsList}
             memberSince={memberSince}
             quote={user.profileQuote}
             tier={tier}
@@ -454,7 +533,12 @@ export default function Profile() {
             onShare={() => setIsShareProfileOpen(true)}
             onAvatar={() => setProfileEditMode('avatar')}
             onBanner={() => setProfileEditMode('banner')}
-            onOpenMembership={() => setIsMembershipSheetOpen(true)}
+            onOpenMembership={() => openUpgrade()}
+            onOpenProgression={() => setIsProgressionSheetOpen(true)}
+            onOpenCustomize={() => {
+              setCustomizeInitialTab('avatarFrame');
+              setIsCustomizeSheetOpen(true);
+            }}
             onStatClick={(section) => setActiveDetailSheet(section)}
             loading={headerLoading}
           />
@@ -511,7 +595,7 @@ export default function Profile() {
 
               <button
                 type="button"
-                onClick={() => setIsMembershipSheetOpen(true)}
+                onClick={() => openUpgrade()}
                 className="pv2-row pv2-row--interactive border-b"
                 style={{ borderColor: 'var(--divider)', color: 'var(--text-primary)' }}
               >
@@ -609,13 +693,6 @@ export default function Profile() {
         />
       </BottomSheet>
 
-      <MembershipSheet
-        open={isMembershipSheetOpen}
-        onClose={() => setIsMembershipSheetOpen(false)}
-        currentTier={tier}
-        onSelectTier={handleSelectTier}
-      />
-
       {/* break-ui · selector de datasets (sólo dev) */}
       {IS_DEV_BUILD && (
         <DevDatasetPicker
@@ -629,7 +706,49 @@ export default function Profile() {
         open={isEditMenuOpen}
         onClose={() => setIsEditMenuOpen(false)}
         onSelect={handleEditSelect}
+        onOpenCustomize={() => {
+          setCustomizeInitialTab('avatarFrame');
+          setIsCustomizeSheetOpen(true);
+        }}
+        onOpenPublicProfile={() => setIsPublicProfileSheetOpen(true)}
       />
+
+      {isPublicProfileSheetOpen ? (
+        <PublicProfileSheet
+          open={isPublicProfileSheetOpen}
+          onClose={() => setIsPublicProfileSheetOpen(false)}
+          initialSettings={
+            profileData?.publicProfile ?? {
+              enabled: false,
+              handle: null,
+              showChallenge: true,
+            }
+          }
+          suggestedName={displayName}
+          onSaved={(nextPublic) => {
+            useHealthStore.setState((state) => ({
+              profileData: state.profileData
+                ? { ...state.profileData, publicProfile: nextPublic }
+                : state.profileData,
+            }));
+          }}
+        />
+      ) : null}
+
+      {isCustomizeSheetOpen ? (
+        <CustomizeProfileSheet
+          open={isCustomizeSheetOpen}
+          onClose={() => setIsCustomizeSheetOpen(false)}
+          initialTab={customizeInitialTab}
+          userName={displayName}
+          avatarUrl={user.avatarUrl}
+          bannerUrl={user.bannerUrl}
+          cosmeticsState={cosmeticsState}
+          onCosmeticsUpdated={(next) => {
+            setCosmeticsState(next);
+          }}
+        />
+      ) : null}
 
       {isActivitiesSheetOpen && (
         <ActivitiesSheet
@@ -650,6 +769,8 @@ export default function Profile() {
           open={isAchievementsSheetOpen}
           onClose={() => setIsAchievementsSheetOpen(false)}
           achievements={achievements}
+          pinnedCodes={effectiveCosmetics?.pinnedAchievementCodes ?? []}
+          onTogglePin={handleTogglePinAchievement}
         />
       )}
 
@@ -741,6 +862,22 @@ export default function Profile() {
         <SideQuestDetailModal quest={selectedSideQuest} onClose={() => setSelectedSideQuest(null)} />
       ) : null}
 
+      {isProgressionSheetOpen ? (
+        <ProgressionSheet
+          open={isProgressionSheetOpen}
+          onClose={() => setIsProgressionSheetOpen(false)}
+          progression={progression}
+          today={today}
+          onProgressionUpdated={(nextProgression) => {
+            useHealthStore.setState((state) => ({
+              profileData: state.profileData
+                ? { ...state.profileData, progression: nextProgression }
+                : state.profileData,
+            }));
+          }}
+        />
+      ) : null}
+
       {isShareProfileOpen ? (
         <ShareProgressModal
           open={isShareProfileOpen}
@@ -756,6 +893,41 @@ export default function Profile() {
             challengesCompleted: activeChallenge.challengesCompleted,
             unlockedAchievements: unlockedCount,
             totalAchievements: activeAchievements.length,
+            publicProfileUrl:
+              profileData?.publicProfile?.enabled &&
+              profileData.publicProfile.handle &&
+              typeof window !== 'undefined'
+                ? `${window.location.origin}/u/${profileData.publicProfile.handle}`
+                : null,
+            cosmetics: {
+              avatarFrame: effectiveCosmetics?.avatarFrame ?? 'neon-ring',
+              cardFinish: effectiveCosmetics?.cardFinish ?? 'matte',
+              levelTitle:
+                getTitleDisplayLabel(effectiveCosmetics?.title) ??
+                progression?.rankTitle ??
+                null,
+            },
+            featuredPins: (pinnedAchievementsList.length > 0
+              ? pinnedAchievementsList
+              : activeAchievements
+                  .filter((a) => a.unlocked)
+                  .slice(0, 3)
+                  .map((a) => ({ title: a.title, tier: a.tier }))
+            ).map((pin, idx) => ({
+              label: pin.title,
+              tone:
+                pin.tier === 'platinum'
+                  ? 'rose'
+                  : pin.tier === 'gold'
+                    ? 'amber'
+                    : pin.tier === 'silver' || pin.tier === 'bronze'
+                      ? 'emerald'
+                      : idx === 0
+                        ? 'emerald'
+                        : idx === 1
+                          ? 'amber'
+                          : 'rose',
+            })),
           }}
         />
       ) : null}

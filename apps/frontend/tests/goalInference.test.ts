@@ -83,6 +83,18 @@ describe('goalInference', () => {
     });
   });
 
+  it('links logged meal counts to nutrition without mistaking cooking for meal logging', () => {
+    expect(inferGoalMeasurement('No comer más de 2 comidas registradas por día')).toMatchObject({
+      cadence: 'daily',
+      measurementType: 'count',
+      targetValue: 2,
+      targetUnit: 'comidas',
+      metricSource: 'nutrition_meals',
+    });
+
+    expect(inferGoalMeasurement('Cocinar 3 comidas por semana')?.metricSource).toBeNull();
+  });
+
   it('infers weight and nutrition macro goals', () => {
     expect(inferGoalMeasurement('Bajar 3 kg')).toMatchObject({
       measurementType: 'numeric',

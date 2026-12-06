@@ -13,6 +13,7 @@ interface ProfileAchievementsProps {
 }
 
 function achievementUnit(achievement: ProfileAchievement): string {
+  if (achievement.unit) return achievement.unit;
   const title = (achievement.title || '').toLowerCase();
   if (title.includes('peso') || title.includes('transformación') || title.includes('kg')) return 'kg';
   if (title.includes('racha') || title.includes('día') || title.includes('constancia')) return 'días';
@@ -26,6 +27,15 @@ function missingUnit(achievement: ProfileAchievement): string {
   if (missing !== 1) return unit;
   if (unit === 'días') return 'día';
   if (unit === 'pasos') return 'paso';
+  if (unit === 'sesiones') return 'sesión';
+  if (unit === 'misiones') return 'misión';
+  if (unit === 'victorias') return 'victoria';
+  if (unit === 'comidas') return 'comida';
+  if (unit === 'ayunos') return 'ayuno';
+  if (unit === 'retos') return 'reto';
+  if (unit === 'metas') return 'meta';
+  if (unit === 'registros') return 'registro';
+  if (unit === 'entornos') return 'entorno';
   return unit;
 }
 
@@ -113,7 +123,14 @@ export default function ProfileAchievements({ achievements, loading = false, onO
                   ) : null}
                 </span>
                 <span className="shrink-0 text-right">
-                  <CheckCircle2 size={15} strokeWidth={1.5} style={{ color: 'var(--status-success)' }} aria-hidden="true" />
+                  <span className="inline-flex items-center justify-end gap-1">
+                    {achievement.xpReward ? (
+                      <span className="text-[11px] font-semibold" style={{ color: 'var(--accent-text)' }}>
+                        +{formatInteger(achievement.xpReward)} XP
+                      </span>
+                    ) : null}
+                    <CheckCircle2 size={15} strokeWidth={1.5} style={{ color: 'var(--status-success)' }} aria-hidden="true" />
+                  </span>
                   {achievement.unlockedAt ? (
                     <span className="pv2-mono mt-0.5 block text-[11px]" style={{ color: 'var(--text-muted)' }}>
                       {formatShortDate(achievement.unlockedAt)}
@@ -157,7 +174,10 @@ export default function ProfileAchievements({ achievements, loading = false, onO
           />
 
           <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-            Te faltan {formatInteger(Math.max(0, next.total - next.progress))} {missingUnit(next)} para desbloquearlo.
+            {(() => {
+              const missing = Math.max(0, next.total - next.progress);
+              return `${missing === 1 ? 'Te falta' : 'Te faltan'} ${formatInteger(missing)} ${missingUnit(next)} para desbloquearlo.`;
+            })()}
           </p>
         </div>
       ) : (

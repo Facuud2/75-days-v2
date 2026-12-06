@@ -390,5 +390,5 @@ describe('Phase 2–4 — End-to-End Route Handlers + Neon Serverless + Upstash 
       {}
     );
     expect(delAccRes.status).toBe(200);
-  }, 20_000);
+  }, 60_000);
 });

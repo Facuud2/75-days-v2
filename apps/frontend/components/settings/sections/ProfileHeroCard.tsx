@@ -17,7 +17,7 @@ interface ProfileHeroCardProps {
 }
 
 const PLAN_LABELS: Record<PlanId, string> = {
-  free: 'Plan Gratuito',
+  basico: 'Plan Básico',
   pro: 'Pro',
   elite: 'Elite',
 };

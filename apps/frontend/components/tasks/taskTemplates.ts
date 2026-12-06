@@ -5,6 +5,10 @@ import type {
   GoalTemplate,
   PeriodGoalProgress,
 } from '@/store/useChallengeStore';
+import {
+  bindingToLegacyFields,
+  type GoalBinding,
+} from '@/lib/utils/goalBinding';
 
 export interface ContextTaskTarget {
   kind: 'daily' | 'period';
@@ -17,19 +21,31 @@ export interface ContextTaskTarget {
   measurementType: GoalMeasurementType;
   targetValue: number;
   targetUnit?: string | null;
+  binding?: GoalBinding | null;
+  metricSource?: GoalTemplate['metricSource'];
+  sportFilter?: GoalTemplate['sportFilter'];
+  completionOperator?: 'gte' | 'lte' | 'eq';
   currentValue: number;
   completed: boolean;
   isFailed?: boolean;
   periodNumber?: number;
+  isPrivate?: boolean;
 }
 
 export interface TaskEditPatch {
   title: string;
   description: string;
   icon: string;
+  cadence?: GoalCadence;
   measurementType: GoalMeasurementType;
   targetValue: number;
   targetUnit: string | null;
+  /** Cuando se define, reemplaza la regla de la tarea; `null` la deja sin binding explícito. */
+  binding?: GoalBinding | null;
+  metricSource?: GoalTemplate['metricSource'];
+  sportFilter?: GoalTemplate['sportFilter'];
+  completionOperator?: 'gte' | 'lte' | 'eq';
+  isPrivate?: boolean;
 }
 
 export function dailyGoalToContextTarget(goal: Goal): ContextTaskTarget {
@@ -57,9 +73,14 @@ export function dailyGoalToContextTarget(goal: Goal): ContextTaskTarget {
     measurementType,
     targetValue,
     targetUnit: goal.targetUnit ?? null,
+    binding: goal.binding ?? null,
+    metricSource: goal.metricSource ?? null,
+    sportFilter: goal.sportFilter ?? null,
+    completionOperator: goal.completionOperator ?? 'gte',
     currentValue,
     completed: Boolean(goal.completed),
     isFailed: false,
+    isPrivate: Boolean(goal.isPrivate),
   };
 }
 
@@ -83,6 +104,10 @@ export function periodGoalToContextTarget(pg: PeriodGoalProgress): ContextTaskTa
     measurementType,
     targetValue,
     targetUnit: pg.targetUnit ?? null,
+    binding: pg.binding ?? null,
+    metricSource: pg.metricSource ?? null,
+    sportFilter: pg.sportFilter ?? null,
+    completionOperator: pg.completionOperator ?? 'gte',
     currentValue,
     completed: pg.status === 'success',
     isFailed: pg.status === 'fail',
@@ -138,6 +163,10 @@ export function buildUpdatedGoalTemplates(params: {
           targetValue:
             typeof tpl.targetValue === 'number' && tpl.targetValue > 0 ? tpl.targetValue : 1,
           targetUnit: tpl.targetUnit ?? null,
+          binding: tpl.binding ?? null,
+          metricSource: tpl.metricSource ?? null,
+          sportFilter: tpl.sportFilter ?? null,
+          completionOperator: tpl.completionOperator ?? 'gte',
           order: typeof tpl.order === 'number' ? tpl.order : idx,
         }))
       : [
@@ -151,6 +180,10 @@ export function buildUpdatedGoalTemplates(params: {
             targetValue:
               typeof g.targetValue === 'number' && g.targetValue > 0 ? g.targetValue : 1,
             targetUnit: g.targetUnit ?? null,
+            binding: g.binding ?? null,
+            metricSource: g.metricSource ?? null,
+            sportFilter: g.sportFilter ?? null,
+            completionOperator: g.completionOperator ?? 'gte',
             order: idx,
           })),
           ...fallbackPeriodGoals.map((pg, idx) => ({
@@ -162,6 +195,10 @@ export function buildUpdatedGoalTemplates(params: {
             measurementType: pg.measurementType,
             targetValue: pg.targetValue > 0 ? pg.targetValue : 1,
             targetUnit: pg.targetUnit ?? null,
+            binding: pg.binding ?? null,
+            metricSource: pg.metricSource ?? null,
+            sportFilter: pg.sportFilter ?? null,
+            completionOperator: pg.completionOperator ?? 'gte',
             order: fallbackDailyGoals.length + idx,
           })),
         ];
@@ -193,9 +230,33 @@ export function buildUpdatedGoalTemplates(params: {
           title: patch.title.trim(),
           description: patch.description.trim(),
           icon: patch.icon || tpl.icon || 'target',
+          cadence: patch.cadence ?? tpl.cadence,
           measurementType: patch.measurementType,
           targetValue: normalizedTarget,
           targetUnit: isBool ? null : patch.targetUnit?.trim() || null,
+          ...(patch.binding !== undefined
+            ? patch.binding
+              ? {
+                  binding: patch.binding,
+                  ...bindingToLegacyFields(patch.binding),
+                }
+              : {
+                  binding: null,
+                  metricSource: 'manual',
+                  sportFilter: null,
+                  completionOperator: patch.completionOperator ?? 'gte',
+                }
+            : {
+                ...(patch.metricSource !== undefined
+                  ? { metricSource: patch.metricSource }
+                  : {}),
+                ...(patch.sportFilter !== undefined
+                  ? { sportFilter: patch.sportFilter }
+                  : {}),
+                ...(patch.completionOperator !== undefined
+                  ? { completionOperator: patch.completionOperator }
+                  : {}),
+              }),
         }
       : tpl
   );

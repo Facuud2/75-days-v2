@@ -7,6 +7,8 @@ import { useQuestStore } from '@/store/useQuestStore';
 import { useUIStore } from '@/store/useUIStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useHealthStore } from '@/store/useHealthStore';
+import { useSquadStore } from '@/store/useSquadStore';
+import Link from 'next/link';
 import {
   classifyExerciseGoal,
   estimateWorkoutStepsForSync,
@@ -23,6 +25,7 @@ import {
   type SimpleRect,
   type TaskEditPatch,
 } from '@/components/tasks/taskTemplates';
+import type { AssistantTarget as RuleAssistantTarget } from '@/components/tasks/TaskRuleAssistant';
 import { getGoalStepKey } from '@/lib/utils/goalInference';
 import toast from 'react-hot-toast';
 import dynamic from 'next/dynamic';
@@ -47,12 +50,17 @@ import {
   Plus,
   Scale,
   Share2,
+  Swords,
   ChevronRight,
   Flame,
   Footprints,
+  Bot,
+  Lock,
 } from 'lucide-react';
 import { computeFastingClock, formatDurationShort } from '@/lib/utils/fasting';
 import { useRouter } from 'next/navigation';
+import { usePlan } from '@/hooks/usePlan';
+import { PLAN_LABELS } from '@/lib/plans/entitlements';
 import { DEFAULT_GOALS } from '@/lib/constants/plans';
 import { syncCoreStores } from '@/lib/api/sync';
 import { isTutorialPending, markTutorialSeen } from '@/lib/tutorial';
@@ -68,6 +76,7 @@ const OnboardingTutorial = dynamic(() => import('@/components/OnboardingTutorial
 const ShareProgressModal = dynamic(() => import('@/components/ShareProgressModal'), { ssr: false });
 const TaskContextMenu = dynamic(() => import('@/components/tasks/TaskContextMenu'), { ssr: false });
 const EditTaskSheet = dynamic(() => import('@/components/tasks/EditTaskSheet'), { ssr: false });
+const TaskRuleAssistant = dynamic(() => import('@/components/tasks/TaskRuleAssistant'), { ssr: false });
 
 type TabView = 'plan' | 'missions';
 
@@ -130,8 +139,11 @@ export default function Dashboard() {
     logPeriodGoalProgress,
     fetchCurrentChallenge,
     checkDailyReset,
+    toggleGoalPrivacy,
     isLoading: isChallengeLoading
   } = useChallengeStore();
+  const squad = useSquadStore((s) => s.squad);
+  const fetchSquad = useSquadStore((s) => s.fetchSquad);
   const { goalStepOverrides, setGoalStepOverride } = useSettingsStore();
   const {
     quests,
@@ -160,6 +172,10 @@ export default function Dashboard() {
   );
 
   useEffect(() => {
+    fetchSquad();
+  }, [fetchSquad]);
+
+  useEffect(() => {
     if (!user || !isActive) return;
     void fetchProfileBundle(todayStr, { skipCoreProfile: true });
     void fetchFastingOverview();
@@ -185,6 +201,8 @@ export default function Dashboard() {
   );
   const [isSideQuestsModalOpen, setIsSideQuestsModalOpen] = useState(false);
   const [selectedSideQuest, setSelectedSideQuest] = useState<any>(null);
+  const { tier: currentPlanTier, getLimit, openUpgrade } = usePlan();
+  const maxActiveSideQuests = getLimit('maxActiveSideQuests');
   const [activeTab, setActiveTab] = useState<TabView>('plan');
   const [shareModal, setShareModal] = useState<{ open: boolean; initialKind: ShareCardKind }>({
     open: false,
@@ -196,6 +214,9 @@ export default function Dashboard() {
     rect: SimpleRect;
   } | null>(null);
   const [editingTask, setEditingTask] = useState<ContextTaskTarget | null>(null);
+  const [isRuleAssistantOpen, setIsRuleAssistantOpen] = useState(false);
+  const [ruleAssistantTarget, setRuleAssistantTarget] =
+    useState<RuleAssistantTarget | null>(null);
 
   const openTaskContextMenu = useCallback(
     (kind: 'daily' | 'period', id: string, rect: DOMRect) => {
@@ -267,6 +288,10 @@ export default function Dashboard() {
           : 0;
     const isQuantified = measurementType !== 'boolean';
     const pct = Math.min(100, Math.round((currentValue / targetValue) * 100));
+    const isFailed =
+      isQuantified &&
+      goal.completionOperator === 'lte' &&
+      currentValue > targetValue;
     const step = getSmartStep(measurementType, targetValue);
     const isTemplatePlaceholder = String(goal.id).startsWith('template-');
 
@@ -421,6 +446,7 @@ export default function Dashboard() {
               measurementType={measurementType}
               stepOverride={customStep}
               isCompleted={goal.completed}
+              isFailed={isFailed}
               compact
               onDelta={(delta) =>
                 void logDailyGoalProgress(todayStr, goal.id, { delta }).catch(() => {})
@@ -442,6 +468,7 @@ export default function Dashboard() {
     const targetValue = typeof pg.targetValue === 'number' && pg.targetValue > 0 ? pg.targetValue : 1;
     const currentValue = typeof pg.currentValue === 'number' ? pg.currentValue : 0;
     const pct = Math.min(100, Math.round((currentValue / targetValue) * 100));
+    const isOverLimit = isFailed && currentValue > targetValue;
     const step = getSmartStep(pg.measurementType, targetValue);
 
     const handleToggle = () => {
@@ -542,7 +569,7 @@ export default function Dashboard() {
               measurementType={pg.measurementType}
               stepOverride={customStep}
               isCompleted={isCompleted}
-              isFailed={isFailed}
+              isFailed={isOverLimit}
               compact
               onDelta={(delta) => {
                 if (isFailed) return;
@@ -1072,6 +1099,44 @@ export default function Dashboard() {
           </div>
         </section>
 
+        {/* Compact Squad Duel Card */}
+        <Link
+          href="/squad"
+          className="block rounded-2xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 hover:bg-[var(--surface-raised)] transition-colors"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
+              >
+                <Swords size={16} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-[var(--text-primary)] truncate">
+                  {squad ? squad.name : 'Duelo de hoy'}
+                </p>
+                {!squad ? (
+                  <p className="text-[11px] text-[var(--text-muted)] truncate">
+                    Competí 1v1 con un amigo →
+                  </p>
+                ) : squad.members.length < 2 ? (
+                  <p className="text-[11px] text-[var(--text-muted)] truncate">
+                    Esperando compañero · Código: <span className="font-mono font-bold">{squad.inviteCode}</span>
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-[var(--text-muted)] truncate tabular-nums">
+                    {squad.members
+                      .map((m) => `#${m.rank} ${m.isSelf ? 'Vos' : m.name.split(' ')[0]} ${m.completionPct}%`)
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[var(--text-muted)] shrink-0" aria-hidden="true" />
+          </div>
+        </Link>
+
       </div>
 
       {/* Right Column */}
@@ -1225,94 +1290,148 @@ export default function Dashboard() {
                     </div>
                   </div>
                   <div className="space-y-2.5 sm:space-y-3">
-                    {activeQuests.map(quest => {
-                      const todayDone = isQuestDoneToday(quest);
-                      const tasks = quest.currentRun?.tasks ?? [];
-                      const doneTasks = tasks.filter(t => t.completed).length;
-                      const currentQuestDay = quest.currentRun?.currentDay ?? Math.max(1, quest.progress || 1);
-                      const singleSimpleDailyTask =
-                        tasks.length === 1 &&
-                        tasks[0].frequency === 'daily' &&
-                        (!tasks[0].periodTarget || tasks[0].periodTarget <= 1)
-                          ? tasks[0]
-                          : null;
-                      const canQuickToggle = Boolean(singleSimpleDailyTask) || tasks.length === 0;
+                    {(() => {
+                      const allowedActiveQuestIds = Number.isFinite(maxActiveSideQuests)
+                        ? new Set(
+                            [...activeQuests]
+                              .sort((a, b) =>
+                                String(a.startedAt ?? '').localeCompare(String(b.startedAt ?? ''))
+                              )
+                              .slice(0, maxActiveSideQuests)
+                              .map((q) => q.id)
+                          )
+                        : null;
+                      const nextQuestTierLabel =
+                        currentPlanTier === 'basico' ? PLAN_LABELS.pro : PLAN_LABELS.elite;
 
-                      const handleQuickAction = (e: React.MouseEvent) => {
-                        e.stopPropagation();
-                        if (singleSimpleDailyTask) {
-                          void toggleTask(quest.id, singleSimpleDailyTask.id, 'toggle');
-                        } else if (tasks.length === 0) {
-                          void progressQuest(quest.id);
-                        } else {
-                          setSelectedSideQuest(quest);
-                        }
-                      };
+                      return activeQuests.map(quest => {
+                        const isQuestLocked =
+                          allowedActiveQuestIds !== null && !allowedActiveQuestIds.has(quest.id);
+                        const handleQuestLocked = () =>
+                          openUpgrade(
+                            `Tu plan ${PLAN_LABELS[currentPlanTier]} permite hasta ${maxActiveSideQuests} misiones secundarias activas. Cambiá a ${nextQuestTierLabel} para reactivarla.`
+                          );
+                        const todayDone = isQuestDoneToday(quest);
+                        const tasks = quest.currentRun?.tasks ?? [];
+                        const doneTasks = tasks.filter(t => t.completed).length;
+                        const currentQuestDay = quest.currentRun?.currentDay ?? Math.max(1, quest.progress || 1);
+                        const singleSimpleDailyTask =
+                          tasks.length === 1 &&
+                          tasks[0].frequency === 'daily' &&
+                          (!tasks[0].periodTarget || tasks[0].periodTarget <= 1)
+                            ? tasks[0]
+                            : null;
+                        const canQuickToggle = Boolean(singleSimpleDailyTask) || tasks.length === 0;
 
-                      return (
-                        <div
-                          key={quest.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setSelectedSideQuest(quest)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setSelectedSideQuest(quest);
+                        const handleQuickAction = (e: React.MouseEvent) => {
+                          e.stopPropagation();
+                          if (isQuestLocked) {
+                            handleQuestLocked();
+                            return;
+                          }
+                          if (singleSimpleDailyTask) {
+                            void toggleTask(quest.id, singleSimpleDailyTask.id, 'toggle');
+                          } else if (tasks.length === 0) {
+                            void progressQuest(quest.id);
+                          } else {
+                            setSelectedSideQuest(quest);
+                          }
+                        };
+
+                        return (
+                          <div
+                            key={quest.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() =>
+                              isQuestLocked ? handleQuestLocked() : setSelectedSideQuest(quest)
                             }
-                          }}
-                          aria-haspopup="dialog"
-                          aria-label={`Misión secundaria ${quest.title}: día ${currentQuestDay} de ${quest.durationDays}, ${todayDone ? 'completada hoy' : 'pendiente hoy'}`}
-                          className={`group cursor-pointer w-full text-left border rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center gap-3 sm:gap-4 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-amber-400 focus-visible:outline-offset-2 ${todayDone
-                            ? 'border-emerald-500/35 bg-emerald-500/[0.08] hover:border-emerald-400/55'
-                            : 'border-amber-500/30 bg-amber-500/[0.06] hover:border-amber-400/55 hover:bg-amber-500/[0.10]'
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                if (isQuestLocked) handleQuestLocked();
+                                else setSelectedSideQuest(quest);
+                              }
+                            }}
+                            aria-haspopup="dialog"
+                            aria-label={`Misión secundaria ${quest.title}: día ${currentQuestDay} de ${quest.durationDays}, ${isQuestLocked ? `bloqueada en plan ${PLAN_LABELS[currentPlanTier]}` : todayDone ? 'completada hoy' : 'pendiente hoy'}`}
+                            className={`group cursor-pointer w-full text-left border rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center gap-3 sm:gap-4 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-amber-400 focus-visible:outline-offset-2 ${
+                              isQuestLocked
+                                ? 'border-[var(--border-subtle)] bg-[var(--surface-inset)] grayscale opacity-60'
+                                : todayDone
+                                  ? 'border-emerald-500/35 bg-emerald-500/[0.08] hover:border-emerald-400/55'
+                                  : 'border-amber-500/30 bg-amber-500/[0.06] hover:border-amber-400/55 hover:bg-amber-500/[0.10]'
                             }`}
-                        >
-                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${todayDone
-                            ? 'bg-emerald-500/20 text-emerald-400'
-                            : 'bg-amber-500/15 text-amber-400'
-                            }`}>
-                            <Trophy size={19} strokeWidth={1.75} />
-                          </div>
-
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className={`font-semibold text-sm sm:text-base truncate transition-colors ${todayDone ? 'text-[var(--text-secondary)] line-through' : 'text-[var(--text-primary)]'}`}>
-                                {quest.title}
-                              </h3>
-                              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${todayDone
-                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                }`}>
-                                {todayDone ? 'Hoy listo' : 'Pendiente hoy'}
-                              </span>
+                          >
+                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${todayDone
+                              ? 'bg-emerald-500/20 text-emerald-400'
+                              : 'bg-amber-500/15 text-amber-400'
+                              }`}>
+                              {isQuestLocked ? (
+                                <Lock size={17} strokeWidth={2} />
+                              ) : (
+                                <Trophy size={19} strokeWidth={1.75} />
+                              )}
                             </div>
-                            <p className="text-xs text-[var(--text-muted)] mt-0.5 tabular-nums">
-                              Día {currentQuestDay} de {quest.durationDays}
-                              {tasks.length > 1 ? ` · ${doneTasks}/${tasks.length} tareas` : ''}
-                              {' · '}
-                              <span className={todayDone ? 'font-semibold text-emerald-500' : 'text-amber-500/90'}>
-                                +5 pts reto
-                              </span>
-                            </p>
-                          </div>
 
-                          {canQuickToggle ? (
-                            <button
-                              type="button"
-                              onClick={handleQuickAction}
-                              aria-label={todayDone ? `Desmarcar ${quest.title} hoy` : `Marcar ${quest.title} hoy`}
-                              aria-pressed={todayDone}
-                              className={`w-10 h-10 rounded-full border-2 flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer ${todayDone
-                                ? 'bg-emerald-500 border-emerald-500 text-neutral-950 hover:bg-emerald-400'
-                                : 'border-amber-400/50 text-amber-400 hover:bg-amber-400 hover:text-neutral-950 hover:border-amber-400'
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h3 className={`font-semibold text-sm sm:text-base truncate transition-colors ${todayDone ? 'text-[var(--text-secondary)] line-through' : 'text-[var(--text-primary)]'}`}>
+                                  {quest.title}
+                                </h3>
+                                {isQuestLocked ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 bg-[var(--surface-raised)] text-[var(--text-muted)]">
+                                    <Lock size={10} aria-hidden="true" />
+                                    {nextQuestTierLabel}
+                                  </span>
+                                ) : (
+                                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${todayDone
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    }`}>
+                                    {todayDone ? 'Hoy listo' : 'Pendiente hoy'}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-[var(--text-muted)] mt-0.5 tabular-nums">
+                                Día {currentQuestDay} de {quest.durationDays}
+                                {tasks.length > 1 ? ` · ${doneTasks}/${tasks.length} tareas` : ''}
+                                {' · '}
+                                <span className={todayDone ? 'font-semibold text-emerald-500' : 'text-amber-500/90'}>
+                                  +5 pts reto
+                                </span>
+                              </p>
+                            </div>
+
+                            {canQuickToggle ? (
+                              <button
+                                type="button"
+                                onClick={handleQuickAction}
+                                aria-label={
+                                  isQuestLocked
+                                    ? `${quest.title} bloqueada en ${PLAN_LABELS[currentPlanTier]}`
+                                    : todayDone
+                                      ? `Desmarcar ${quest.title} hoy`
+                                      : `Marcar ${quest.title} hoy`
+                                }
+                                aria-pressed={todayDone}
+                                className={`w-10 h-10 rounded-full border-2 flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer ${
+                                  isQuestLocked
+                                    ? 'border-[var(--border-subtle)] text-[var(--text-muted)]'
+                                    : todayDone
+                                      ? 'bg-emerald-500 border-emerald-500 text-neutral-950 hover:bg-emerald-400'
+                                      : 'border-amber-400/50 text-amber-400 hover:bg-amber-400 hover:text-neutral-950 hover:border-amber-400'
                                 }`}
-                            >
-                              <Check size={16} strokeWidth={3} />
-                            </button>
-                          ) : (
-                            <div className="flex items-center gap-1.5 shrink-0 text-[var(--text-muted)] group-hover:text-amber-400 transition-colors">
-                              <span className="text-xs font-semibold tabular-nums">
+                              >
+                                {isQuestLocked ? (
+                                  <Lock size={14} strokeWidth={2.2} />
+                                ) : (
+                                  <Check size={16} strokeWidth={3} />
+                                )}
+                              </button>
+                            ) : (
+                              <div className="flex items-center gap-1.5 shrink-0 text-[var(--text-muted)] group-hover:text-amber-400 transition-colors">
+                                <span className="text-xs font-semibold tabular-nums">
                                 {doneTasks}/{tasks.length}
                               </span>
                               <ChevronRight size={16} />
@@ -1320,7 +1439,8 @@ export default function Dashboard() {
                           )}
                         </div>
                       );
-                    })}
+                    });
+                    })()}
                   </div>
                 </div>
               )}
@@ -1547,6 +1667,21 @@ export default function Dashboard() {
             );
           }}
           onRequestEdit={(task) => setEditingTask(task)}
+          onTogglePrivacy={(task, nextPrivate) => {
+            if (task.kind === 'daily') {
+              void toggleGoalPrivacy(todayStr, task.id, nextPrivate);
+            }
+          }}
+          onAskAssistant={(task) => {
+            setContextMenuState(null);
+            setRuleAssistantTarget({
+              scope: task.kind,
+              id: task.id,
+              title: task.title,
+              subtitle: task.kind === 'daily' ? 'Tarea diaria' : 'Tarea periódica',
+            });
+            setIsRuleAssistantOpen(true);
+          }}
           onConfirmDelete={handleDeleteTask}
         />
       )}
@@ -1561,6 +1696,25 @@ export default function Dashboard() {
           onSave={handleSaveTaskPatch}
         />
       )}
+      <button
+        type="button"
+        onClick={() => {
+          setRuleAssistantTarget(null);
+          setIsRuleAssistantOpen(true);
+        }}
+        aria-label="Abrir asistente de reglas de tareas"
+        className="fixed bottom-24 right-4 z-[60] flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-gradient-to-br from-rose-500 to-fuchsia-600 text-white shadow-[0_10px_30px_rgba(244,63,94,0.35)] transition-transform duration-150 active:scale-95 lg:bottom-8 lg:right-8"
+      >
+        <Bot size={22} aria-hidden="true" />
+      </button>
+      <TaskRuleAssistant
+        open={isRuleAssistantOpen}
+        initialTarget={ruleAssistantTarget}
+        onClose={() => {
+          setIsRuleAssistantOpen(false);
+          setRuleAssistantTarget(null);
+        }}
+      />
     </div>
   );
 }

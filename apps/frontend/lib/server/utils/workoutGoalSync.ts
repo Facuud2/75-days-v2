@@ -31,6 +31,8 @@ import { recalculateChallengeStreak } from '../controllers/core/logController';
 import { getPeriodPoints } from './periodRules';
 import { detectMetricSource } from '../../utils/goalInference';
 import { evaluateSideQuestRun } from './sideQuestRules';
+import { calculateDailySuccessXp, calculatePeriodGoalXp } from '../../utils/progression';
+import { safeAwardXpEvent, safeRevokeXpEvent } from './xpEngine';
 
 export interface WorkoutGoalSyncResult {
   synced: boolean;
@@ -203,6 +205,7 @@ export async function syncWorkoutsToChallengeGoals(params: {
     }
     updatedGoals = computeDailyWorkoutGoalUpdates(dayWorkouts, dailyLog.goals, {
       externalSteps,
+      allowBooleanAutoLink: challenge.difficulty !== 'Custom',
     });
 
     if (updatedGoals.length > 0) {
@@ -284,6 +287,8 @@ export async function syncWorkoutsToChallengeGoals(params: {
           updatedLog: { ...logFields, status, goals: nextGoals },
           streak,
           points,
+          becameSuccess: status === 'success' && freshLog.status !== 'success',
+          revertedSuccess: status !== 'success' && freshLog.status === 'success',
         };
       });
 
@@ -291,6 +296,21 @@ export async function syncWorkoutsToChallengeGoals(params: {
         updatedLog = txResult.updatedLog;
         challengeStreak = txResult.streak;
         challengePoints = txResult.points;
+        if (txResult.becameSuccess) {
+          await safeAwardXpEvent({
+            userId,
+            source: 'daily_success',
+            sourceKey: `daily_success:${date}`,
+            baseAmount: calculateDailySuccessXp(challenge.difficulty, txResult.streak),
+            allowCrit: true,
+            streak: txResult.streak,
+          });
+        } else if (txResult.revertedSuccess) {
+          await safeRevokeXpEvent({
+            userId,
+            sourceKey: `daily_success:${date}`,
+          });
+        }
       }
     }
   }
@@ -383,7 +403,10 @@ export async function syncWorkoutsToChallengeGoals(params: {
           currentValue: nextValue,
           status: nextStatus,
           pointsDelta,
-        });
+          cadence: pg.cadence === 'monthly' ? ('monthly' as const) : ('weekly' as const),
+          becameSuccess: nextStatus === 'success' && pg.status !== 'success',
+          revertedSuccess: nextStatus !== 'success' && pg.status === 'success',
+        } as any);
       }
     }
 
@@ -411,6 +434,23 @@ export async function syncWorkoutsToChallengeGoals(params: {
         }
         return rows;
       });
+      for (const u of periodChanges as any[]) {
+        if (u.becameSuccess) {
+          await safeAwardXpEvent({
+            userId,
+            source: 'period_goal',
+            sourceKey: `period_goal:${u.id}`,
+            baseAmount: calculatePeriodGoalXp(u.cadence),
+            allowCrit: true,
+            streak: challengeStreak,
+          });
+        } else if (u.revertedSuccess) {
+          await safeRevokeXpEvent({
+            userId,
+            sourceKey: `period_goal:${u.id}`,
+          });
+        }
+      }
       updatedPeriodGoals.push(...savedRows);
     }
   }

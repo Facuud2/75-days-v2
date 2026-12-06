@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { getServerConfig } from './config';
+import { createRequestId, logWarn, reportServerError } from './logger';
 import {
   acquireUserAiConcurrencySlot,
   enforceRateLimit,
@@ -8,6 +9,8 @@ import {
   enforceUserAiQuota,
   RateLimitKind,
 } from './rateLimit';
+import { getEntitlements, type PlanFeatureKey } from '../plans/entitlements';
+import { buildFeatureDeniedResponse, getUserPlanTier } from './utils/planTier';
 
 const DEFAULT_MAX_BODY_BYTES = 256 * 1024; // 256 KB
 const AUTH_MAX_BODY_BYTES = 64 * 1024; // 64 KB
@@ -62,6 +65,7 @@ export interface RouteOptions {
   rateLimit?: RateLimitKind;
   devOnly?: boolean;
   maxBodyBytes?: number;
+  requiredFeature?: PlanFeatureKey;
 }
 
 export function verifyBearerToken(authHeader?: string | null): { id: string } | null {
@@ -106,18 +110,39 @@ export async function handleRoute(
   handler: ControllerHandler,
   options: RouteOptions = {}
 ): Promise<Response> {
+  const startedAt = Date.now();
+  const requestId = createRequestId(req.headers.get('x-request-id'));
+  const withRequestId = (response: Response): Response => {
+    const headers = new Headers(response.headers);
+    headers.set('X-Request-Id', requestId);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  };
+
+  let safePathname = '';
   try {
+    try {
+      safePathname = new URL(req.url).pathname;
+    } catch {
+      safePathname = req.url;
+    }
+
     if (options.devOnly && !isDevEndpointsAllowed()) {
-      return Response.json(
-        { error: 'Dev endpoints are disabled in this environment' },
-        { status: 403 }
+      return withRequestId(
+        Response.json(
+          { error: 'Dev endpoints are disabled in this environment' },
+          { status: 403 }
+        )
       );
     }
 
     if (options.rateLimit) {
       const rateLimitResponse = await enforceRateLimit(req, options.rateLimit);
       if (rateLimitResponse) {
-        return rateLimitResponse;
+        return withRequestId(rateLimitResponse);
       }
     }
 
@@ -130,26 +155,39 @@ export async function handleRoute(
         const errorMsg = authHeader?.startsWith('Bearer ')
           ? 'Unauthorized: Invalid token'
           : 'Unauthorized: No token provided';
-        return Response.json({ error: errorMsg }, { status: 401 });
+        return withRequestId(Response.json({ error: errorMsg }, { status: 401 }));
       }
       user = verified;
+    }
+
+    if (options.requiredFeature && user) {
+      const currentTier = await getUserPlanTier(user.id);
+      const deniedResponse = buildFeatureDeniedResponse(currentTier, options.requiredFeature);
+      if (deniedResponse) {
+        return withRequestId(deniedResponse);
+      }
     }
 
     let releaseAiSlot: (() => void) | undefined;
     if (options.rateLimit === 'ai' && user) {
       const burstResponse = await enforceUserAiBurst(user.id);
       if (burstResponse) {
-        return burstResponse;
-      }
-      const quotaResponse = await enforceUserAiQuota(user.id);
-      if (quotaResponse) {
-        return quotaResponse;
+        return withRequestId(burstResponse);
       }
       const slot = acquireUserAiConcurrencySlot(user.id);
       if (!slot.allowed) {
-        return slot.response;
+        return withRequestId(slot.response);
       }
       releaseAiSlot = slot.release;
+      const currentTier = await getUserPlanTier(user.id);
+      const dailyLimit = getEntitlements(currentTier).aiDailyQuota;
+      const quotaResponse = await enforceUserAiQuota(user.id, {
+        dailyLimit,
+        currentTier,
+      });
+      if (quotaResponse) {
+        return withRequestId(quotaResponse);
+      }
     }
 
     try {
@@ -162,14 +200,17 @@ export async function handleRoute(
           !providedKey ||
           !timingSafeStringEqual(providedKey, internalApiKey)
         ) {
-          return Response.json(
-            { error: 'Forbidden: Invalid internal API key' },
-            { status: 403 }
+          return withRequestId(
+            Response.json(
+              { error: 'Forbidden: Invalid internal API key' },
+              { status: 403 }
+            )
           );
         }
       }
 
       const url = new URL(req.url);
+      safePathname = url.pathname;
       const query: Record<string, string | undefined> = {};
       url.searchParams.forEach((value, key) => {
         query[key] = value;
@@ -183,17 +224,17 @@ export async function handleRoute(
       if (method !== 'GET' && method !== 'HEAD') {
         const contentLength = Number(req.headers.get('content-length') || 0);
         if (Number.isFinite(contentLength) && contentLength > maxBodyBytes) {
-          return Response.json({ error: 'Payload too large' }, { status: 413 });
+          return withRequestId(Response.json({ error: 'Payload too large' }, { status: 413 }));
         }
         const text = await req.text().catch(() => '');
         if (Buffer.byteLength(text, 'utf8') > maxBodyBytes) {
-          return Response.json({ error: 'Payload too large' }, { status: 413 });
+          return withRequestId(Response.json({ error: 'Payload too large' }, { status: 413 }));
         }
         if (text.trim()) {
           try {
             body = JSON.parse(text);
           } catch {
-            return Response.json({ error: 'Invalid JSON payload' }, { status: 400 });
+            return withRequestId(Response.json({ error: 'Invalid JSON payload' }, { status: 400 }));
           }
         }
       }
@@ -215,6 +256,7 @@ export async function handleRoute(
       let statusCode = 200;
       const responseHeaders = new Headers({
         'X-Content-Type-Options': 'nosniff',
+        'X-Request-Id': requestId,
         ...(options.auth || options.internalAuth ? { 'Cache-Control': 'no-store' } : {}),
       });
       let finalResponse: Response | null = null;
@@ -268,6 +310,17 @@ export async function handleRoute(
 
       await handler(controllerReq, controllerRes);
 
+      const durationMs = Date.now() - startedAt;
+      if (durationMs > 1000) {
+        logWarn('api.slow_request', {
+          requestId,
+          method,
+          path: safePathname,
+          statusCode,
+          durationMs,
+        });
+      }
+
       if (finalResponse) {
         return finalResponse;
       }
@@ -277,7 +330,15 @@ export async function handleRoute(
       releaseAiSlot?.();
     }
   } catch (error) {
-    console.error('[api] Unhandled route error:', error);
-    return Response.json({ error: 'Internal server error' }, { status: 500 });
+    reportServerError(error, {
+      requestId,
+      method: req.method,
+      path: safePathname,
+      durationMs: Date.now() - startedAt,
+    });
+    return Response.json(
+      { error: 'Internal server error', requestId },
+      { status: 500, headers: { 'X-Request-Id': requestId } }
+    );
   }
 }

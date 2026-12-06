@@ -3,6 +3,7 @@ import {
   computeNextGoalProgress,
   getPeriodPoints,
   getPeriodWindow,
+  isGoalValueSatisfied,
   normalizeGoalSpec,
   shouldBreakStreakOnPeriodFail,
 } from '@/lib/server/utils/periodRules';
@@ -20,6 +21,11 @@ describe('periodRules', () => {
         measurementType: 'boolean',
         targetValue: 1,
         targetUnit: null,
+        binding: { version: 1, kind: 'manual', comparison: 'gte' },
+        metricSource: 'manual',
+        sportFilter: null,
+        completionOperator: 'gte',
+        isPrivate: false,
         order: 2,
       });
     });
@@ -142,6 +148,40 @@ describe('periodRules', () => {
           delta: -1,
         })
       ).toEqual({ currentValue: 0, completed: false });
+    });
+
+    it('supports real-time upper-bound goals and exact-value goals', () => {
+      expect(
+        computeNextGoalProgress({
+          measurementType: 'count',
+          targetValue: 2,
+          currentValue: 0,
+          completionOperator: 'lte',
+        })
+      ).toEqual({ currentValue: 0, completed: true });
+
+      expect(
+        computeNextGoalProgress({
+          measurementType: 'count',
+          targetValue: 2,
+          currentValue: 1,
+          completionOperator: 'lte',
+          delta: 1,
+        })
+      ).toEqual({ currentValue: 2, completed: true });
+
+      expect(
+        computeNextGoalProgress({
+          measurementType: 'count',
+          targetValue: 2,
+          currentValue: 2,
+          completionOperator: 'lte',
+          delta: 1,
+        })
+      ).toEqual({ currentValue: 3, completed: false });
+
+      expect(isGoalValueSatisfied(2, 2, 'eq')).toBe(true);
+      expect(isGoalValueSatisfied(2.01, 2, 'eq')).toBe(false);
     });
 
     it('handles decimal numeric increments without float drift (e.g. 3.7 L)', () => {

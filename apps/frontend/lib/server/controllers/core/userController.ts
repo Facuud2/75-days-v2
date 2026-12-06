@@ -2,37 +2,69 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { safeImageUrlSchema } from '../../utils/validation';
+import {
+  buildUserProgression,
+  claimProgressionReward,
+  ProgressionClaimError,
+} from '../../utils/xpEngine';
+import { resolveEffectiveCosmetics } from '../../../utils/cosmeticsCatalog';
+import { computeUnlockedCosmetics } from '../../../constants/achievementsCatalog';
+import { evaluateAndSyncUserAchievements } from '../../utils/achievementEngine';
+import { getUserAiDailyUsage } from '../../rateLimit';
+import {
+  getEntitlements,
+  getUserPlanTier,
+  invalidateUserPlanTierCache,
+  normalizePlanTier,
+} from '../../utils/planTier';
 
-export async function buildUserProfilePayload(userId: string) {
-  const prisma = getCorePrisma();
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    include: {
-      challenges: {
-        include: {
-          dailyLogs: {
-            select: {
-              date: true,
-              status: true,
-              weight: true,
+export async function buildUserProfilePayload(userId: string, todayStr?: string) {
+  const prisma: any = getCorePrisma();
+  const [user, squadMembershipsCount, squadWinsCount] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        challenges: {
+          include: {
+            dailyLogs: {
+              select: {
+                date: true,
+                status: true,
+                weight: true,
+              },
+            },
+            periodGoals: {
+              where: { status: 'success' },
+              select: { id: true },
             },
           },
         },
+        sideQuests: true,
+        achievements: true,
       },
-      sideQuests: true,
-      achievements: true,
-    },
-  });
+    }),
+    typeof prisma.squadMember?.count === 'function'
+      ? prisma.squadMember.count({ where: { userId } })
+      : Promise.resolve(0),
+    typeof prisma.squadDailySnapshot?.count === 'function'
+      ? prisma.squadDailySnapshot.count({
+          where: { userId, rank: 1, score: { gt: 0 } },
+        })
+      : Promise.resolve(0),
+  ]);
 
   if (!user) {
     return null;
   }
 
   let totalChallengesCompleted = 0;
+  let hardChallengesCompleted = 0;
   let totalDaysCompleted = 0;
   let maxStreak = 0;
   let weightLogsCount = 0;
+  let periodGoalsCompletedCount = 0;
 
   let bestWeight = user.weight || 0;
   const initialWeight = user.weight || 0;
@@ -40,11 +72,21 @@ export async function buildUserProfilePayload(userId: string) {
 
   for (const challenge of user.challenges) {
     totalChallengesCompleted += challenge.challengesCompleted;
+    if (
+      challenge.challengesCompleted > 0 &&
+      String(challenge.difficulty || '').trim().toLowerCase() === 'hard'
+    ) {
+      hardChallengesCompleted += challenge.challengesCompleted;
+    }
     if (challenge.streak > maxStreak) {
       maxStreak = challenge.streak;
     }
 
-    const successfulLogs = challenge.dailyLogs.filter((log) => log.status === 'success');
+    periodGoalsCompletedCount += Array.isArray(challenge.periodGoals)
+      ? challenge.periodGoals.length
+      : 0;
+
+    const successfulLogs = challenge.dailyLogs.filter((log: any) => log.status === 'success');
     totalDaysCompleted += successfulLogs.length;
 
     for (const log of challenge.dailyLogs) {
@@ -80,107 +122,94 @@ export async function buildUserProfilePayload(userId: string) {
       ? loggedWeightsByDate.get(sortedWeightDates[sortedWeightDates.length - 1]) ?? null
       : null;
   const currentWeight = latestLoggedWeight ?? initialWeight;
-  const achievementWeightLost = Math.max(0, initialWeight - bestWeight);
   const totalWeightLost =
     initialWeight > 0 && currentWeight > 0
       ? Number((initialWeight - currentWeight).toFixed(1))
       : 0;
 
-  const completedSideQuests = user.sideQuests.filter((sq) => sq.completed).length;
+  const completedSideQuestsCount = (user.sideQuests || []).reduce((acc: number, sq: any) => {
+    const count =
+      typeof sq.completionCount === 'number' && sq.completionCount > 0
+        ? sq.completionCount
+        : sq.completed
+          ? 1
+          : 0;
+    return acc + count;
+  }, 0);
 
-  const achievementDefinitions = [
-    {
-      id: '1',
-      title: 'Primer Paso',
-      description: 'Completar el primer día de un desafío.',
-      icon: '🏆',
-      color: 'bg-yellow-500/20 text-yellow-500',
-      total: 1,
-      currentProgress: totalDaysCompleted,
-    },
-    {
-      id: '2',
-      title: 'Constancia',
-      description: 'Alcanzar una racha de 7 días.',
-      icon: '🔥',
-      color: 'bg-orange-500/20 text-orange-500',
-      total: 7,
-      currentProgress: maxStreak,
-    },
-    {
-      id: '3',
-      title: 'Disciplina',
-      description: 'Completar un desafío de 75 días.',
-      icon: '🎯',
-      color: 'bg-rose-500/20 text-rose-500',
-      total: 1,
-      currentProgress: totalChallengesCompleted,
-    },
-    {
-      id: '4',
-      title: 'Fuerza de Voluntad',
-      description: 'Registrar el peso durante 10 días.',
-      icon: '⚖️',
-      color: 'bg-blue-500/20 text-blue-500',
-      total: 10,
-      currentProgress: weightLogsCount,
-    },
-    {
-      id: '5',
-      title: 'Aventurero',
-      description: 'Completar tu primera misión secundaria.',
-      icon: '🗺️',
-      color: 'bg-green-500/20 text-green-500',
-      total: 1,
-      currentProgress: completedSideQuests,
-    },
-    {
-      id: '6',
-      title: 'Transformación',
-      description: 'Perder tus primeros 5 kg.',
-      icon: '✨',
-      color: 'bg-purple-500/20 text-purple-500',
-      total: 5,
-      currentProgress: achievementWeightLost,
-    },
-  ];
+  const { achievements: updatedAchievements, newlyUnlocked } =
+    await evaluateAndSyncUserAchievements({
+      userId,
+      coreSignals: {
+        totalDaysCompleted,
+        maxStreak,
+        totalChallengesCompleted,
+        hardChallengesCompleted,
+        periodGoalsCompletedCount,
+        weightLogsCount,
+        completedSideQuestsCount,
+        squadMembershipsCount: Number(squadMembershipsCount ?? 0) || 0,
+        squadWinsCount: Number(squadWinsCount ?? 0) || 0,
+      },
+      existingAchievements: user.achievements || [],
+    });
 
-  const updatedAchievements = await Promise.all(
-    achievementDefinitions.map((def) => {
-      const existing = user.achievements.find((a) => a.title === def.title);
-      const progress = Math.min(Math.floor(def.currentProgress), def.total);
-      const unlocked = progress >= def.total;
+  const resolvedTodayStr = todayStr || localChallengeDate(0);
+  let progression = null;
+  try {
+    progression = await buildUserProgression(userId, resolvedTodayStr);
+  } catch (err) {
+    console.warn('[userController.buildUserProfilePayload] progression skipped:', err);
+  }
 
-      if (existing) {
-        if (existing.progress !== progress || existing.unlocked !== unlocked) {
-          return prisma.achievement.update({
-            where: { id: existing.id },
-            data: {
-              progress,
-              unlocked,
-              unlockedAt:
-                unlocked && !existing.unlocked ? new Date() : existing.unlockedAt,
-            },
-          });
-        }
-        return Promise.resolve(existing);
-      }
-
-      return prisma.achievement.create({
-        data: {
-          userId,
-          title: def.title,
-          description: def.description,
-          icon: def.icon,
-          color: def.color,
-          progress,
-          total: def.total,
-          unlocked,
-          unlockedAt: unlocked ? new Date() : null,
-        },
-      });
-    })
+  const effectiveLevel = progression?.level ?? user.level ?? 1;
+  const resolvedPlanTier = normalizePlanTier((user as { planTier?: string | null }).planTier);
+  const unlockedAchievementCodes = updatedAchievements
+    .filter((a) => a.unlocked)
+    .map((a) => a.code);
+  const unlockedAchievementTitles = new Set(
+    updatedAchievements.filter((a) => a.unlocked).map((a) => a.title)
   );
+  const unlockedCosmetics = computeUnlockedCosmetics(
+    effectiveLevel,
+    unlockedAchievementCodes
+  );
+
+  let ownedCosmeticIds = new Set<string>();
+  try {
+    if (typeof prisma.userCosmetic?.findMany === 'function') {
+      const ownedRows = await prisma.userCosmetic.findMany({
+        where: { userId },
+        select: { cosmeticId: true },
+      });
+      ownedCosmeticIds = new Set((ownedRows || []).map((r: { cosmeticId: string }) => r.cosmeticId));
+    }
+  } catch {
+    // Fallback seguro en mocks parciales
+  }
+
+  const effectiveEquipped = resolveEffectiveCosmetics(
+    {
+      avatarFrame: user.equippedAvatarFrame ?? 'none',
+      cardFinish: user.equippedCardFinish ?? 'matte',
+      banner: user.equippedBanner ?? 'none',
+      globalTheme: user.equippedTheme ?? null,
+      title: user.equippedTitle ?? null,
+      pinnedAchievementCodes: Array.isArray(user.pinnedAchievementCodes)
+        ? user.pinnedAchievementCodes
+        : [],
+    },
+    {
+      level: effectiveLevel,
+      planTier: resolvedPlanTier,
+      ownedIds: ownedCosmeticIds,
+      unlockedAchievementTitles,
+      unlockedAchievementCodes: new Set(unlockedAchievementCodes),
+    }
+  );
+
+  const resolvedCosmeticPoints =
+    progression?.cosmeticPoints ?? (user as { cosmeticPoints?: number }).cosmeticPoints ?? 0;
 
   return {
     user: {
@@ -191,6 +220,8 @@ export async function buildUserProfilePayload(userId: string) {
       profileQuote: user.profileQuote,
       email: user.email,
       registeredAt: user.registeredAt,
+      planTier: resolvedPlanTier,
+      cosmeticPoints: resolvedCosmeticPoints,
       isGoogleUser: Boolean(user.googleId),
       hasPassword: Boolean(user.passwordHash),
       initialWeight,
@@ -198,7 +229,7 @@ export async function buildUserProfilePayload(userId: string) {
       targetWeight: user.targetWeight || 0,
       height: user.height || 0,
       weightHistory,
-      sideQuests: user.sideQuests.map((quest) => ({
+      sideQuests: user.sideQuests.map((quest: any) => ({
         id: quest.id,
         title: quest.title,
         completionCount: quest.completionCount,
@@ -211,6 +242,19 @@ export async function buildUserProfilePayload(userId: string) {
       totalWeightLost,
     },
     achievements: updatedAchievements,
+    ...(newlyUnlocked.length > 0 ? { newlyUnlockedAchievements: newlyUnlocked } : {}),
+    cosmetics: {
+      equipped: effectiveEquipped,
+      unlocked: unlockedCosmetics,
+      ownedIds: Array.from(ownedCosmeticIds),
+      cosmeticPoints: resolvedCosmeticPoints,
+    },
+    publicProfile: {
+      enabled: Boolean(user.isPublicProfile),
+      handle: user.publicHandle ?? null,
+      showChallenge: user.publicShowChallenge ?? true,
+    },
+    ...(progression ? { progression } : {}),
   };
 }
 
@@ -220,7 +264,11 @@ export const getProfile = async (
 ) => {
   try {
     const userId = req.user!.id;
-    const payload = await buildUserProfilePayload(userId);
+    const tzOffset = parseTimezoneOffset(
+      req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset']
+    );
+    const todayStr = localChallengeDate(tzOffset);
+    const payload = await buildUserProfilePayload(userId, todayStr);
     if (!payload) {
       return res.status(404).json({ message: 'User not found' });
     }
@@ -231,8 +279,101 @@ export const getProfile = async (
   }
 };
 
+const updatePlanSchema = z
+  .object({
+    planTier: z.enum(['basico', 'pro', 'elite']),
+  })
+  .strict();
+
+export const getUserPlan = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const userId = req.user!.id;
+    const planTier = await getUserPlanTier(userId);
+    const entitlements = getEntitlements(planTier);
+    const aiUsage = await getUserAiDailyUsage(userId, planTier);
+    return res.json({ planTier, entitlements, aiUsage });
+  } catch (error) {
+    console.error('[userController.getUserPlan]', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+export const updateUserPlan = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const prisma = getCorePrisma();
+    const userId = req.user!.id;
+    const { planTier } = updatePlanSchema.parse(req.body);
+
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: {
+        planTier,
+        planUpdatedAt: new Date(),
+      },
+      select: { planTier: true, planUpdatedAt: true },
+    });
+
+    invalidateUserPlanTierCache(userId);
+    const resolvedTier = normalizePlanTier(updated.planTier);
+    const entitlements = getEntitlements(resolvedTier);
+    const aiUsage = await getUserAiDailyUsage(userId, resolvedTier);
+
+    return res.json({
+      planTier: resolvedTier,
+      planUpdatedAt: updated.planUpdatedAt,
+      entitlements,
+      aiUsage,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'Plan inválido', details: error.issues });
+    }
+    console.error('[userController.updateUserPlan]', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+const claimProgressionSchema = z
+  .object({
+    kind: z.enum(['daily_roll', 'weekly_chest']),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  })
+  .strict();
+
+export const claimProgressionRewardHandler = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const userId = req.user!.id;
+    const parsed = claimProgressionSchema.parse(req.body ?? {});
+    const tzOffset = parseTimezoneOffset(
+      req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset']
+    );
+    const todayStr = parsed.date ?? localChallengeDate(tzOffset);
+
+    const result = await claimProgressionReward(userId, parsed.kind, todayStr);
+    return res.json(result);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'Datos inválidos', details: error.issues });
+    }
+    if (error instanceof ProgressionClaimError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    console.error('[userController.claimProgressionRewardHandler]', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
 const updateProfileSchema = z.object({
-  name: z.string().min(2).optional(),
+  name: z.string().trim().min(2).max(80).optional(),
   avatarUrl: safeImageUrlSchema.nullable().optional(),
   bannerUrl: safeImageUrlSchema.nullable().optional(),
   profileQuote: z.string().max(120).nullable().optional(),
@@ -394,6 +535,8 @@ export const exportUserData = async (
           height: true,
           registeredAt: true,
           onboardingCompleted: true,
+          totalXp: true,
+          level: true,
           challenges: {
             include: {
               customGoalsTemplate: true,
@@ -407,6 +550,7 @@ export const exportUserData = async (
             },
           },
           achievements: true,
+          xpEvents: { orderBy: { createdAt: 'desc' } },
         },
       }),
       healthPrisma.userHealthProfile.findUnique({

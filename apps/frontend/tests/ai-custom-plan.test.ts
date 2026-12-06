@@ -205,6 +205,8 @@ describe('AI Custom Plan, Side Quest & Challenge Store', () => {
                   title: 'Lectura 20 págs',
                   description: 'Leer 20 páginas diarias.',
                   icon: 'book',
+                  metricSource: 'manual',
+                  completionOperator: 'gte',
                   changeType: 'modified',
                 },
               ],
@@ -219,7 +221,18 @@ describe('AI Custom Plan, Side Quest & Challenge Store', () => {
         textInput: 'Cambiá lectura a 20 páginas, borrá fotos, agregá meditar 10m y ponelo primero.',
         currentTasks: [
           { id: 't-water', title: 'Agua 3L', description: 'Tomar 3 litros de agua al día.', icon: 'droplet' },
-          { id: 't-read', title: 'Lectura 10 págs', description: 'Leer 10 páginas.', icon: 'book' },
+          {
+            id: 't-read',
+            title: 'Lectura 10 págs',
+            description: 'Leer 10 páginas.',
+            icon: 'book',
+            cadence: 'daily',
+            measurementType: 'numeric',
+            targetValue: 10,
+            targetUnit: 'págs',
+            metricSource: 'manual',
+            completionOperator: 'gte',
+          },
           { id: 't-photo', title: 'Foto diaria', description: 'Tomar foto de progreso.', icon: 'camera' },
         ],
         selectedTaskIds: ['t-read', 't-photo'],
@@ -229,6 +242,9 @@ describe('AI Custom Plan, Side Quest & Challenge Store', () => {
 
     expect(capturedPrompt).toContain('[SELECCIONADA PARA MODIFICAR]');
     expect(capturedPrompt).toContain('[NO SELECCIONADA / APROBADA]');
+    expect(capturedPrompt).toContain('"targetValue": 10');
+    expect(capturedPrompt).toContain('"metricSource": "manual"');
+    expect(res.tasks.find((t) => t.id === 't-read')?.metricSource).toBe('manual');
     expect(res.tasks[0].title).toBe('Meditar 10 min');
     expect(res.tasks[0].changeType).toBe('added');
     expect(res.tasks.find((t) => t.id === 't-photo')).toBeUndefined();
@@ -605,6 +621,19 @@ describe('AI Custom Plan, Side Quest & Challenge Store', () => {
           targetUnit: null,
           order: 2,
         },
+        {
+          id: 'custom-meals',
+          title: 'Límite diario de ingestas',
+          description: 'No superar 2 comidas registradas.',
+          icon: 'utensils',
+          cadence: 'daily',
+          measurementType: 'count',
+          targetValue: 2,
+          targetUnit: 'comidas',
+          metricSource: 'nutrition_meals',
+          completionOperator: 'lte',
+          order: 3,
+        },
       ],
       breakStreakOnPeriodFail: false,
       timezoneOffset: 180,
@@ -616,6 +645,7 @@ describe('AI Custom Plan, Side Quest & Challenge Store', () => {
       isActive: true,
     }));
 
+    const mockDailyLogCreate = vi.fn().mockResolvedValue({ id: 'dl-1' });
     const mockPrisma = {
       user: {
         findUnique: vi.fn().mockResolvedValue({ id: 'user-123' }),
@@ -646,7 +676,7 @@ describe('AI Custom Plan, Side Quest & Challenge Store', () => {
             update: vi.fn().mockResolvedValue({}),
           },
           dailyLog: {
-            create: vi.fn().mockResolvedValue({ id: 'dl-1' }),
+            create: mockDailyLogCreate,
             findUnique: vi.fn().mockResolvedValue(null),
           },
           periodGoalProgress: {
@@ -687,6 +717,13 @@ describe('AI Custom Plan, Side Quest & Challenge Store', () => {
 
     expect(statusCode).toBe(201);
     expect(responseBody?.id).toBe('ch-1');
+    const createdDailyGoals = mockDailyLogCreate.mock.calls[0][0].data.goals.create;
+    expect(createdDailyGoals.find((goal: any) => goal.templateId === 'tpl-3')).toMatchObject({
+      metricSource: 'nutrition_meals',
+      completionOperator: 'lte',
+      completed: true,
+      currentValue: 0,
+    });
 
     // Now verify updateCustomGoals with id-bearing items from PlansModal
     mockPrisma.challenge.findFirst.mockResolvedValueOnce({

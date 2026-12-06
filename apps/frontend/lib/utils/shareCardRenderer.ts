@@ -184,7 +184,8 @@ function drawBackground(
   width: number,
   height: number,
   palette: Palette,
-  accentColor: string
+  accentColor: string,
+  accentGradient?: [string, string]
 ) {
   ctx.fillStyle = palette.bgBase;
   ctx.fillRect(0, 0, width, height);
@@ -215,8 +216,15 @@ function drawBackground(
   ctx.fillStyle = bottomGlow;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle top accent line
-  ctx.fillStyle = accentColor;
+  // Subtle top accent line (gradient when exclusive theme is active)
+  if (accentGradient) {
+    const lineGrad = ctx.createLinearGradient(0, 0, width, 0);
+    lineGrad.addColorStop(0, accentGradient[0]);
+    lineGrad.addColorStop(1, accentGradient[1]);
+    ctx.fillStyle = lineGrad;
+  } else {
+    ctx.fillStyle = accentColor;
+  }
   ctx.fillRect(0, 0, width, 8);
 }
 
@@ -437,6 +445,7 @@ export function renderDailyShareCard(
     theme: ShareCardTheme;
     showGoalTitles: boolean;
     accentHex?: string;
+    accentGradient?: [string, string];
   }
 ): HTMLCanvasElement {
   const { width, height } = getCanvasDimensions(options.format);
@@ -453,7 +462,7 @@ export function renderDailyShareCard(
   const padX = 68;
   const contentW = width - padX * 2;
 
-  drawBackground(ctx, width, height, palette, accent);
+  drawBackground(ctx, width, height, palette, accent, options.accentGradient);
 
   // 1. Header
   let cursorY = isStory ? 84 : 58;
@@ -772,6 +781,7 @@ export function renderWeeklyShareCard(
     format: ShareCardFormat;
     theme: ShareCardTheme;
     accentHex?: string;
+    accentGradient?: [string, string];
   }
 ): HTMLCanvasElement {
   const { width, height } = getCanvasDimensions(options.format);
@@ -789,7 +799,7 @@ export function renderWeeklyShareCard(
   const padX = 68;
   const contentW = width - padX * 2;
 
-  drawBackground(ctx, width, height, palette, accent);
+  drawBackground(ctx, width, height, palette, accent, options.accentGradient);
 
   // 1. Header
   let cursorY = isStory ? 84 : 58;
@@ -1016,6 +1026,7 @@ export function renderChallengeShareCard(
     format: ShareCardFormat;
     theme: ShareCardTheme;
     accentHex?: string;
+    accentGradient?: [string, string];
   }
 ): HTMLCanvasElement {
   const { width, height } = getCanvasDimensions(options.format);
@@ -1033,7 +1044,7 @@ export function renderChallengeShareCard(
   const padX = 68;
   const contentW = width - padX * 2;
 
-  drawBackground(ctx, width, height, palette, accent);
+  drawBackground(ctx, width, height, palette, accent, options.accentGradient);
 
   // 1. Header
   let cursorY = isStory ? 84 : 58;
@@ -1502,6 +1513,7 @@ export async function renderProfileShareCard(
     format: ShareCardFormat;
     theme: ShareCardTheme;
     accentHex?: string;
+    accentGradient?: [string, string];
     isCancelled?: () => boolean;
   }
 ): Promise<HTMLCanvasElement> {
@@ -1525,8 +1537,34 @@ export async function renderProfileShareCard(
   const padX = isStory ? 72 : 68;
   const contentW = width - padX * 2;
 
-  drawBackground(ctx, width, height, palette, palette.accentRose);
+  const cosmetics = payload.cosmetics;
+  const cardFinish = cosmetics?.cardFinish ?? 'matte';
+  const avatarFrame = cosmetics?.avatarFrame ?? 'neon-ring';
+
+  drawBackground(ctx, width, height, palette, palette.accentRose, options.accentGradient);
   drawDotGridPattern(ctx, width, height, isDark);
+
+  if (cardFinish !== 'matte') {
+    ctx.save();
+    const rimGrad = ctx.createLinearGradient(0, 0, width, height);
+    if (cardFinish === 'prismatic') {
+      rimGrad.addColorStop(0, '#38BDF8');
+      rimGrad.addColorStop(0.5, '#C084FC');
+      rimGrad.addColorStop(1, '#F472B6');
+    } else if (cardFinish === 'brushed-gold') {
+      rimGrad.addColorStop(0, 'rgba(251, 191, 36, 0.85)');
+      rimGrad.addColorStop(0.5, 'rgba(217, 119, 6, 0.65)');
+      rimGrad.addColorStop(1, 'rgba(253, 224, 71, 0.85)');
+    } else {
+      rimGrad.addColorStop(0, 'rgba(251, 113, 133, 0.72)');
+      rimGrad.addColorStop(0.5, 'rgba(251, 191, 36, 0.58)');
+      rimGrad.addColorStop(1, 'rgba(244, 63, 94, 0.72)');
+    }
+    ctx.strokeStyle = rimGrad;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(18, 18, width - 36, height - 36);
+    ctx.restore();
+  }
 
   // 1. Top Header
   let cursorY = isStory ? 84 : 56;
@@ -1654,11 +1692,82 @@ export async function renderProfileShareCard(
   ctx.fill();
   ctx.restore();
 
-  ctx.beginPath();
-  ctx.arc(avatarCx, avatarCy, avatarR + 3, 0, Math.PI * 2);
-  ctx.strokeStyle = palette.accentRose;
-  ctx.lineWidth = 4;
-  ctx.stroke();
+  ctx.save();
+  if (avatarFrame === 'elite-crown') {
+    const grad = ctx.createLinearGradient(avatarCx - avatarR, avatarCy - avatarR, avatarCx + avatarR, avatarCy + avatarR);
+    grad.addColorStop(0, '#FDE047');
+    grad.addColorStop(0.5, '#F59E0B');
+    grad.addColorStop(1, '#E879F9');
+    ctx.shadowColor = 'rgba(245, 158, 11, 0.5)';
+    ctx.shadowBlur = 22;
+    ctx.beginPath();
+    ctx.arc(avatarCx, avatarCy, avatarR + 5, 0, Math.PI * 2);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+  } else if (avatarFrame === 'pro-pulse') {
+    const grad = ctx.createLinearGradient(avatarCx - avatarR, avatarCy - avatarR, avatarCx + avatarR, avatarCy + avatarR);
+    grad.addColorStop(0, '#22D3EE');
+    grad.addColorStop(1, '#818CF8');
+    ctx.shadowColor = 'rgba(34, 211, 238, 0.45)';
+    ctx.shadowBlur = 20;
+    ctx.beginPath();
+    ctx.arc(avatarCx, avatarCy, avatarR + 5, 0, Math.PI * 2);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+  } else if (avatarFrame === 'laurel-75') {
+    ctx.beginPath();
+    ctx.arc(avatarCx, avatarCy, avatarR + 4, 0, Math.PI * 2);
+    ctx.strokeStyle = '#10B981';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(avatarCx, avatarCy, avatarR + 10, 0, Math.PI * 2);
+    ctx.strokeStyle = '#FBBF24';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  } else if (avatarFrame === 'conic-aura') {
+    const grad = ctx.createLinearGradient(avatarCx - avatarR, avatarCy - avatarR, avatarCx + avatarR, avatarCy + avatarR);
+    grad.addColorStop(0, palette.accentRose);
+    grad.addColorStop(0.5, palette.accentAmber);
+    grad.addColorStop(1, palette.accentEmerald);
+    ctx.beginPath();
+    ctx.arc(avatarCx, avatarCy, avatarR + 5, 0, Math.PI * 2);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+  } else if (avatarFrame === 'ember-pulse') {
+    const grad = ctx.createLinearGradient(avatarCx - avatarR, avatarCy - avatarR, avatarCx + avatarR, avatarCy + avatarR);
+    grad.addColorStop(0, '#F97316');
+    grad.addColorStop(1, '#EF4444');
+    ctx.beginPath();
+    ctx.arc(avatarCx, avatarCy, avatarR + 4, 0, Math.PI * 2);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  } else if (avatarFrame === 'gold-crest') {
+    ctx.beginPath();
+    ctx.arc(avatarCx, avatarCy, avatarR + 4, 0, Math.PI * 2);
+    ctx.strokeStyle = palette.accentAmber;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  } else if (avatarFrame === 'neon-ring') {
+    ctx.shadowColor = hexToRgba(palette.accentRose, 0.45, 'rgba(244,63,94,0.45)');
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.arc(avatarCx, avatarCy, avatarR + 3, 0, Math.PI * 2);
+    ctx.strokeStyle = palette.accentRose;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(avatarCx, avatarCy, avatarR + 3, 0, Math.PI * 2);
+    ctx.strokeStyle = palette.cardBorder;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.restore();
 
   ctx.save();
   ctx.beginPath();

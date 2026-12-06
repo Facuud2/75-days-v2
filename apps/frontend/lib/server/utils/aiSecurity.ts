@@ -13,6 +13,7 @@ export const AI_MAX_OUTPUT_TOKENS = {
   sideQuest: 3072,
   mealRecommendations: 4096,
   workoutPlan: 4096,
+  taskRule: 2048,
 } as const;
 
 export const AI_SECURITY_GUARDRAIL_PROMPT = `

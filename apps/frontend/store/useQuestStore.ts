@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
+import toast from 'react-hot-toast';
 import { apiClient } from '@/lib/api/client';
 import { useChallengeStore } from './useChallengeStore';
+import type { XpAwardFeedback } from '@/lib/utils/progression';
 
 export interface SideQuest {
   id: string;
@@ -776,10 +778,18 @@ export const useQuestStore = create<QuestStore>()(
             }
           }
 
-          const { goalSync, ...cleanQuest } = lastResponse ?? {};
+          const { goalSync, xpAward, ...cleanQuest } = lastResponse ?? {};
           set({ quests: (get().quests || []).map((q) => (q.id === questId ? cleanQuest : q)) });
           if (goalSync?.synced) {
             useChallengeStore.getState().applyWorkoutGoalSync(goalSync);
+          }
+          if (xpAward?.awarded) {
+            const award = xpAward as XpAwardFeedback;
+            if (award.leveledUp && award.newLevel) {
+              toast.success(`¡Subiste a Nivel ${award.newLevel}! (+${award.amount} XP)`);
+            } else if (award.isCrit) {
+              toast.success(`¡Crítico ×2! +${award.amount} XP`);
+            }
           }
           for (const w of entry.waiters) w.resolve();
         } catch (error: any) {

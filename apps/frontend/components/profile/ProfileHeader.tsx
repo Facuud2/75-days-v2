@@ -1,8 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { Camera, Crown, Pencil, Share2, Shield, Sparkles } from 'lucide-react';
+import { Camera, Crown, Palette, Pencil, Share2, Shield, Sparkles } from 'lucide-react';
 import { getInitial } from '@/lib/utils/display';
+import type { UserProgression } from '@/lib/utils/progression';
+import {
+  getTitleDisplayLabel,
+  type EquippedCosmeticsState,
+} from '@/lib/utils/cosmeticsCatalog';
+import AvatarFrame from './AvatarFrame';
+import ProfileBannerArt from './ProfileBannerArt';
+import { getAchievementIcon } from './AchievementIcon';
 import { membershipLabel, type MembershipTier } from './MembershipSheet';
 
 export interface ProfileHeaderStats {
@@ -16,6 +24,10 @@ interface ProfileHeaderProps {
   avatarUrl?: string | null;
   bannerUrl?: string | null;
   level: number;
+  progression?: UserProgression | null;
+  cosmetics?: EquippedCosmeticsState | null;
+  cosmeticPoints?: number;
+  pinnedAchievements?: Array<{ code?: string; title: string; icon?: string; tier?: string }>;
   memberSince: string | null;
   quote?: string | null;
   tier?: MembershipTier;
@@ -25,6 +37,8 @@ interface ProfileHeaderProps {
   onAvatar: () => void;
   onBanner?: () => void;
   onOpenMembership?: () => void;
+  onOpenProgression?: () => void;
+  onOpenCustomize?: () => void;
   onStatClick?: (section: 'retos' | 'salud') => void;
   loading?: boolean;
 }
@@ -44,6 +58,9 @@ export default function ProfileHeader({
   avatarUrl,
   bannerUrl,
   level,
+  progression = null,
+  cosmetics = null,
+  pinnedAchievements = [],
   memberSince,
   quote,
   tier = 'basico',
@@ -53,6 +70,8 @@ export default function ProfileHeader({
   onAvatar,
   onBanner,
   onOpenMembership,
+  onOpenProgression,
+  onOpenCustomize,
   onStatClick,
   loading = false,
 }: ProfileHeaderProps) {
@@ -88,9 +107,13 @@ export default function ProfileHeader({
   }
 
   const showImage = Boolean(avatarUrl) && avatarUrl !== failedAvatarUrl;
-  const showBanner = Boolean(bannerUrl) && bannerUrl !== failedBannerUrl;
+  const equippedBanner = cosmetics?.banner ?? 'none';
+  const showProceduralBanner = equippedBanner !== 'none';
+  const showBanner = showProceduralBanner || (Boolean(bannerUrl) && bannerUrl !== failedBannerUrl);
 
-  const coverVisual = showBanner ? (
+  const coverVisual = showProceduralBanner ? (
+    <ProfileBannerArt banner={equippedBanner} />
+  ) : Boolean(bannerUrl) && bannerUrl !== failedBannerUrl ? (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={bannerUrl || ''}
@@ -109,6 +132,11 @@ export default function ProfileHeader({
     />
   );
 
+  const cardFinish = cosmetics?.cardFinish ?? 'matte';
+  const finishClass = cardFinish !== 'matte' ? `pv2-finish-${cardFinish}` : '';
+  const avatarFrame = cosmetics?.avatarFrame ?? 'none';
+  const equippedTitleLabel = getTitleDisplayLabel(cosmetics?.title);
+
   const statItems: Array<{ label: string; value: string; target: 'retos' | 'salud' }> = [
     { label: 'Reto', value: stats?.challengeValue ?? '—', target: 'retos' },
     { label: 'Peso', value: stats?.weightValue ?? '—', target: 'salud' },
@@ -116,7 +144,7 @@ export default function ProfileHeader({
   ];
 
   return (
-    <section className="pv2-card overflow-hidden" aria-labelledby="profile-heading">
+    <section className={`pv2-card overflow-hidden ${finishClass}`} aria-labelledby="profile-heading">
       {/* Portada inmersiva */}
       <div className="relative h-[184px] w-full overflow-hidden sm:h-[204px]">
         {onBanner ? (
@@ -154,6 +182,23 @@ export default function ProfileHeader({
 
         {/* Botones flotantes sobre la portada */}
         <div className="absolute right-3 top-3 z-20 flex items-center gap-2">
+          {onOpenCustomize ? (
+            <button
+              type="button"
+              onClick={onOpenCustomize}
+              className="flex h-10 w-10 items-center justify-center rounded-full border transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2"
+              style={{
+                backgroundColor: 'rgba(13, 14, 16, 0.72)',
+                borderColor: 'rgba(255, 255, 255, 0.2)',
+                color: '#f4f4f5',
+              }}
+              aria-label="Personalizar perfil y tienda"
+              title="Personalizar y Tienda"
+            >
+              <Palette size={17} strokeWidth={1.85} aria-hidden="true" />
+            </button>
+          ) : null}
+
           {onShare ? (
             <button
               type="button"
@@ -196,32 +241,35 @@ export default function ProfileHeader({
       >
         {/* Avatar circular montado en el borde superior del sheet */}
         <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={onAvatar}
-            className="relative -mt-10 flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-4 text-xl font-semibold uppercase transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2"
-            style={{
-              borderColor: 'var(--surface-card)',
-              backgroundColor: 'var(--surface-inset)',
-              color: 'var(--accent-text)',
-            }}
-            aria-label={`Cambiar foto de perfil de ${name || 'usuario'}`}
-          >
-            {showImage ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={avatarUrl || ''}
-                alt=""
-                className="h-full w-full object-cover"
-                onError={() => setFailedAvatarUrl(avatarUrl || null)}
-              />
-            ) : (
-              getInitial(name)
-            )}
-          </button>
+          <div className="-mt-10">
+            <AvatarFrame frame={avatarFrame} size="lg">
+              <button
+                type="button"
+                onClick={onAvatar}
+                className="flex h-full w-full items-center justify-center overflow-hidden rounded-full text-xl font-semibold uppercase transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2"
+                style={{
+                  backgroundColor: 'var(--surface-inset)',
+                  color: 'var(--accent-text)',
+                }}
+                aria-label={`Cambiar foto de perfil de ${name || 'usuario'}`}
+              >
+                {showImage ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={avatarUrl || ''}
+                    alt=""
+                    className="h-full w-full object-cover"
+                    onError={() => setFailedAvatarUrl(avatarUrl || null)}
+                  />
+                ) : (
+                  getInitial(name)
+                )}
+              </button>
+            </AvatarFrame>
+          </div>
         </div>
 
-        {/* Nombre centrado + pill de membresía */}
+        {/* Nombre centrado + título + pill de membresía */}
         <div className="mt-3 flex flex-col items-center text-center">
           <h1
             id="profile-heading"
@@ -230,6 +278,15 @@ export default function ProfileHeader({
           >
             {name || 'Tu perfil'}
           </h1>
+
+          {equippedTitleLabel ? (
+            <span
+              className="mt-1 text-xs font-semibold tracking-wide"
+              style={{ color: 'var(--accent-text)' }}
+            >
+              {equippedTitleLabel}
+            </span>
+          ) : null}
 
           <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
             {onOpenMembership ? (
@@ -261,13 +318,98 @@ export default function ProfileHeader({
               </span>
             )}
 
-            <span className="pv2-chip">Nivel {level}</span>
+            {onOpenProgression ? (
+              <button
+                type="button"
+                onClick={onOpenProgression}
+                className="pv2-chip relative inline-flex min-h-9 items-center gap-1.5 transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2"
+                aria-label={`Nivel ${level}${progression?.rankTitle ? `, rango ${progression.rankTitle}` : ''}. Tocar para ver progreso y recompensas`}
+              >
+                <span>
+                  Nivel {level}
+                  {progression?.rankTitle ? ` · ${progression.rankTitle}` : ''}
+                </span>
+                {(progression?.dailyRoll.available || progression?.weeklyChest.available) ? (
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: 'var(--accent-fill)' }}
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </button>
+            ) : (
+              <span className="pv2-chip">
+                Nivel {level}
+                {progression?.rankTitle ? ` · ${progression.rankTitle}` : ''}
+              </span>
+            )}
           </div>
+
+          {progression ? (
+            <button
+              type="button"
+              onClick={onOpenProgression}
+              disabled={!onOpenProgression}
+              className="mx-auto mt-3 block w-full max-w-[260px] text-left focus-visible:outline-none focus-visible:ring-2"
+            >
+              <div className="mb-1 flex items-center justify-between text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                <span className="pv2-num">{progression.currentLevelXp} / {progression.nextLevelXp} XP</span>
+                <span>{progression.progressPercent}%</span>
+              </div>
+              <div
+                className="h-1.5 w-full overflow-hidden rounded-full"
+                style={{ backgroundColor: 'var(--surface-inset)' }}
+                role="progressbar"
+                aria-valuenow={progression.progressPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Progreso de experiencia del nivel actual"
+              >
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${progression.progressPercent}%`,
+                    backgroundColor: 'var(--accent-fill)',
+                  }}
+                />
+              </div>
+            </button>
+          ) : null}
 
           {memberSince ? (
             <p className="mt-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
               Miembro desde {memberSince}
             </p>
+          ) : null}
+
+          {pinnedAchievements.length > 0 ? (
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+              {pinnedAchievements.slice(0, 3).map((pin) => {
+                const PinIcon = getAchievementIcon(pin.code || '', pin.title);
+                const tierColor =
+                  pin.tier === 'platinum'
+                    ? '#f43f5e'
+                    : pin.tier === 'gold'
+                      ? '#c084fc'
+                      : pin.tier === 'silver'
+                        ? '#38bdf8'
+                        : pin.tier === 'bronze'
+                          ? '#f59e0b'
+                          : 'var(--accent-text)';
+                return (
+                  <span
+                    key={pin.code || pin.title}
+                    className="pv2-chip inline-flex items-center gap-1.5 text-[11px]"
+                    style={{
+                      borderColor: `color-mix(in srgb, ${tierColor} 40%, var(--border-subtle))`,
+                    }}
+                  >
+                    <PinIcon size={12} strokeWidth={1.8} style={{ color: tierColor }} aria-hidden="true" />
+                    <span>{pin.title}</span>
+                  </span>
+                );
+              })}
+            </div>
           ) : null}
 
           {quote ? (

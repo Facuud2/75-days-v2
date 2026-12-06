@@ -1,4 +1,5 @@
 import type { DetectedMealItem } from '@/lib/utils/mealMath';
+import type { MealFoodItem } from '@/lib/api/health';
 
 export type MealTypeOption = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
@@ -44,4 +45,5 @@ export interface ConfirmMealPayload {
   mealType: MealTypeOption;
   photoUrl?: string;
   existingMealId?: string;
+  foodItems?: MealFoodItem[];
 }

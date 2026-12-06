@@ -357,6 +357,12 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
         mealType: MealType;
         photoUrl?: string;
         existingMealId?: string;
+        foodItems?: {
+            name: string;
+            category: string;
+            weightGrams: number;
+            source?: 'manual' | 'ai' | 'catalog';
+        }[];
     }): Promise<string | void> => {
         const effectiveTime = hasEditedTime
             ? mealTime
@@ -373,6 +379,14 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
             sugarG: meal.sugarG,
             createdAt: buildMealTimestamp(date, effectiveTime),
             ...(meal.photoUrl ? { photoUrl: meal.photoUrl } : {}),
+            ...(meal.foodItems?.length
+                ? {
+                      foodItems: meal.foodItems.map((item) => ({
+                          ...item,
+                          category: item.category as any,
+                      })),
+                  }
+                : {}),
         };
         if (meal.existingMealId) {
             await updateMealOptimistic(meal.existingMealId, payload);

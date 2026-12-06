@@ -16,6 +16,7 @@ import {
   UpdateFastingPayload,
 } from '@/lib/api/health';
 import { UpdateProfilePayload, UserProfileResponse, userService } from '@/lib/api/users';
+import { notifyNewlyUnlockedAchievements } from '@/lib/utils/achievementToast';
 import { useChallengeStore } from './useChallengeStore';
 import { useQuestStore } from './useQuestStore';
 
@@ -249,6 +250,7 @@ export const useHealthStore = create<HealthStoreState>()(
                   hasLoadedProfile: true,
                   isLoadingProfile: false,
                 });
+                notifyNewlyUnlockedAchievements(data.newlyUnlockedAchievements);
               })
               .catch((error) => {
                 if (seq !== healthSyncSeq) return;
@@ -336,6 +338,7 @@ export const useHealthStore = create<HealthStoreState>()(
           isLoadingProfile: false,
           profileError: null,
         });
+        notifyNewlyUnlockedAchievements(profile.newlyUnlockedAchievements);
       },
 
       fetchCatalogIfNeeded: async (force = false) => {
@@ -383,6 +386,7 @@ export const useHealthStore = create<HealthStoreState>()(
           ...(payload.servingAmount !== undefined && { servingAmount: payload.servingAmount }),
           ...(payload.servingUnit !== undefined && { servingUnit: payload.servingUnit }),
           ...(payload.routineItemId !== undefined && { routineItemId: payload.routineItemId }),
+          ...(payload.foodItems !== undefined && { foodItems: payload.foodItems }),
           createdAt: payload.createdAt ?? new Date().toISOString(),
         };
 
@@ -459,6 +463,7 @@ export const useHealthStore = create<HealthStoreState>()(
                     ...(payload.photoUrl !== undefined && { photoUrl: payload.photoUrl }),
                     ...(payload.servingAmount !== undefined && { servingAmount: payload.servingAmount }),
                     ...(payload.servingUnit !== undefined && { servingUnit: payload.servingUnit }),
+                    ...(payload.foodItems !== undefined && { foodItems: payload.foodItems }),
                     ...(payload.createdAt !== undefined && { createdAt: payload.createdAt }),
                   }
                 : m

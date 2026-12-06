@@ -2,92 +2,71 @@
 
 import { Check, Crown, Shield, Sparkles } from 'lucide-react';
 import BottomSheet from './BottomSheet';
+import {
+  PLAN_CATALOG,
+  PLAN_LABELS,
+  type PlanTier,
+} from '@/lib/plans/entitlements';
 
-export type MembershipTier = 'basico' | 'pro' | 'elite';
+export type MembershipTier = PlanTier;
 
 export const MEMBERSHIP_STORAGE_KEY = '75days:membership-tier';
 
-interface TierOption {
-  id: MembershipTier;
-  name: string;
-  tagline: string;
-  priceLabel: string;
-  features: string[];
-  icon: typeof Shield;
-}
-
-const TIER_OPTIONS: TierOption[] = [
-  {
-    id: 'basico',
-    name: 'Básico',
-    tagline: 'Seguimiento esencial para sostener el reto diario',
-    priceLabel: 'Incluido',
-    features: [
-      'Reto de 75 días y registro de hábitos diarios',
-      'Control de peso, IMC y comidas del día',
-      'Logros y resumen de progreso',
-    ],
-    icon: Shield,
-  },
-  {
-    id: 'pro',
-    name: 'Pro',
-    tagline: 'Entrenador IA y análisis completo de salud',
-    priceLabel: 'Recomendado',
-    features: [
-      'Todo lo incluido en Básico',
-      'Planes semanales y rutinas con entrenador IA',
-      'Sincronización con Strava y análisis nutricional',
-    ],
-    icon: Sparkles,
-  },
-  {
-    id: 'elite',
-    name: 'Elite',
-    tagline: 'Telemetría avanzada e identidad personalizada',
-    priceLabel: 'Máximo nivel',
-    features: [
-      'Todo lo incluido en Pro',
-      'Métricas avanzadas de rendimiento y recuperación',
-      'Exportación y tarjetas de perfil personalizadas',
-    ],
-    icon: Crown,
-  },
-];
+const TIER_ICONS: Record<PlanTier, typeof Shield> = {
+  basico: Shield,
+  pro: Sparkles,
+  elite: Crown,
+};
 
 /** Devuelve el nombre legible de la membresía seleccionada. */
 export function membershipLabel(tier: MembershipTier): string {
-  if (tier === 'elite') return 'Elite';
-  if (tier === 'pro') return 'Pro';
-  return 'Básico';
+  return PLAN_LABELS[tier] ?? 'Básico';
 }
 
 interface MembershipSheetProps {
   open: boolean;
   onClose: () => void;
   currentTier: MembershipTier;
-  onSelectTier: (tier: MembershipTier) => void;
+  onSelectTier: (tier: MembershipTier) => void | Promise<void>;
+  reason?: string | null;
+  isUpdating?: boolean;
 }
 
 /**
- * Selector de plan/membresía (Básico, Pro, Elite) persistido en el dispositivo.
+ * Selector unificado de plan/membresía (Básico, Pro, Elite) persistido en el servidor.
  */
 export default function MembershipSheet({
   open,
   onClose,
   currentTier,
   onSelectTier,
+  reason,
+  isUpdating = false,
 }: MembershipSheetProps) {
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
       title="Tu membresía"
-      description="Elige el nivel de plan que quieres mostrar y usar en tu perfil."
+      description="Elegí el plan activo para probar sus beneficios y límites reales en toda la app."
     >
+      {reason ? (
+        <div
+          className="mb-3 rounded-xl border px-3 py-2.5 text-xs leading-relaxed"
+          style={{
+            backgroundColor: 'var(--surface-inset)',
+            borderColor: 'var(--accent-fill)',
+            color: 'var(--text-primary)',
+          }}
+          role="status"
+        >
+          {reason}
+        </div>
+      ) : null}
+
       <div className="space-y-3" role="radiogroup" aria-label="Planes de membresía">
-        {TIER_OPTIONS.map((option) => {
-          const Icon = option.icon;
+        {PLAN_CATALOG.map((option) => {
+          const Icon = TIER_ICONS[option.id];
           const selected = currentTier === option.id;
 
           return (
@@ -96,11 +75,14 @@ export default function MembershipSheet({
               type="button"
               role="radio"
               aria-checked={selected}
-              onClick={() => {
-                onSelectTier(option.id);
+              disabled={isUpdating}
+              onClick={async () => {
+                if (!selected) {
+                  await onSelectTier(option.id);
+                }
                 onClose();
               }}
-              className="w-full rounded-2xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2"
+              className="w-full rounded-2xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:opacity-60"
               style={{
                 backgroundColor: selected ? 'var(--surface-inset)' : 'var(--surface-card)',
                 borderColor: selected ? 'var(--accent-fill)' : 'var(--border-subtle)',
@@ -181,7 +163,7 @@ export default function MembershipSheet({
       </div>
 
       <p className="mt-4 text-center text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-        La selección del plan se guarda en este dispositivo como preferencia visual de tu perfil.
+        Acceso abierto sin pagos durante testing. Si bajás a un plan menor, tus datos se conservan y los módulos superiores quedan bloqueados en gris.
       </p>
     </BottomSheet>
   );

@@ -20,16 +20,23 @@ import { format as formatDate } from 'date-fns';
 import { useChallengeStore, type Goal } from '@/store/useChallengeStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useHealthStore } from '@/store/useHealthStore';
-import { PALETTES, useThemeStore } from '@/store/useThemeStore';
+import { getPaletteConfig, useThemeStore } from '@/store/useThemeStore';
 import {
   buildChallengeSharePayload,
   buildDailySharePayload,
   buildProfileSharePayload,
   buildWeeklySharePayload,
+  type ProfileAchievementPin,
+  type ProfileCosmeticsConfig,
   type ShareCardFormat,
   type ShareCardKind,
   type ShareCardTheme,
 } from '@/lib/utils/shareCardData';
+import {
+  getTitleDisplayLabel,
+  type ProfileAvatarFrame,
+  type ProfileCardFinish,
+} from '@/lib/utils/cosmeticsCatalog';
 import {
   canCopyImageToClipboard,
   canvasToPngBlob,
@@ -58,6 +65,9 @@ export interface ProfileShareSource {
   challengesCompleted: number;
   unlockedAchievements: number;
   totalAchievements: number;
+  featuredPins?: ProfileAchievementPin[];
+  cosmetics?: Partial<ProfileCosmeticsConfig>;
+  publicProfileUrl?: string | null;
 }
 
 interface ShareProgressModalProps {
@@ -97,7 +107,7 @@ export default function ShareProgressModal({
 
   const accentHex = useMemo(() => {
     if (colorPalette === 'custom') return customPalette.primary;
-    return PALETTES[colorPalette]?.primary ?? '#F43F5E';
+    return getPaletteConfig(colorPalette)?.primary ?? '#F43F5E';
   }, [colorPalette, customPalette.primary]);
 
   const hasDaily = Boolean(dailySource);
@@ -116,6 +126,13 @@ export default function ShareProgressModal({
     appearance === 'light' ? 'light' : 'dark'
   );
   const [showGoalTitles, setShowGoalTitles] = useState(true);
+  const [avatarFrame, setAvatarFrame] = useState<ProfileAvatarFrame>(
+    () => profileSource?.cosmetics?.avatarFrame ?? 'neon-ring'
+  );
+  const [cardFinish, setCardFinish] = useState<ProfileCardFinish>(
+    () => profileSource?.cosmetics?.cardFinish ?? 'matte'
+  );
+  const [showPins, setShowPins] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -217,6 +234,11 @@ export default function ShareProgressModal({
     achievements.length,
   ]);
 
+  const availablePins = useMemo(
+    () => profileSource?.cosmetics?.featuredPins ?? profileSource?.featuredPins ?? [],
+    [profileSource]
+  );
+
   const profilePayload = useMemo(() => {
     if (!profileSource) return null;
     return buildProfileSharePayload({
@@ -235,8 +257,26 @@ export default function ShareProgressModal({
       unlockedAchievements: profileSource.unlockedAchievements,
       totalAchievements: profileSource.totalAchievements,
       dayGrid: isActive ? challengePayload.dayGrid : [],
+      cosmetics: {
+        avatarFrame,
+        cardFinish,
+        levelTitle: getTitleDisplayLabel(profileSource.cosmetics?.levelTitle),
+        featuredPins: showPins ? availablePins : [],
+      },
     });
-  }, [profileSource, streak, points, currentDay, isActive, difficulty, challengePayload.dayGrid]);
+  }, [
+    profileSource,
+    streak,
+    points,
+    currentDay,
+    isActive,
+    difficulty,
+    challengePayload.dayGrid,
+    avatarFrame,
+    cardFinish,
+    showPins,
+    availablePins,
+  ]);
 
   const detectedModules = useMemo(() => {
     const tags: string[] = [];
@@ -541,6 +581,72 @@ export default function ShareProgressModal({
             </div>
           )}
 
+          {kind === 'profile' && profileSource && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const equipped = profileSource.cosmetics?.avatarFrame ?? 'neon-ring';
+                  const options: ProfileAvatarFrame[] = Array.from(
+                    new Set<ProfileAvatarFrame>(['none', 'neon-ring', equipped])
+                  );
+                  setAvatarFrame((prev) => {
+                    const idx = options.indexOf(prev);
+                    return options[(idx + 1) % options.length];
+                  });
+                }}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  avatarFrame !== 'none'
+                    ? 'border-rose-500/45 bg-rose-500/15 text-rose-200'
+                    : 'border-white/10 bg-white/5 text-white/65 hover:text-white'
+                }`}
+              >
+                {avatarFrame === 'none' ? 'Marco: Sin marco' : 'Marco: Activo'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const equipped = profileSource.cosmetics?.cardFinish ?? 'matte';
+                  const options: ProfileCardFinish[] = Array.from(
+                    new Set<ProfileCardFinish>(['matte', equipped])
+                  );
+                  setCardFinish((prev) => {
+                    const idx = options.indexOf(prev);
+                    return options[(idx + 1) % options.length];
+                  });
+                }}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  cardFinish !== 'matte'
+                    ? 'border-amber-400/45 bg-amber-400/15 text-amber-200'
+                    : 'border-white/10 bg-white/5 text-white/65 hover:text-white'
+                }`}
+              >
+                {cardFinish === 'matte'
+                  ? 'Acabado: Mate'
+                  : cardFinish === 'brushed-gold'
+                    ? 'Acabado: Oro'
+                    : cardFinish === 'prismatic'
+                      ? 'Acabado: Prisma'
+                      : 'Acabado: Foil'}
+              </button>
+
+              {availablePins.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowPins((prev) => !prev)}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    showPins
+                      ? 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200'
+                      : 'border-white/10 bg-white/5 text-white/65 hover:text-white'
+                  }`}
+                >
+                  {showPins ? `Insignias (${availablePins.length})` : 'Insignias: Ocultas'}
+                </button>
+              )}
+            </div>
+          )}
+
           {detectedModules.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-white/60">
               <span>Datos en lienzo:</span>
@@ -682,6 +788,25 @@ export default function ShareProgressModal({
                   <span>Copiar</span>
                 </>
               )}
+            </button>
+          )}
+
+          {kind === 'profile' && profileSource?.publicProfileUrl && (
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                  navigator.clipboard
+                    .writeText(profileSource.publicProfileUrl!)
+                    .then(() => toast.success('Link público copiado.'))
+                    .catch(() => toast.error('No pudimos copiar el link.'));
+                }
+              }}
+              className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-3 text-sm font-semibold text-white/90 transition-all hover:bg-white/10 active:scale-[0.98]"
+              aria-label="Copiar link del perfil público"
+            >
+              <Copy className="h-4 w-4" aria-hidden="true" />
+              <span>Link</span>
             </button>
           )}
         </div>

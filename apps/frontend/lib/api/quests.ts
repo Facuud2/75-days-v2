@@ -24,4 +24,29 @@ export const questService = {
             method: 'PUT',
         });
     },
+
+    updateTaskRule: (
+        questId: string,
+        taskId: string,
+        rule: {
+            measurementType?: 'boolean' | 'count' | 'numeric';
+            cadence?: 'daily' | 'weekly' | 'monthly' | 'once';
+            targetValue?: number;
+            targetUnit?: string | null;
+            binding?: unknown;
+        },
+        timezoneOffset?: number
+    ) => {
+        return apiClient<SideQuest>(`/quests/${questId}/tasks/${taskId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ rule, timezoneOffset }),
+        });
+    },
+
+    updateQuestPrivacy: (questId: string, isPrivate: boolean) => {
+        return apiClient<SideQuest>(`/quests/${questId}/privacy`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isPrivate }),
+        });
+    },
 };

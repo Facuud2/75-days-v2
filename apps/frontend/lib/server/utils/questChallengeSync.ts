@@ -1,8 +1,29 @@
 import { getCorePrisma } from '../db';
-import { detectMetricSource, roundDynamicValue } from '../../utils/goalInference';
+import { roundDynamicValue } from '../../utils/goalInference';
 import { classifyExerciseGoal } from '../../utils/workoutGoalMatcher';
 import { recalculateChallengeStreak } from '../controllers/core/logController';
 import { computeNextGoalProgress } from './periodRules';
+import {
+  bindingFromLegacyFields,
+  goalBindingSchema,
+  type GoalBinding,
+} from '../../utils/goalBinding';
+
+function resolveGoalBinding(input: {
+  binding?: unknown;
+  title: string;
+  description?: string | null;
+  targetUnit?: string | null;
+  metricSource?: string | null;
+  sportFilter?: string | null;
+  completionOperator?: string | null;
+}): GoalBinding {
+  const parsed = input.binding ? goalBindingSchema.safeParse(input.binding) : null;
+  if (parsed?.success) return parsed.data;
+  return bindingFromLegacyFields(input);
+}
+import { calculateDailySuccessXp } from '../../utils/progression';
+import { safeAwardXpEvent, safeRevokeXpEvent } from './xpEngine';
 
 export const SIDE_QUEST_DAY_BONUS_POINTS = 5;
 export const SIDE_QUEST_RUN_BONUS_POINTS = 25;
@@ -35,6 +56,7 @@ export async function syncSideQuestActionToChallenge(params: {
     title: string;
     description?: string | null;
     targetUnit?: string | null;
+    binding?: unknown;
     value: number;
     completed: boolean;
   };
@@ -65,9 +87,14 @@ export async function syncSideQuestActionToChallenge(params: {
 
   const dailyLog = challenge.dailyLogs[0] ?? null;
 
-  const taskMetric = task
-    ? detectMetricSource(task.title, task.description, task.targetUnit)
-    : null;
+  const taskBinding = task ? resolveGoalBinding(task) : null;
+  const taskMetric =
+    taskBinding && taskBinding.kind === 'metric'
+      ? {
+          metricSource: taskBinding.source,
+          sportFilter: taskBinding.filters?.sport ?? null,
+        }
+      : null;
 
   const txResult = await corePrisma.$transaction(async (tx) => {
     if (dailyLog && typeof (tx as any).$queryRaw === 'function') {
@@ -77,6 +104,9 @@ export async function syncSideQuestActionToChallenge(params: {
     let points = Math.max(0, challenge.points + bonusPointsDelta);
     let streak = challenge.streak;
     let updatedLog: SideQuestChallengeSyncResult['updatedLog'];
+
+    let becameSuccess = false;
+    let revertedSuccess = false;
 
     if (dailyLog) {
       const freshLog = await tx.dailyLog.findUnique({
@@ -117,11 +147,14 @@ export async function syncSideQuestActionToChallenge(params: {
             }
 
             if (g.measurementType !== 'boolean') {
-              const gMetric = detectMetricSource(
-                g.title,
-                g.description,
-                g.targetUnit
-              );
+              const gBinding = resolveGoalBinding(g);
+              const gMetric =
+                gBinding.kind === 'manual'
+                  ? { metricSource: null, sportFilter: null }
+                  : {
+                      metricSource: gBinding.source,
+                      sportFilter: gBinding.filters?.sport ?? null,
+                    };
               if (
                 gMetric.metricSource === taskMetric.metricSource &&
                 (!gMetric.sportFilter ||
@@ -138,6 +171,7 @@ export async function syncSideQuestActionToChallenge(params: {
                   currentValue: g.currentValue ?? 0,
                   completed: g.completed,
                   nextCurrentValue: nextVal,
+                  completionOperator: gBinding.comparison,
                 });
                 if (
                   computed.currentValue !== (g.currentValue ?? 0) ||
@@ -188,8 +222,10 @@ export async function syncSideQuestActionToChallenge(params: {
           });
           if (nextStatus === 'success' && freshLog.status !== 'success') {
             points += 10;
+            becameSuccess = true;
           } else if (nextStatus !== 'success' && freshLog.status === 'success') {
             points = Math.max(0, points - 10);
+            revertedSuccess = true;
           }
 
           const allChallengeLogs = await tx.dailyLog.findMany({
@@ -231,8 +267,26 @@ export async function syncSideQuestActionToChallenge(params: {
       updatedLog,
       challengePoints: points,
       challengeStreak: streak,
+      becameSuccess,
+      revertedSuccess,
     };
   });
+
+  if (txResult.becameSuccess) {
+    await safeAwardXpEvent({
+      userId,
+      source: 'daily_success',
+      sourceKey: `daily_success:${date}`,
+      baseAmount: calculateDailySuccessXp(challenge.difficulty, txResult.challengeStreak ?? 0),
+      allowCrit: true,
+      streak: txResult.challengeStreak ?? 0,
+    });
+  } else if (txResult.revertedSuccess) {
+    await safeRevokeXpEvent({
+      userId,
+      sourceKey: `daily_success:${date}`,
+    });
+  }
 
   return txResult;
 }

@@ -5,8 +5,9 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { useUIStore } from '@/store/useUIStore';
 import { useChallengeStore } from '@/store/useChallengeStore';
 import { useActiveWorkoutStore } from '@/store/useActiveWorkoutStore';
+import { usePlan } from '@/hooks/usePlan';
 import dynamic from 'next/dynamic';
-import { Home, Calendar, User, Settings, LogOut, Moon, Sun, Flame, Plus, Dumbbell, Utensils } from 'lucide-react';
+import { Home, Calendar, User, Settings, LogOut, Moon, Sun, Flame, Plus, Dumbbell, Utensils, Swords } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -26,6 +27,7 @@ const QuickActionsSheet = dynamic(() => import('@/components/QuickActionsSheet')
 const LogWorkoutMenu = dynamic(() => import('@/components/LogWorkoutMenu'), { ssr: false });
 const LogStepsSheet = dynamic(() => import('@/components/LogStepsSheet'), { ssr: false });
 const LogoutConfirmSheet = dynamic(() => import('@/components/profile/LogoutConfirmSheet'), { ssr: false });
+const MembershipSheet = dynamic(() => import('@/components/profile/MembershipSheet'), { ssr: false });
 const LiveWorkoutOverlay = dynamic(() => import('@/components/fitness/LiveWorkoutOverlay'), { ssr: false });
 const ActiveWorkoutBanner = dynamic(() => import('@/components/fitness/ActiveWorkoutBanner'), { ssr: false });
 
@@ -77,7 +79,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     isQuickActionsOpen,
     openQuickActions,
     closeQuickActions,
+    isMembershipSheetOpen,
+    membershipSheetReason,
+    closeMembershipSheet,
   } = useUIStore();
+  const {
+    tier: currentPlanTier,
+    changePlanTier,
+    isUpdatingPlan,
+    refreshPlan,
+  } = usePlan();
   const { difficulty, isActive } = useChallengeStore();
   const hasMinimizedWorkout = useActiveWorkoutStore((s) => s.isActive && s.isMinimized);
   const pathname = usePathname();
@@ -180,6 +191,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     });
   }, [isAuthenticated, user?.onboardingCompleted, router]);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void refreshPlan();
+  }, [isAuthenticated, refreshPlan]);
+
   const navigateFromAppNav = useCallback((href: string) => {
     if (href === activeHref) return;
 
@@ -215,9 +231,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     },
   }), [activeHref, navigateFromAppNav]);
 
-  // Auth surfaces own the full viewport (safe areas, status bar, scroll) and
-  // must not inherit the app header or the padded content shell.
-  if (pathname === '/login' || pathname === '/register' || (!isAuthenticated && pathname === '/')) {
+  // Auth and public profile surfaces own the full viewport (safe areas, status bar, scroll)
+  // and must not inherit the app header or the padded content shell.
+  if (
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname.startsWith('/u/') ||
+    (!isAuthenticated && pathname === '/')
+  ) {
     return <>{children}</>;
   }
 
@@ -292,6 +313,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   <Dumbbell size={20} strokeWidth={activeHref === '/fitness' ? 2.4 : 1.8} />
                   <span className="text-[10px] mt-1 hidden sm:block">Fitness</span>
                 </Link>
+                <Link data-tour="nav-squad" {...appNavLinkProps('/squad')} className={`app-header-nav flex flex-col items-center p-2 transition-colors ${activeHref === '/squad' ? 'is-active' : ''}`}>
+                  <Swords size={20} strokeWidth={activeHref === '/squad' ? 2.4 : 1.8} />
+                  <span className="text-[10px] mt-1 hidden sm:block">Duelo</span>
+                </Link>
                 <Link data-tour="nav-profile" {...appNavLinkProps('/profile')} className={`app-header-nav flex flex-col items-center p-2 transition-colors ${activeHref === '/profile' ? 'is-active' : ''}`}>
                   <User size={20} strokeWidth={activeHref === '/profile' ? 2.4 : 1.8} />
                   <span className="text-[10px] mt-1 hidden sm:block">Perfil</span>
@@ -303,7 +328,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            {/* Mobile Calendar + Settings shortcuts in header (moved from bottom nav to make room for Nutrition & Fitness) */}
+            {/* Mobile Squad + Calendar + Settings shortcuts in header */}
+            {isAuthenticated && user?.onboardingCompleted && activeHref !== '/squad' && (
+              <Link
+                data-tour="nav-squad-mobile"
+                {...appNavLinkProps('/squad')}
+                aria-label="Abrir duelo"
+                className="lg:hidden hit-44 inline-flex h-11 w-11 items-center justify-center app-header-control transition-colors rounded-full border active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              >
+                <Swords size={18} strokeWidth={1.8} />
+              </Link>
+            )}
             {isAuthenticated && user?.onboardingCompleted && activeHref !== '/calendar' && (
               <Link
                 data-tour="nav-calendar"
@@ -423,6 +458,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             logout();
             router.replace('/login');
           }}
+        />
+      )}
+      {isAuthenticated && isMembershipSheetOpen && (
+        <MembershipSheet
+          open={isMembershipSheetOpen}
+          onClose={closeMembershipSheet}
+          currentTier={currentPlanTier}
+          onSelectTier={changePlanTier}
+          reason={membershipSheetReason}
+          isUpdating={isUpdatingPlan}
         />
       )}
 

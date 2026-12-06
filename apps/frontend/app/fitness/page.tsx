@@ -11,6 +11,7 @@ import {
   Dumbbell,
   Flame,
   Footprints,
+  Lock,
   Play,
   Plus,
   Sparkles,
@@ -28,6 +29,8 @@ import {
 } from '@/lib/api/health';
 import { useActiveWorkoutStore } from '@/store/useActiveWorkoutStore';
 import { useUIStore } from '@/store/useUIStore';
+import { usePlan } from '@/hooks/usePlan';
+import { AiQuotaPill } from '@/components/plans/AiQuotaPill';
 import { useHealthStore } from '@/store/useHealthStore';
 import { getLocalDateString } from '@/lib/utils/date';
 import {
@@ -224,6 +227,8 @@ export default function FitnessPage() {
   } = useActiveWorkoutStore();
   const openLogWorkoutModal = useUIStore((s) => s.openLogWorkoutModal);
   const openLogStepsSheet = useUIStore((s) => s.openLogStepsSheet);
+  const { getLimit, openUpgrade } = usePlan();
+  const maxWorkoutRoutines = getLimit('maxWorkoutRoutines');
 
   const today = useMemo(() => getLocalDateString(), []);
   const storeTodayStats = useHealthStore((s) => s.dailyStatsByDate[today]);
@@ -248,6 +253,13 @@ export default function FitnessPage() {
 
   const effectiveOverview = devData.overview;
   const effectiveRoutines = devData.routines;
+  const allowedRoutineIds = useMemo(() => {
+    if (!Number.isFinite(maxWorkoutRoutines)) return null;
+    const sorted = [...effectiveRoutines].sort((a, b) =>
+      String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? ''))
+    );
+    return new Set(sorted.slice(0, maxWorkoutRoutines).map((r) => r.id));
+  }, [effectiveRoutines, maxWorkoutRoutines]);
   const effectivePlans = devData.trainingPlans;
   const effectiveHistory = devData.historyWorkouts;
 
@@ -637,7 +649,8 @@ export default function FitnessPage() {
             ) : null}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <AiQuotaPill />
             <button
               type="button"
               onClick={() => {
@@ -671,14 +684,28 @@ export default function FitnessPage() {
           <div className="divide-y divide-[var(--divider)] overflow-hidden rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             {effectiveRoutines.map((routine) => {
               const badge = getRoutineCategoryBadge(routine);
+              const isLockedByPlan =
+                allowedRoutineIds !== null && !allowedRoutineIds.has(routine.id);
+              const handleLockedTap = () =>
+                openUpgrade(
+                  `Tu plan Básico permite hasta ${maxWorkoutRoutines} rutinas activas. Cambiá a Pro para desbloquear todas tus rutinas.`
+                );
               return (
                 <article
                   key={routine.id}
-                  className="flex items-center gap-3 px-3.5 py-3 transition-colors hover:bg-[var(--surface-inset)]/60 sm:px-4"
+                  className={`flex items-center gap-3 px-3.5 py-3 transition-colors sm:px-4 ${
+                    isLockedByPlan
+                      ? 'grayscale opacity-60 bg-[var(--surface-inset)]/40'
+                      : 'hover:bg-[var(--surface-inset)]/60'
+                  }`}
                 >
                   <button
                     type="button"
-                    onClick={() => setPreviewRoutine({ routine, isSaved: true })}
+                    onClick={() =>
+                      isLockedByPlan
+                        ? handleLockedTap()
+                        : setPreviewRoutine({ routine, isSaved: true })
+                    }
                     className="flex min-h-[48px] min-w-0 flex-1 cursor-pointer items-center gap-3.5 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                   >
                     <span
@@ -691,11 +718,18 @@ export default function FitnessPage() {
                         <h3 className="truncate text-sm font-bold text-[var(--text-primary)]">
                           {routine.name}
                         </h3>
-                        <span
-                          className={`hidden shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold sm:inline-block ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
+                        {isLockedByPlan ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-0.5 text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                            <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                            Pro
+                          </span>
+                        ) : (
+                          <span
+                            className={`hidden shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold sm:inline-block ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                        )}
                       </div>
                       <p className="mt-0.5 truncate text-xs text-[var(--text-muted)] tabular-nums">
                         {getRoutineSummaryLine(routine)}
@@ -705,11 +739,21 @@ export default function FitnessPage() {
 
                   <button
                     type="button"
-                    onClick={() => handleStartRoutine(routine)}
-                    aria-label={`Empezar ${routine.name}`}
+                    onClick={() =>
+                      isLockedByPlan ? handleLockedTap() : handleStartRoutine(routine)
+                    }
+                    aria-label={
+                      isLockedByPlan
+                        ? `${routine.name} bloqueada en plan Básico`
+                        : `Empezar ${routine.name}`
+                    }
                     className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                   >
-                    <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                    {isLockedByPlan ? (
+                      <Lock className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                    )}
                   </button>
                 </article>
               );

@@ -125,6 +125,7 @@ describe('Security Regression — AI Abuse Prevention & OWASP Hardening', () => 
   it('2. AI concurrency cap limits parallel in-flight requests per user and releases slots in finally', async () => {
     vi.stubEnv('AI_MAX_CONCURRENT_PER_USER', '2');
     vi.stubEnv('AI_USER_BURST_PER_MIN', '100');
+    vi.stubEnv('AI_DAILY_USER_QUOTA', '500');
     const token = jwt.sign({ id: 'concurrent-user-1' }, jwtSecret, { algorithm: 'HS256' });
 
     const resolvers: Array<() => void> = [];
