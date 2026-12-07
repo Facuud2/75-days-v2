@@ -48,6 +48,8 @@ interface TaskRuleAssistantProps {
   onClose: () => void;
   /** Tarea con la que abrir el asistente (por ejemplo, desde el menú contextual). */
   initialTarget?: AssistantTarget | null;
+  /** Si es true, renderiza solo el cuerpo inline sin portal, backdrop ni chrome externo. */
+  embedded?: boolean;
 }
 
 const RECORD_KIND_LABELS: Record<TaskAssistantContributingRecord['kind'], string> = {
@@ -71,6 +73,7 @@ export default function TaskRuleAssistant({
   open,
   onClose,
   initialTarget = null,
+  embedded = false,
 }: TaskRuleAssistantProps) {
   const todayStr = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
   const logs = useChallengeStore((s) => s.logs);
@@ -145,13 +148,13 @@ export default function TaskRuleAssistant({
   }, [reset, onClose]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || embedded) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') handleClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, handleClose]);
+  }, [open, embedded, handleClose]);
 
   const ask = useCallback(
     async (
@@ -309,63 +312,8 @@ export default function TaskRuleAssistant({
     handleClose,
   ]);
 
-  const sheet = (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="fixed inset-0 z-[80] flex items-end justify-center bg-black/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-6"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={handleClose}
-        >
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Asistente de reglas de tareas"
-            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] text-[var(--text-primary)] shadow-2xl sm:rounded-3xl"
-            initial={reduceMotion ? false : { y: 40, opacity: 0.6 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={reduceMotion ? { opacity: 0 } : { y: 40, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <header className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-3">
-              {target ? (
-                <button
-                  type="button"
-                  onClick={reset}
-                  aria-label="Volver a la lista de tareas"
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-[var(--surface-sunken)]"
-                >
-                  <ChevronLeft size={20} />
-                </button>
-              ) : (
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)]">
-                  <Bot size={19} />
-                </span>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold">
-                  {target ? target.title : 'Asistente de reglas'}
-                </p>
-                <p className="truncate text-xs text-[var(--text-secondary)]">
-                  {target
-                    ? target.subtitle
-                    : 'Explicá cómo se cuenta una tarea o corregí su regla'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleClose}
-                aria-label="Cerrar asistente"
-                className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-[var(--surface-sunken)]"
-              >
-                <X size={20} />
-              </button>
-            </header>
-
-            <div className="flex-1 overflow-y-auto px-4 py-4">
+  const bodyContent = (
+    <div className="flex-1 overflow-y-auto px-4 py-4">
               {!target && (
                 <div className="space-y-4">
                   <div className="flex items-start gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-sunken)] px-3 py-3 text-xs text-[var(--text-secondary)]">
@@ -555,44 +503,134 @@ export default function TaskRuleAssistant({
                 </div>
               )}
             </div>
+  );
 
-            {target && (
-              <footer className="border-t border-[var(--border-subtle)] px-3 py-3">
-                <div className="flex items-center gap-2">
-                  <input
-                    ref={inputRef}
-                    value={message}
-                    onChange={(event) => setMessage(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && !event.shiftKey) {
-                        event.preventDefault();
-                        void sendMessage();
-                      }
-                    }}
-                    placeholder={
-                      result?.locked
-                        ? 'Preguntá por qué se cuenta así…'
-                        : 'Ej: debería ser máximo 2 comidas, no 3'
-                    }
-                    disabled={isLoading}
-                    className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5 text-sm outline-none focus:border-[var(--accent)] disabled:opacity-60"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void sendMessage()}
-                    disabled={!message.trim() || isLoading}
-                    aria-label="Enviar mensaje al asistente"
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-strong)] text-white transition active:scale-95 disabled:opacity-40"
-                  >
-                    {isLoading ? (
-                      <Loader2 size={17} className="animate-spin" />
-                    ) : (
-                      <Send size={17} />
-                    )}
-                  </button>
-                </div>
-              </footer>
-            )}
+  const footerContent = target ? (
+    <footer className="border-t border-[var(--divider)] bg-[var(--surface-raised)] px-3 py-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))]">
+      <div className="flex items-center gap-2">
+        <input
+          ref={inputRef}
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              void sendMessage();
+            }
+          }}
+          placeholder={
+            result?.locked
+              ? 'Preguntá por qué se cuenta así…'
+              : 'Ej: debería ser máximo 2 comidas, no 3'
+          }
+          disabled={isLoading}
+          className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5 text-sm outline-none focus:border-[var(--accent)] disabled:opacity-60"
+        />
+        <button
+          type="button"
+          onClick={() => void sendMessage()}
+          disabled={!message.trim() || isLoading}
+          aria-label="Enviar mensaje al asistente"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-strong)] text-white transition active:scale-95 disabled:opacity-40"
+        >
+          {isLoading ? (
+            <Loader2 size={17} className="animate-spin" />
+          ) : (
+            <Send size={17} />
+          )}
+        </button>
+      </div>
+    </footer>
+  ) : null;
+
+  if (embedded) {
+    if (!open) return null;
+    return (
+      <div
+        className="flex min-h-0 flex-1 flex-col"
+        data-testid="task-rule-assistant-embedded"
+      >
+        {target && (
+          <div className="flex items-center gap-2.5 border-b border-[var(--divider)] px-4 py-2.5">
+            <button
+              type="button"
+              onClick={reset}
+              aria-label="Volver a la lista de tareas"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-[var(--surface-sunken)]"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">{target.title}</p>
+              <p className="truncate text-xs text-[var(--text-secondary)]">
+                {target.subtitle}
+              </p>
+            </div>
+          </div>
+        )}
+        {bodyContent}
+        {footerContent}
+      </div>
+    );
+  }
+
+  const sheet = (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-[80] flex items-end justify-center bg-black/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-6"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={handleClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Asistente de reglas de tareas"
+            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] text-[var(--text-primary)] shadow-2xl sm:rounded-3xl"
+            initial={reduceMotion ? false : { y: 40, opacity: 0.6 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={reduceMotion ? { opacity: 0 } : { y: 40, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-3">
+              {target ? (
+                <button
+                  type="button"
+                  onClick={reset}
+                  aria-label="Volver a la lista de tareas"
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-[var(--surface-sunken)]"
+                >
+                  <ChevronLeft size={20} />
+                </button>
+              ) : (
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)]">
+                  <Bot size={19} />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">
+                  {target ? target.title : 'Asistente de reglas'}
+                </p>
+                <p className="truncate text-xs text-[var(--text-secondary)]">
+                  {target
+                    ? target.subtitle
+                    : 'Explicá cómo se cuenta una tarea o corregí su regla'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Cerrar asistente"
+                className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-[var(--surface-sunken)]"
+              >
+                <X size={20} />
+              </button>
+            </header>
+            {bodyContent}
+            {footerContent}
           </motion.div>
         </motion.div>
       )}

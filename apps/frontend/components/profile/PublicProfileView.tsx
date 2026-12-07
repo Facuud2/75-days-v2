@@ -20,6 +20,7 @@ import { computeLevelProgress } from '@/lib/utils/progression';
 import { hasFeature } from '@/lib/plans/entitlements';
 import AvatarFrame from './AvatarFrame';
 import ProfileBannerArt from './ProfileBannerArt';
+import ProfileThemeShell, { resolveProfileThemeState } from './ProfileThemeShell';
 import AchievementIcon, { getAchievementIcon } from './AchievementIcon';
 
 interface PublicProfileViewProps {
@@ -54,6 +55,11 @@ export default function PublicProfileView({ profile }: PublicProfileViewProps) {
     profile.cosmetics.cardFinish !== 'matte'
       ? `pv2-finish-${profile.cosmetics.cardFinish}`
       : '';
+
+  const { avatarOverlay } = resolveProfileThemeState(
+    profile.cosmetics.profileTheme ?? 'none',
+    profile.cosmetics.profileThemeConfig ?? null,
+  );
 
   const memberSinceLabel = formatMemberSince(profile.memberSince);
 
@@ -135,6 +141,11 @@ export default function PublicProfileView({ profile }: PublicProfileViewProps) {
       </header>
 
       <main className="mx-auto max-w-4xl px-4 py-6 sm:py-8">
+        <ProfileThemeShell
+          themeId={profile.cosmetics.profileTheme ?? 'none'}
+          themeConfig={profile.cosmetics.profileThemeConfig ?? null}
+          className="p-3 sm:p-6"
+        >
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start">
           {/* Tarjeta principal estilo Steam */}
           <section className={`pv2-card overflow-hidden ${finishClass}`}>
@@ -168,7 +179,12 @@ export default function PublicProfileView({ profile }: PublicProfileViewProps) {
               }}
             >
               <div className="flex justify-center">
-                <div className="-mt-10">
+                <div className="relative -mt-10">
+                  {avatarOverlay ? (
+                    <div className="ptheme-avatar-wrap pointer-events-none absolute inset-0 z-30 rounded-full">
+                      {avatarOverlay}
+                    </div>
+                  ) : null}
                   <AvatarFrame frame={profile.cosmetics.avatarFrame} size="lg">
                     <div
                       className="flex h-full w-full items-center justify-center overflow-hidden rounded-full text-xl font-semibold uppercase"
@@ -552,6 +568,7 @@ export default function PublicProfileView({ profile }: PublicProfileViewProps) {
             </section>
           </div>
         </div>
+        </ProfileThemeShell>
       </main>
     </div>
   );

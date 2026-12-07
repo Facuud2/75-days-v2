@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'motion/react';
 import {
   Apple,
   Calendar,
@@ -26,6 +27,12 @@ import { getLocalDateString } from '@/lib/utils/date';
 import { buildMealTimestamp, extractTimeHHmm } from '@/lib/utils/mealTime';
 import { compressImageForAI } from '@/lib/utils/image';
 import { inferFoodPortion, SERVING_UNIT_CONFIGS } from '@/lib/utils/foodPortion';
+import {
+  REDUCED_MOTION_TRANSITION,
+  SHEET_ENTER_SPRING,
+  SHEET_EXIT_TRANSITION,
+  shouldDismissSheet,
+} from '@/lib/motion/sheetPhysics';
 import MealThumbnail from '@/components/MealThumbnail';
 import FoodScalePicker from '@/components/nutrition/FoodScalePicker';
 import toast from 'react-hot-toast';
@@ -84,15 +91,21 @@ export default function EditMealModal({
   meal,
   date,
 }: EditMealModalProps) {
-  if (!isOpen || !meal) return null;
-  return (
-    <EditMealModalContent
-      key={meal.id}
-      meal={meal}
-      date={date}
-      onClose={onClose}
-      onSaved={onSaved}
-    />
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {isOpen && meal ? (
+        <EditMealModalContent
+          key={meal.id}
+          meal={meal}
+          date={date}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      ) : null}
+    </AnimatePresence>,
+    document.body
   );
 }
 
@@ -108,6 +121,8 @@ function EditMealModalContent({
   onSaved: () => void;
 }) {
   const { updateMealOptimistic, deleteMealOptimistic, fetchProfileBundle } = useHealthStore();
+  const dragControls = useDragControls();
+  const reduceMotion = useReducedMotion();
   const todayStr = getLocalDateString();
 
   const initialPortion = useMemo(
@@ -144,6 +159,8 @@ function EditMealModalContent({
   const isSubmittingRef = useRef(false);
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (isPhotoViewerOpen) {
@@ -154,7 +171,10 @@ function EditMealModalContent({
       }
     };
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [onClose, isPhotoViewerOpen]);
 
   const handleAmountChange = (nextAmount: number) => {
@@ -354,22 +374,47 @@ function EditMealModalContent({
   const numberInputClean =
     '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
-  const content = (
+  const enterTransition = reduceMotion ? REDUCED_MOTION_TRANSITION : SHEET_ENTER_SPRING;
+  const exitTransition = reduceMotion ? REDUCED_MOTION_TRANSITION : SHEET_EXIT_TRANSITION;
+
+  return (
     <>
-    <div
-      className="mobile-sheet-root fixed inset-0 z-[100] flex items-end justify-center bg-black/65 backdrop-blur-xs sm:items-center sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-meal-title"
+    <motion.div
+      className="mobile-sheet-root fixed inset-0 z-[100] flex items-end justify-center bg-black/60 backdrop-blur-[2px] sm:items-center sm:p-4"
+      role="presentation"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0.1 : 0.18 }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="mobile-sheet-panel flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] border border-[var(--border-subtle)] bg-[var(--surface-page)] shadow-2xl sm:rounded-[28px]">
+      <motion.div
+        className="mobile-sheet-panel flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl sm:rounded-[28px]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-meal-title"
+        initial={reduceMotion ? { opacity: 0 } : { y: '100%' }}
+        animate={reduceMotion ? { opacity: 1 } : { y: 0, transition: enterTransition }}
+        exit={reduceMotion ? { opacity: 0 } : { y: '100%', transition: exitTransition }}
+        drag="y"
+        dragListener={false}
+        dragControls={dragControls}
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0.04, bottom: 0.42 }}
+        dragTransition={{ bounceStiffness: 420, bounceDamping: 34 }}
+        onDragEnd={(_, info) => {
+          if (shouldDismissSheet(info.offset.y, info.velocity.y)) onClose();
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Drag Handle */}
-        <div className="flex shrink-0 justify-center pt-2.5 pb-1 sm:hidden" aria-hidden="true">
-          <span className="h-1 w-10 rounded-full bg-[var(--border-subtle)]" />
-        </div>
+        <div
+          className="mx-auto mt-2.5 mb-1 h-1.5 w-11 shrink-0 cursor-grab touch-none rounded-full bg-[var(--border-control)]/40 active:cursor-grabbing sm:hidden"
+          aria-hidden="true"
+          onPointerDown={(event) => dragControls.start(event)}
+        />
 
         {/* Clean Top Bar */}
         <div className="flex shrink-0 items-center justify-between px-4 pt-2 pb-2 sm:pt-3.5">
@@ -434,101 +479,118 @@ function EditMealModalContent({
           onSubmit={handleSubmit}
           className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-5"
         >
-          {/* 1. Unboxed Identity Header: Editable Photo + Dish Name */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-3.5">
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                aria-label="Seleccionar foto del plato"
-                className="hidden"
-                onChange={handlePhotoFileChange}
-              />
-              <button
-                type="button"
-                onClick={handlePhotoButtonClick}
-                aria-label={formData.photoUrl ? 'Ver foto del plato en grande' : 'Agregar foto del plato'}
-                className="group relative shrink-0 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:scale-95"
-              >
-                {formData.photoUrl ? (
+          {/* 1. Photo Control (always obvious and accessible even when photoUrl is null) */}
+          <div>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              aria-label="Seleccionar foto del plato"
+              className="hidden"
+              onChange={handlePhotoFileChange}
+            />
+
+            {formData.photoUrl ? (
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handlePhotoButtonClick}
+                  aria-label="Ver foto del plato en grande"
+                  className="group relative shrink-0 cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:scale-95"
+                >
                   <MealThumbnail
                     mealType={formData.mealType}
                     photoUrl={formData.photoUrl}
                     alt={formData.name}
                     size={64}
-                    className="shadow-sm"
+                    className="rounded-2xl shadow-xs"
                   />
-                ) : (
-                  <div className="flex h-16 w-16 items-center justify-center rounded-full border border-dashed border-[var(--border-control)] bg-[var(--surface-inset)]/60 text-[var(--text-muted)] transition-colors group-hover:border-[var(--accent-fill)] group-hover:text-[var(--text-primary)]">
-                    <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-1 bottom-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/65 text-white"
+                  >
+                    <Maximize2 className="h-2.5 w-2.5" />
+                  </span>
+                </button>
+
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                    Foto del plato
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isProcessingPhoto}
+                      onClick={() => photoInputRef.current?.click()}
+                      className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--surface-inset)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:opacity-90 active:scale-95 disabled:opacity-50"
+                    >
+                      {isProcessingPhoto ? (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Camera className="h-3 w-3 text-[var(--accent-text)]" aria-hidden="true" />
+                      )}
+                      Cambiar foto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRemovePhoto}
+                      className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full bg-red-500/10 px-3 text-xs font-semibold text-[var(--status-danger)] transition-colors hover:bg-red-500/20 active:scale-95"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      Quitar
+                    </button>
                   </div>
-                )}
-                <span
-                  aria-hidden="true"
-                  className="absolute -right-0.5 -bottom-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--surface-page)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs"
-                >
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={isProcessingPhoto}
+                onClick={() => photoInputRef.current?.click()}
+                className="flex w-full cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-[var(--border-control)] bg-[var(--surface-inset)]/60 px-3.5 py-2.5 text-left transition-colors hover:border-[var(--accent-fill)] active:scale-[0.99] disabled:opacity-50"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-card)] text-[var(--accent-text)]">
                   {isProcessingPhoto ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : formData.photoUrl ? (
-                    <Maximize2 className="h-3 w-3" />
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Camera className="h-3 w-3" />
+                    <ImagePlus className="h-4 w-4" aria-hidden="true" />
                   )}
                 </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-semibold text-[var(--text-primary)]">
+                    Agregar foto del plato
+                  </span>
+                  <span className="block text-[11px] text-[var(--text-muted)]">
+                    Opcional · Sube o saca una foto manualmente
+                  </span>
+                </span>
+                <Camera className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
               </button>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
-                  <label htmlFor="edit-meal-name" className="cursor-pointer">
-                    Nombre del plato
-                  </label>
-                  <Pencil className="h-2.5 w-2.5 opacity-60" aria-hidden="true" />
-                </div>
-                <textarea
-                  id="edit-meal-name"
-                  required
-                  rows={2}
-                  maxLength={200}
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Ej. Batido de fresa y banana"
-                  className="mt-0.5 w-full resize-none rounded-xl bg-transparent px-0 py-0.5 text-[18px] font-bold leading-snug tracking-[-0.02em] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--surface-inset)] focus:px-2 focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
-                />
-              </div>
-            </div>
+            )}
           </div>
 
-          {/* 2. Compact Context: Single Segmented Meal Slot + Inline Metadata Row */}
+          {/* 2. Name / Time / Slot */}
           <div className="space-y-2.5">
-            <div
-              className="grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface-inset)] p-1"
-              role="radiogroup"
-              aria-label="Momento del día"
-            >
-              {MEAL_SLOTS.map(({ id, label, Icon }) => {
-                const active = formData.mealType === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => setFormData((d) => ({ ...d, mealType: id }))}
-                    className={`flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-xl px-1.5 text-[11px] font-semibold transition-all active:scale-95 ${
-                      active
-                        ? 'bg-[var(--surface-card)] text-[var(--accent-text)] shadow-xs'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-                    <span className="truncate">{label}</span>
-                  </button>
-                );
-              })}
+            <div className="min-w-0">
+              <div className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
+                <label htmlFor="edit-meal-name" className="cursor-pointer">
+                  Nombre del plato
+                </label>
+                <Pencil className="h-2.5 w-2.5 opacity-60" aria-hidden="true" />
+              </div>
+              <textarea
+                id="edit-meal-name"
+                required
+                rows={2}
+                maxLength={200}
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                placeholder="Ej. Batido de fresa y banana"
+                className="mt-0.5 w-full resize-none rounded-xl bg-transparent px-0 py-0.5 text-[18px] font-bold leading-snug tracking-[-0.02em] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--surface-inset)] focus:px-2.5 focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
+              />
             </div>
 
-            <div className="flex items-center justify-between gap-2 px-1 text-xs text-[var(--text-secondary)]">
+            <div className="flex items-center justify-between gap-2 px-0.5 text-xs text-[var(--text-secondary)]">
               <label className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition-colors focus-within:bg-[var(--surface-inset)]">
                 <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
                 <span className="sr-only">Fecha</span>
@@ -557,6 +619,33 @@ function EditMealModalContent({
                   className="bg-transparent text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
                 />
               </label>
+            </div>
+
+            <div
+              className="grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface-inset)] p-1"
+              role="radiogroup"
+              aria-label="Momento del día"
+            >
+              {MEAL_SLOTS.map(({ id, label, Icon }) => {
+                const active = formData.mealType === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setFormData((d) => ({ ...d, mealType: id }))}
+                    className={`flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-xl px-1.5 text-[11px] font-semibold transition-all active:scale-95 ${
+                      active
+                        ? 'bg-[var(--surface-card)] text-[var(--accent-text)] shadow-xs'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -766,7 +855,7 @@ function EditMealModalContent({
         </form>
 
         {/* Sticky Bottom CTA */}
-        <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-page)]/95 px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] backdrop-blur-md">
+        <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-card)]/95 px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] backdrop-blur-md">
           <button
             type="submit"
             form="edit-meal-form"
@@ -777,8 +866,8 @@ function EditMealModalContent({
             Guardar cambios
           </button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
 
     {isPhotoViewerOpen && formData.photoUrl ? (
       <div
@@ -833,7 +922,4 @@ function EditMealModalContent({
     ) : null}
     </>
   );
-
-  if (typeof document === 'undefined') return content;
-  return createPortal(content, document.body);
 }

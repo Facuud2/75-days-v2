@@ -359,7 +359,7 @@ export function AppearanceSection() {
                   aria-pressed={active}
                   className={`relative flex min-h-[86px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
                     !unlocked
-                      ? 'border-[var(--border-subtle)] bg-[var(--surface-inset)] opacity-75 hover:opacity-95'
+                      ? 'border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)]'
                       : active
                         ? 'border-[var(--accent-fill)] bg-rose-500/10 shadow-sm'
                         : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)]'
@@ -376,7 +376,7 @@ export function AppearanceSection() {
                       ))}
                     </div>
                     {!unlocked ? (
-                      <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+                      <Lock className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
                     ) : active ? (
                       <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
                         <Check className="h-2.5 w-2.5" strokeWidth={3} />
@@ -390,7 +390,7 @@ export function AppearanceSection() {
                       {palette.label}
                     </p>
                     {!unlocked && badgeText ? (
-                      <p className="mt-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                      <p className="mt-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
                         {badgeText}
                       </p>
                     ) : null}

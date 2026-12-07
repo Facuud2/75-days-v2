@@ -497,8 +497,8 @@ function OnboardingTutorialModal({
             </div>
 
             {/* Tip box */}
-            <div className="mt-4 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs leading-relaxed text-white/70">
-              <span className="font-bold text-rose-400">Tip: </span>
+            <div className="mt-4 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs leading-relaxed text-white/80">
+              <span className="font-bold text-rose-300">Tip: </span>
               {currentStep.tip}
             </div>
 

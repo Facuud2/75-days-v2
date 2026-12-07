@@ -2,9 +2,12 @@ import type {
   ChallengeGridStatus,
   ChallengeSharePayload,
   DailySharePayload,
+  ProfileAchievementPin,
+  ProfileCardFinish,
   ProfileSharePayload,
   ShareCardFormat,
   ShareCardTheme,
+  ShareGamificationMeta,
   WeeklySharePayload,
 } from './shareCardData';
 
@@ -437,6 +440,156 @@ function drawDynamicTelemetryBand(
   ctx.fillText(truncateText(ctx, value, maxValW), x + w - 26, y + h / 2 + 1);
 }
 
+function drawCardFinishFrame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  cardFinish: ProfileCardFinish | undefined
+) {
+  if (!cardFinish || cardFinish === 'matte') return;
+  ctx.save();
+  const rimGrad = ctx.createLinearGradient(0, 0, width, height);
+  if (cardFinish === 'prismatic') {
+    rimGrad.addColorStop(0, '#38BDF8');
+    rimGrad.addColorStop(0.5, '#C084FC');
+    rimGrad.addColorStop(1, '#F472B6');
+  } else if (cardFinish === 'brushed-gold') {
+    rimGrad.addColorStop(0, 'rgba(251, 191, 36, 0.88)');
+    rimGrad.addColorStop(0.5, 'rgba(217, 119, 6, 0.68)');
+    rimGrad.addColorStop(1, 'rgba(253, 224, 71, 0.88)');
+  } else {
+    rimGrad.addColorStop(0, 'rgba(251, 113, 133, 0.72)');
+    rimGrad.addColorStop(0.5, 'rgba(251, 191, 36, 0.58)');
+    rimGrad.addColorStop(1, 'rgba(244, 63, 94, 0.72)');
+  }
+  ctx.strokeStyle = rimGrad;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(18, 18, width - 36, height - 36);
+
+  // Subtle top-right diagonal sheen for metallic/prismatic finishes
+  const sheen = ctx.createLinearGradient(width * 0.45, 0, width, height * 0.35);
+  sheen.addColorStop(0, 'transparent');
+  sheen.addColorStop(
+    0.5,
+    cardFinish === 'prismatic'
+      ? 'rgba(192, 132, 252, 0.08)'
+      : cardFinish === 'brushed-gold'
+        ? 'rgba(251, 191, 36, 0.08)'
+        : 'rgba(244, 63, 94, 0.07)'
+  );
+  sheen.addColorStop(1, 'transparent');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
+}
+
+function drawPinChips(
+  ctx: CanvasRenderingContext2D,
+  startX: number,
+  y: number,
+  maxW: number,
+  pins: ProfileAchievementPin[],
+  palette: Palette
+) {
+  if (!pins || pins.length === 0) return;
+  let cx = startX;
+  const chipH = 34;
+  ctx.save();
+  for (const pin of pins.slice(0, 3)) {
+    const toneColor =
+      pin.tone === 'emerald'
+        ? palette.accentEmerald
+        : pin.tone === 'amber'
+          ? palette.accentAmber
+          : palette.accentRose;
+    const toneBg =
+      pin.tone === 'emerald'
+        ? palette.accentEmeraldSoft
+        : pin.tone === 'amber'
+          ? palette.accentAmberSoft
+          : palette.accentRoseSoft;
+    ctx.font = `700 17px ${FONT_STACK}`;
+    const textW = ctx.measureText(pin.label).width;
+    const chipW = Math.min(maxW - (cx - startX), textW + 28);
+    if (chipW < 64) break;
+    fillRoundedRect(ctx, cx, y, chipW, chipH, chipH / 2, toneBg, toneColor, 1.2);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = palette.textPrimary;
+    ctx.fillText(truncateText(ctx, pin.label, chipW - 18), cx + chipW / 2, y + chipH / 2 + 1);
+    cx += chipW + 10;
+    if (cx - startX >= maxW - 40) break;
+  }
+  ctx.restore();
+}
+
+function drawGamifiedShowcaseStrip(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  gamification: ShareGamificationMeta | null | undefined,
+  palette: Palette
+): number {
+  if (!gamification) return 0;
+  const h = 54;
+  fillRoundedRect(ctx, x, y, w, h, 18, palette.cardBg, palette.cardBorder, 1.2);
+
+  let cx = x + 14;
+  const lvlText = `★ NV.${gamification.level}`;
+  ctx.font = `800 18px ${FONT_STACK}`;
+  const lvlW = ctx.measureText(lvlText).width + 24;
+  fillRoundedRect(ctx, cx, y + 10, lvlW, 34, 17, palette.accentRoseSoft, palette.accentRose, 1.2);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = palette.accentRose;
+  ctx.fillText(lvlText, cx + lvlW / 2, y + 28);
+  cx += lvlW + 12;
+
+  const titleLabel = gamification.levelTitle || gamification.rankTitle;
+  if (titleLabel) {
+    ctx.textAlign = 'left';
+    ctx.font = `700 18px ${FONT_STACK}`;
+    ctx.fillStyle = palette.textPrimary;
+    const maxTitleW = Math.max(120, w * 0.36);
+    const rendered = truncateText(ctx, titleLabel, maxTitleW);
+    ctx.fillText(rendered, cx, y + 28);
+  }
+
+  // Right side: XP + progress bar (only if totalXp > 0 or xpProgressPercent > 0)
+  if (gamification.totalXp > 0 || gamification.xpProgressPercent > 0) {
+    const xpText = `${gamification.totalXp.toLocaleString('es-ES')} XP`;
+    ctx.textAlign = 'right';
+    ctx.font = `800 18px ${FONT_STACK}`;
+    ctx.fillStyle = palette.accentAmber;
+    ctx.fillText(xpText, x + w - 18, y + 22);
+
+    const barW = 128;
+    const barX = x + w - 18 - barW;
+    const barY = y + 36;
+    fillRoundedRect(ctx, barX, barY, barW, 6, 3, palette.track);
+    if (gamification.xpProgressPercent > 0) {
+      fillRoundedRect(
+        ctx,
+        barX,
+        barY,
+        Math.max(8, (barW * gamification.xpProgressPercent) / 100),
+        6,
+        3,
+        palette.accentAmber
+      );
+    }
+  } else if (gamification.featuredPins.length > 0) {
+    const pin = gamification.featuredPins[0];
+    ctx.textAlign = 'right';
+    ctx.font = `700 17px ${FONT_STACK}`;
+    ctx.fillStyle = palette.accentEmerald;
+    ctx.fillText(truncateText(ctx, pin.label, w * 0.32), x + w - 18, y + 28);
+  }
+
+  return h + 14;
+}
+
 export function renderDailyShareCard(
   canvas: HTMLCanvasElement,
   payload: DailySharePayload,
@@ -463,6 +616,7 @@ export function renderDailyShareCard(
   const contentW = width - padX * 2;
 
   drawBackground(ctx, width, height, palette, accent, options.accentGradient);
+  drawCardFinishFrame(ctx, width, height, payload.gamification?.cardFinish);
 
   // 1. Header
   let cursorY = isStory ? 84 : 58;
@@ -545,6 +699,7 @@ export function renderDailyShareCard(
   );
 
   cursorY += isStory ? 72 : 58;
+  cursorY += drawGamifiedShowcaseStrip(ctx, padX, cursorY, contentW, payload.gamification, palette);
 
   // 3. Conditional Telemetry Bands (only rendered when real data exists)
   const bands: Array<{ label: string; value: string; color: string }> = [];
@@ -559,6 +714,14 @@ export function renderDailyShareCard(
       label,
       value: parts.join(' · ') || `${w.sessionsCount} ses.`,
       color: palette.accentRose,
+    });
+  }
+
+  if (payload.stepsSummary) {
+    bands.push({
+      label: 'Pasos del día',
+      value: `${payload.stepsSummary.steps.toLocaleString('es-ES')} / ${payload.stepsSummary.stepGoal.toLocaleString('es-ES')}`,
+      color: payload.stepsSummary.completed ? palette.accentEmerald : palette.accentSky,
     });
   }
 
@@ -601,34 +764,37 @@ export function renderDailyShareCard(
     cursorY += isStory ? 12 : 6;
   }
 
-  // 4. Tasks Card + 7-Day Rhythm Strip (occupies remaining budget cleanly)
+  // 4. Tasks Card + 7-Day Rhythm Strip (occupies remaining budget cleanly; no empty filler box when bands exist)
   const footerTop = height - 132;
   const rhythmStripH = isStory ? 128 : 104;
   const rhythmGap = isStory ? 20 : 14;
   const rhythmY = footerTop - rhythmStripH - 12;
-  const tasksAvailH = Math.max(170, rhythmY - rhythmGap - cursorY);
-
-  fillRoundedRect(ctx, padX, cursorY, contentW, tasksAvailH, 26, palette.cardBg, palette.cardBorder, 1.5);
   const innerPadX = padX + 28;
   const innerW = contentW - 56;
+  const shouldRenderTasksCard = payload.totalCount > 0 || bands.length === 0;
 
-  ctx.textBaseline = 'top';
-  ctx.textAlign = 'left';
-  ctx.font = `800 20px ${FONT_STACK}`;
-  ctx.fillStyle = palette.textMuted;
-  ctx.fillText(
-    options.showGoalTitles ? 'TAREAS DEL DÍA' : 'RESUMEN PRIVADO DEL DÍA',
-    innerPadX,
-    cursorY + 24
-  );
+  if (shouldRenderTasksCard) {
+    const tasksAvailH = Math.max(170, rhythmY - rhythmGap - cursorY);
 
-  if (payload.totalCount === 0) {
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'center';
-    ctx.font = `600 24px ${FONT_STACK}`;
-    ctx.fillStyle = palette.textSecondary;
-    ctx.fillText('Sin tareas configuradas para este día', width / 2, cursorY + tasksAvailH / 2 + 12);
-  } else if (!options.showGoalTitles) {
+    fillRoundedRect(ctx, padX, cursorY, contentW, tasksAvailH, 26, palette.cardBg, palette.cardBorder, 1.5);
+
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.font = `800 20px ${FONT_STACK}`;
+    ctx.fillStyle = palette.textMuted;
+    ctx.fillText(
+      options.showGoalTitles ? 'TAREAS DEL DÍA' : 'RESUMEN PRIVADO DEL DÍA',
+      innerPadX,
+      cursorY + 24
+    );
+
+    if (payload.totalCount === 0) {
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.font = `600 24px ${FONT_STACK}`;
+      ctx.fillStyle = palette.textSecondary;
+      ctx.fillText('Sin tareas configuradas para este día', width / 2, cursorY + tasksAvailH / 2 + 12);
+    } else if (!options.showGoalTitles) {
     const centerY = cursorY + tasksAvailH / 2 + 14;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
@@ -716,6 +882,7 @@ export function renderDailyShareCard(
       ctx.fillText(`+ ${extra} tarea${extra === 1 ? '' : 's'} más`, width / 2, moreY);
     }
   }
+  } // end shouldRenderTasksCard
 
   // 5. Compact 7-day Rhythm Strip
   fillRoundedRect(ctx, padX, rhythmY, contentW, rhythmStripH, 24, palette.cardBg, palette.cardBorder, 1.5);
@@ -800,6 +967,7 @@ export function renderWeeklyShareCard(
   const contentW = width - padX * 2;
 
   drawBackground(ctx, width, height, palette, accent, options.accentGradient);
+  drawCardFinishFrame(ctx, width, height, payload.gamification?.cardFinish);
 
   // 1. Header
   let cursorY = isStory ? 84 : 58;
@@ -878,6 +1046,7 @@ export function renderWeeklyShareCard(
   );
 
   cursorY += isStory ? 78 : 62;
+  cursorY += drawGamifiedShowcaseStrip(ctx, padX, cursorY, contentW, payload.gamification, palette);
 
   // 3. 7-Day Visual Chart / Status Columns
   const chartCardH = isStory ? 440 : 330;
@@ -1006,6 +1175,14 @@ export function renderWeeklyShareCard(
     });
   }
 
+  if (payload.stepsSummary) {
+    bands.push({
+      label: 'Pasos semanales',
+      value: `${payload.stepsSummary.avgSteps.toLocaleString('es-ES')} prom/día · ${payload.stepsSummary.totalSteps.toLocaleString('es-ES')} tot`,
+      color: palette.accentSky,
+    });
+  }
+
   const bandH = isStory ? 76 : 60;
   const bandGap = isStory ? 16 : 10;
   bands.forEach((band) => {
@@ -1045,6 +1222,7 @@ export function renderChallengeShareCard(
   const contentW = width - padX * 2;
 
   drawBackground(ctx, width, height, palette, accent, options.accentGradient);
+  drawCardFinishFrame(ctx, width, height, payload.gamification?.cardFinish);
 
   // 1. Header
   let cursorY = isStory ? 84 : 58;
@@ -1118,6 +1296,7 @@ export function renderChallengeShareCard(
   );
 
   cursorY += isStory ? 76 : 60;
+  cursorY += drawGamifiedShowcaseStrip(ctx, padX, cursorY, contentW, payload.gamification, palette);
 
   // 3. Full-width 75-Day Matrix (15 x 5)
   const matrixH = isStory ? 540 : 410;
@@ -1209,6 +1388,13 @@ export function renderChallengeShareCard(
       label: 'Entrenamientos acumulados',
       value: `${payload.totalWorkoutMinutes} min · ${payload.totalWorkoutsCount} ses.`,
       color: palette.accentRose,
+    });
+  }
+  if (payload.totalSteps > 0) {
+    extraBands.push({
+      label: 'Pasos acumulados',
+      value: `${payload.totalSteps.toLocaleString('es-ES')} pasos`,
+      color: palette.accentSky,
     });
   }
   if (payload.weightDeltaKg !== null || payload.unlockedAchievementsCount !== null) {
@@ -1543,28 +1729,7 @@ export async function renderProfileShareCard(
 
   drawBackground(ctx, width, height, palette, palette.accentRose, options.accentGradient);
   drawDotGridPattern(ctx, width, height, isDark);
-
-  if (cardFinish !== 'matte') {
-    ctx.save();
-    const rimGrad = ctx.createLinearGradient(0, 0, width, height);
-    if (cardFinish === 'prismatic') {
-      rimGrad.addColorStop(0, '#38BDF8');
-      rimGrad.addColorStop(0.5, '#C084FC');
-      rimGrad.addColorStop(1, '#F472B6');
-    } else if (cardFinish === 'brushed-gold') {
-      rimGrad.addColorStop(0, 'rgba(251, 191, 36, 0.85)');
-      rimGrad.addColorStop(0.5, 'rgba(217, 119, 6, 0.65)');
-      rimGrad.addColorStop(1, 'rgba(253, 224, 71, 0.85)');
-    } else {
-      rimGrad.addColorStop(0, 'rgba(251, 113, 133, 0.72)');
-      rimGrad.addColorStop(0.5, 'rgba(251, 191, 36, 0.58)');
-      rimGrad.addColorStop(1, 'rgba(244, 63, 94, 0.72)');
-    }
-    ctx.strokeStyle = rimGrad;
-    ctx.lineWidth = 10;
-    ctx.strokeRect(18, 18, width - 36, height - 36);
-    ctx.restore();
-  }
+  drawCardFinishFrame(ctx, width, height, cardFinish);
 
   // 1. Top Header
   let cursorY = isStory ? 84 : 56;
@@ -1611,11 +1776,14 @@ export async function renderProfileShareCard(
     quoteLines = wrapText(ctx, payload.quote, innerW - 72, 3);
   }
   const hasQuote = quoteLines.length > 0;
+  const featuredPins = cosmetics?.featuredPins ?? [];
+  const hasPins = featuredPins.length > 0;
+  const pinsRowH = hasPins ? (isStory ? 44 : 40) : 0;
   const quoteBoxH = hasQuote ? quoteLines.length * quoteLineH + (isStory ? 44 : 36) : 0;
   const identityBandH = avatarR + (isStory ? 28 : 20);
   const heroBottomPad = hasQuote ? (isStory ? 32 : 24) : (isStory ? 28 : 22);
   const quoteTopGap = hasQuote ? (isStory ? 24 : 18) : 0;
-  const heroCardH = bannerH + identityBandH + quoteTopGap + quoteBoxH + heroBottomPad;
+  const heroCardH = bannerH + identityBandH + pinsRowH + quoteTopGap + quoteBoxH + heroBottomPad;
 
   fillElevatedCard(
     ctx,
@@ -1808,16 +1976,51 @@ export async function renderProfileShareCard(
   if (payload.handle) {
     ctx.font = `600 ${isStory ? 25 : 22}px ${FONT_STACK}`;
     ctx.fillStyle = palette.textMuted;
-    ctx.fillText(
-      truncateText(ctx, payload.handle, idMaxW),
-      idX,
-      nameY + nameFontSize + (isStory ? 6 : 4)
-    );
+    const handleText = truncateText(ctx, payload.handle, idMaxW * 0.52);
+    ctx.fillText(handleText, idX, nameY + nameFontSize + (isStory ? 6 : 4));
+  }
+
+  const equippedTitle = cosmetics?.levelTitle || payload.rankTitle;
+  if (equippedTitle) {
+    const titleY = nameY + nameFontSize + (isStory ? 4 : 2);
+    const titleStartX = payload.handle
+      ? idX + Math.min(idMaxW * 0.54, ctx.measureText(payload.handle).width + 18)
+      : idX;
+    const availTitleW = padX + contentW - 36 - titleStartX;
+    if (availTitleW >= 110) {
+      ctx.font = `800 ${isStory ? 18 : 16}px ${FONT_STACK}`;
+      const badgeW = Math.min(availTitleW, ctx.measureText(equippedTitle.toUpperCase()).width + 28);
+      const badgeH = isStory ? 32 : 28;
+      fillRoundedRect(
+        ctx,
+        titleStartX,
+        titleY,
+        badgeW,
+        badgeH,
+        badgeH / 2,
+        palette.accentAmberSoft,
+        palette.accentAmber,
+        1.2
+      );
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = palette.accentAmber;
+      ctx.fillText(
+        truncateText(ctx, equippedTitle.toUpperCase(), badgeW - 16),
+        titleStartX + badgeW / 2,
+        titleY + badgeH / 2 + 1
+      );
+    }
+  }
+
+  if (hasPins) {
+    const pinsY = cursorY + bannerH + identityBandH + 2;
+    drawPinChips(ctx, innerPadX, pinsY, innerW, featuredPins, palette);
   }
 
   // Editorial Dynamic-Height Quote Block
   if (hasQuote) {
-    const qY = cursorY + bannerH + identityBandH + quoteTopGap;
+    const qY = cursorY + bannerH + identityBandH + pinsRowH + quoteTopGap;
     const quoteBg = isDark ? 'rgba(244, 63, 94, 0.08)' : 'rgba(225, 29, 72, 0.045)';
     const quoteBorder = isDark ? 'rgba(244, 63, 94, 0.20)' : 'rgba(225, 29, 72, 0.14)';
     fillRoundedRect(ctx, innerPadX, qY, innerW, quoteBoxH, 22, quoteBg, quoteBorder, 1.5);
@@ -2080,9 +2283,15 @@ export async function renderProfileShareCard(
       icon: 'trophy',
     },
     {
-      label: 'PUNTOS TOTALES',
-      value: `${payload.points.toLocaleString('es-AR')} pts`,
-      sub: `Nivel ${payload.level} · Atleta`,
+      label: payload.totalXp > 0 ? 'EXPERIENCIA (XP)' : 'PUNTOS TOTALES',
+      value:
+        payload.totalXp > 0
+          ? `${payload.totalXp.toLocaleString('es-AR')} XP`
+          : `${payload.points.toLocaleString('es-AR')} pts`,
+      sub:
+        payload.totalXp > 0
+          ? `Nivel ${payload.level} · ${payload.xpProgressPercent}% al sig.`
+          : `Nivel ${payload.level} · ${payload.rankTitle || 'Atleta'}`,
       accent: palette.accentSky,
       tintBg: isDark ? 'rgba(56, 189, 248, 0.14)' : 'rgba(2, 132, 199, 0.10)',
       icon: 'bolt',

@@ -19,6 +19,11 @@ import { UpdateProfilePayload, UserProfileResponse, userService } from '@/lib/ap
 import { notifyNewlyUnlockedAchievements } from '@/lib/utils/achievementToast';
 import { useChallengeStore } from './useChallengeStore';
 import { useQuestStore } from './useQuestStore';
+import {
+  MAX_DAILY_STEP_GOAL,
+  MIN_DAILY_STEP_GOAL,
+  syncStepTargetIntoGoalTemplates,
+} from '@/lib/utils/steps';
 
 function applyHealthGoalSync(goalSync: any) {
   if (!goalSync || !goalSync.synced) return;
@@ -126,6 +131,7 @@ interface HealthStoreState {
 
   logStepsOptimistic: (payload: { date: string; steps: number; mode?: 'set' | 'add' }) => Promise<void>;
   updateStepGoal: (dailyStepGoal: number) => Promise<void>;
+  syncStepGoalFromPlan: (planStepGoal: number) => Promise<void>;
 
   createCustomFoodOptimistic: (
     payload: CreateCustomFoodPayload,
@@ -1037,6 +1043,57 @@ export const useHealthStore = create<HealthStoreState>()(
 
       updateStepGoal: async (dailyStepGoal: number) => {
         const res = await healthService.updateStepGoal(dailyStepGoal);
+        const nextMap = { ...get().dailyStatsByDate };
+        for (const key of Object.keys(nextMap)) {
+          nextMap[key] = { ...nextMap[key], stepGoal: res.dailyStepGoal };
+        }
+        set({ dailyStatsByDate: nextMap });
+
+        // Bidirectional sync: if the user has an active step task in their challenge plan
+        // (Hard or Custom), keep its target aligned with the global step goal.
+        const challengeState = useChallengeStore.getState();
+        if (challengeState.isActive) {
+          const fallbackLog = Object.values(challengeState.logs ?? {}).slice(-1)[0];
+          const sourceTemplates =
+            challengeState.customGoalsTemplate.length > 0
+              ? challengeState.customGoalsTemplate
+              : (fallbackLog?.goals ?? []).map((g, idx) => ({
+                  title: g.title,
+                  description: g.description ?? undefined,
+                  icon: g.icon ?? undefined,
+                  cadence: (g.cadence ?? 'daily') as 'daily' | 'weekly' | 'monthly',
+                  measurementType: (g.measurementType ?? 'boolean') as 'boolean' | 'count' | 'numeric',
+                  targetValue: g.targetValue ?? 1,
+                  targetUnit: g.targetUnit ?? undefined,
+                  metricSource: g.metricSource ?? null,
+                  sportFilter: g.sportFilter ?? null,
+                  completionOperator: g.completionOperator ?? 'gte',
+                  order: idx,
+                  isPrivate: g.isPrivate ?? false,
+                }));
+
+          if (sourceTemplates.length > 0) {
+            const { updated, templates } = syncStepTargetIntoGoalTemplates(
+              sourceTemplates,
+              res.dailyStepGoal
+            );
+            if (updated) {
+              await challengeState.updateCustomGoals(templates).catch(() => {});
+            }
+          }
+        }
+      },
+
+      syncStepGoalFromPlan: async (planStepGoal: number) => {
+        const clamped = Math.max(
+          MIN_DAILY_STEP_GOAL,
+          Math.min(MAX_DAILY_STEP_GOAL, Math.round(planStepGoal))
+        );
+        const currentStats = Object.values(get().dailyStatsByDate);
+        const currentGoal = currentStats[0]?.stepGoal;
+        if (currentGoal === clamped) return;
+
+        const res = await healthService.updateStepGoal(clamped);
         const nextMap = { ...get().dailyStatsByDate };
         for (const key of Object.keys(nextMap)) {
           nextMap[key] = { ...nextMap[key], stepGoal: res.dailyStepGoal };

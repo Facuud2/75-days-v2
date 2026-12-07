@@ -195,7 +195,7 @@ function computeMetricValueForRange(params: {
       return roundDynamicValue(total);
     }
     case 'workout_steps': {
-      if (sportFilter) {
+      if (sportFilter && sportFilter !== 'walking') {
         const total = inRangeWorkouts.reduce((acc, w) => acc + estimateStepsFromWorkout(w), 0);
         return Math.round(total);
       }
@@ -637,14 +637,6 @@ export async function syncHealthMetricsToGoals(params: {
       ) {
         completed = computed <= target;
       }
-      if (
-        effectiveBinding.comparison === 'lte' &&
-        upperBound &&
-        !hasExplicitCompletionOperator &&
-        dayMeals.length === 0
-      ) {
-        completed = false;
-      }
       const currentValue = evaluation.currentValue;
 
       if (currentValue !== goal.currentValue || completed !== goal.completed) {
@@ -793,7 +785,6 @@ export async function syncHealthMetricsToGoals(params: {
       }
 
       const target = pg.targetValue > 0 ? pg.targetValue : 1;
-      const mealsInRange = meals.some((m) => m.date >= pg.startDate && m.date <= rangeEnd);
       const hasExplicitCompletionOperator =
         pg.completionOperator === 'lte' ||
         pg.completionOperator === 'eq' ||
@@ -817,14 +808,6 @@ export async function syncHealthMetricsToGoals(params: {
         startWeight > target
       ) {
         isSatisfied = computed <= target;
-      }
-      if (
-        effectiveBinding.comparison === 'lte' &&
-        upperBound &&
-        !hasExplicitCompletionOperator &&
-        !mealsInRange
-      ) {
-        isSatisfied = false;
       }
       const nextStatus = isSatisfied ? 'success' : 'pending';
       const currentValue = evaluation.currentValue;
@@ -962,7 +945,6 @@ export async function syncHealthMetricsToGoals(params: {
           continue;
         }
 
-        const mealsInRange = meals.some((m) => m.date >= rangeStart && m.date <= date);
         const hasExplicitBinding = task.binding != null;
         const upperBound = isUpperBoundNutritionGoal(metricSource, task.title, task.description);
         const effectiveBinding: GoalBinding =
@@ -976,29 +958,28 @@ export async function syncHealthMetricsToGoals(params: {
         });
         computed = evaluation.currentValue;
         nextCompleted = evaluation.completed;
-        if (
-          effectiveBinding.comparison === 'lte' &&
-          upperBound &&
-          !hasExplicitBinding &&
-          !mealsInRange
-        ) {
-          nextCompleted = false;
-        }
-      } else if (allowedSources.has('workout')) {
+      } else if (allowedSources.has('workout') || allowedSources.has('steps')) {
         const isStepsLogTask =
           /\b(pasos|steps)\b/i.test(`${task.title} ${task.description ?? ''}`) ||
           (task.targetUnit ?? '').trim().toLowerCase() === 'pasos';
 
         if (isStepsLogTask) {
-          const totalStepsInRange = workouts
+          const totalWorkoutSteps = workouts
             .filter((w) => w.date >= rangeStart && w.date <= date)
             .reduce((acc, w) => acc + estimateStepsFromWorkout(w), 0);
+          const totalDailySteps = dailySteps
+            .filter((s) => s.date >= rangeStart && s.date <= date)
+            .reduce((acc, s) => acc + (s.steps ?? 0), 0);
+          const totalStepsInRange = Math.max(totalWorkoutSteps, totalDailySteps);
           if (totalStepsInRange <= 0) continue;
           nextCompleted = true;
           computed = 1;
         } else {
           const classification = classifyExerciseGoal(task);
           if (!classification.isExerciseGoal) continue;
+          if (!allowedSources.has('workout') && !classification.altRequiredSteps) {
+            continue;
+          }
 
           const matchingMinutes = workouts
             .filter((w) => {
@@ -1010,15 +991,23 @@ export async function syncHealthMetricsToGoals(params: {
               );
             })
             .reduce((acc, w) => acc + (w.durationMin || 0), 0);
+          const rangeDailySteps = dailySteps
+            .filter((s) => s.date >= rangeStart && s.date <= date)
+            .reduce((acc, s) => acc + (s.steps ?? 0), 0);
 
-          nextCompleted = matchingMinutes >= classification.requiredMinutes;
+          nextCompleted =
+            matchingMinutes >= classification.requiredMinutes ||
+            Boolean(
+              classification.altRequiredSteps &&
+                rangeDailySteps >= classification.altRequiredSteps
+            );
           computed = nextCompleted ? 1 : 0;
         }
       } else {
         continue;
       }
 
-      if (computed === prevValue) continue;
+      if (computed === prevValue && nextCompleted === Boolean(task.completed)) continue;
 
       if (computed > 0) {
         await corePrisma.sideQuestTaskLog.upsert({

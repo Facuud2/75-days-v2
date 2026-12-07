@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { format, subDays, addDays } from 'date-fns';
+import { subDays, addDays } from 'date-fns';
+import { localChallengeDate } from '../lib/server/utils/challengeDate';
 
 // In-memory stateful Core DB + XP tracking
 type Row = Record<string, any>;
@@ -573,8 +574,8 @@ describe('Task System Integration Chaos — Lifecycle, Concurrency, Time & Secur
       rStart
     );
     const tplId = rStart.body.customGoalsTemplate[0].id;
-    const yesterday = format(subDays(new Date(), 1), 'yyyy-MM-dd');
-    const tomorrow = format(addDays(new Date(), 1), 'yyyy-MM-dd');
+    const yesterday = localChallengeDate(0, subDays(new Date(), 1));
+    const tomorrow = localChallengeDate(0, addDays(new Date(), 1));
 
     // Past day without DailyLog -> creates log preserving operator & isPrivate, and uncheck works!
     const rPast = makeRes();
@@ -629,7 +630,7 @@ describe('Task System Integration Chaos — Lifecycle, Concurrency, Time & Secur
       currentValue: 0,
       completionOperator: 'gte',
       startDate: tomorrow,
-      endDate: format(addDays(new Date(), 8), 'yyyy-MM-dd'),
+      endDate: localChallengeDate(0, addDays(new Date(), 8)),
       status: 'pending',
     });
     const rFuturePg = makeRes();
@@ -645,7 +646,7 @@ describe('Task System Integration Chaos — Lifecycle, Concurrency, Time & Secur
   });
 
   it('reconciles points, streak, and XP in updateCustomGoals so adding a task prevents double +10 points', async () => {
-    const today = format(new Date(), 'yyyy-MM-dd');
+    const today = localChallengeDate(0);
     const rStart = makeRes();
     await startChallenge(
       {
@@ -704,7 +705,7 @@ describe('Task System Integration Chaos — Lifecycle, Concurrency, Time & Secur
   });
 
   it('prevents double points under 10 concurrent updateGoalStatus calls and handles P2002 race in dailyReset', async () => {
-    const today = format(new Date(), 'yyyy-MM-dd');
+    const today = localChallengeDate(0);
     const rStart = makeRes();
     await startChallenge(
       {
@@ -744,7 +745,7 @@ describe('Task System Integration Chaos — Lifecycle, Concurrency, Time & Secur
   });
 
   it('blocks IDOR cross-user access and rejects extreme/malicious payloads with 400/404', async () => {
-    const today = format(new Date(), 'yyyy-MM-dd');
+    const today = localChallengeDate(0);
     const rStart = makeRes();
     await startChallenge(
       {

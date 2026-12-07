@@ -8,13 +8,13 @@ Always-on baseline rules for this workspace (`75-days-v2`). For full audits, sta
 - Never log passwords, session tokens, or raw credentials.
 
 ## 2. Access Control, Validation & OAuth
-- **Ownership (Anti-IDOR):** Every non-public route in `backend-core` and `backend-health` MUST verify `req.user.id` from the JWT middleware and scope Prisma queries by that verified `userId`. Never trust a `userId` from `req.body` or query params.
+- **Ownership (Anti-IDOR):** Every non-public route under `apps/frontend/app/api/*` (both `core` and `health` domains) MUST verify the authenticated `userId` from the JWT middleware (`handleRoute` in `lib/server/http.ts`) and scope Prisma queries by that verified `userId`. Never trust a `userId` from `req.body` or query params.
 - **Strict Validation (Anti-Mass Assignment):** Validate every request body with Zod `.strict()` and explicitly map writable fields into Prisma `.create()`/`.update()`.
 - **OAuth & Third-Party Tokens:** Sign OAuth `state` parameters (anti-CSRF) and encrypt third-party access/refresh tokens (e.g. Strava) at rest before storing in Postgres.
 - **Internal Routes:** Protect `/internal/*` routes using constant-time comparison against `INTERNAL_API_KEY`.
 
 ## 3. Resilience & Performance Hygiene
-- **Mandatory Timeouts:** Every outbound HTTP call (`axios`/`fetch`) to FatSecret, Strava, or between services MUST include an explicit timeout (`<= 5000ms`).
+- **Mandatory Timeouts:** Every outbound HTTP call (`axios`/`fetch`) to Strava, Gemini, Google OAuth, or external services MUST include an explicit timeout (`<= 5000ms` where applicable).
 - **Rate Limiting:** Protect `/api/auth/*`, external sync routes, and heavy write/upload endpoints with rate limiting returning `429`.
 - **Query Hygiene:** Avoid `N+1` query loops, avoid selecting heavy Base64 fields (`photoUrl`) in summary/list queries, and use explicit `select`/`take` bounds.
 

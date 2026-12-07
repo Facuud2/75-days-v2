@@ -58,6 +58,8 @@ function buildPublicProfileFixture(mode: DatasetMode): PublicProfilePayload {
         title: null,
         titleLabel: null,
         pinnedAchievementCodes: [],
+        profileTheme: 'none',
+        profileThemeConfig: null,
       },
       pinnedAchievements: [],
       achievements: {
@@ -96,6 +98,8 @@ function buildPublicProfileFixture(mode: DatasetMode): PublicProfilePayload {
         title: 'disciplined',
         titleLabel: 'Disciplinado',
         pinnedAchievementCodes: ['first-day'],
+        profileTheme: 'none',
+        profileThemeConfig: null,
       },
       pinnedAchievements: [
         { code: 'first-day', title: 'Primer Día', icon: 'flame', tier: 'bronze' },
@@ -155,6 +159,8 @@ function buildPublicProfileFixture(mode: DatasetMode): PublicProfilePayload {
         title: 'unstoppable',
         titleLabel: 'Benachrichtigungseinstellungen',
         pinnedAchievementCodes: ['a1', 'a2', 'a3', 'a4'],
+        profileTheme: 'none',
+        profileThemeConfig: null,
       },
       pinnedAchievements: [
         { code: 'a1', title: 'Racha Legendaria de Invierno y Verano Continuos', icon: 'flame', tier: 'platinum' },
@@ -235,6 +241,8 @@ function buildPublicProfileFixture(mode: DatasetMode): PublicProfilePayload {
         title: 'centurion',
         titleLabel: 'Centurión',
         pinnedAchievementCodes: ['ach-0', 'ach-1', 'ach-2'],
+        profileTheme: 'none',
+        profileThemeConfig: null,
       },
       pinnedAchievements: items.slice(0, 3).map((i) => ({
         code: i.code,
@@ -282,6 +290,8 @@ function buildPublicProfileFixture(mode: DatasetMode): PublicProfilePayload {
       title: 'constante',
       titleLabel: 'Constante',
       pinnedAchievementCodes: ['streak-7', 'hydration-pro'],
+      profileTheme: 'none',
+      profileThemeConfig: null,
     },
     pinnedAchievements: [
       { code: 'streak-7', title: 'Semana Perfecta', icon: 'flame', tier: 'silver' },

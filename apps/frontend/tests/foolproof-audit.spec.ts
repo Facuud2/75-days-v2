@@ -96,7 +96,7 @@ test.describe('Foolproof Exploratory & Security Audit', () => {
     );
     expect([403, 404]).toContain(idorGoal.status());
 
-    // 2. User A creates a meal in backend-health; User B tries to delete it
+    // 2. User A creates a meal in the health domain; User B tries to delete it
     const mealA = await request.post(`${HEALTH_API}/nutrition/meals`, {
       headers: { Authorization: `Bearer ${dataA.token}` },
       data: {

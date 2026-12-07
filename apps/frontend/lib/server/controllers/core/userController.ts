@@ -9,7 +9,10 @@ import {
   claimProgressionReward,
   ProgressionClaimError,
 } from '../../utils/xpEngine';
-import { resolveEffectiveCosmetics } from '../../../utils/cosmeticsCatalog';
+import {
+  normalizeProfileThemeConfig,
+  resolveEffectiveCosmetics,
+} from '../../../utils/cosmeticsCatalog';
 import { computeUnlockedCosmetics } from '../../../constants/achievementsCatalog';
 import { evaluateAndSyncUserAchievements } from '../../utils/achievementEngine';
 import { getUserAiDailyUsage } from '../../rateLimit';
@@ -195,6 +198,8 @@ export async function buildUserProfilePayload(userId: string, todayStr?: string)
       banner: user.equippedBanner ?? 'none',
       globalTheme: user.equippedTheme ?? null,
       title: user.equippedTitle ?? null,
+      profileTheme: (user.equippedProfileTheme as any) ?? 'none',
+      profileThemeConfig: normalizeProfileThemeConfig(user.profileThemeConfig),
       pinnedAchievementCodes: Array.isArray(user.pinnedAchievementCodes)
         ? user.pinnedAchievementCodes
         : [],

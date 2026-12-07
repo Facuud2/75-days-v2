@@ -6,10 +6,13 @@ import { computeLevelProgress } from '../../../utils/progression';
 import { ACHIEVEMENT_CATALOG } from '../../../constants/achievementsCatalog';
 import {
   getTitleDisplayLabel,
+  normalizeProfileThemeConfig,
   resolveEffectiveCosmetics,
   type ProfileAvatarFrame,
   type ProfileBannerId,
   type ProfileCardFinish,
+  type ProfileThemeConfig,
+  type ProfileThemeId,
 } from '../../../utils/cosmeticsCatalog';
 import {
   normalizePublicHandle,
@@ -49,6 +52,8 @@ export interface PublicProfilePayload {
     title: string | null;
     titleLabel: string | null;
     pinnedAchievementCodes: string[];
+    profileTheme: ProfileThemeId;
+    profileThemeConfig: ProfileThemeConfig | null;
   };
   pinnedAchievements: Array<{
     code?: string | null;
@@ -98,6 +103,8 @@ export async function buildPublicProfileByHandle(
       equippedCardFinish: true,
       equippedBanner: true,
       equippedTitle: true,
+      equippedProfileTheme: true,
+      profileThemeConfig: true,
       pinnedAchievementCodes: true,
       publicHandle: true,
       isPublicProfile: true,
@@ -182,6 +189,8 @@ export async function buildPublicProfileByHandle(
       banner: (user.equippedBanner as any) ?? 'none',
       globalTheme: null,
       title: user.equippedTitle ?? null,
+      profileTheme: (user.equippedProfileTheme as any) ?? 'none',
+      profileThemeConfig: normalizeProfileThemeConfig(user.profileThemeConfig),
       pinnedAchievementCodes: Array.isArray(user.pinnedAchievementCodes)
         ? user.pinnedAchievementCodes
         : [],
@@ -253,6 +262,8 @@ export async function buildPublicProfileByHandle(
       title: effectiveEquipped.title,
       titleLabel: getTitleDisplayLabel(effectiveEquipped.title),
       pinnedAchievementCodes: effectiveEquipped.pinnedAchievementCodes,
+      profileTheme: effectiveEquipped.profileTheme ?? 'none',
+      profileThemeConfig: effectiveEquipped.profileThemeConfig ?? null,
     },
     pinnedAchievements,
     achievements: {

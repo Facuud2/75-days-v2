@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RotateCcw, Scale } from 'lucide-react';
+import { Minus, Plus, RotateCcw, Scale } from 'lucide-react';
 import type { ServingUnit } from '@/lib/api/health';
 import {
   clampPortionAmount,
@@ -250,9 +250,14 @@ export default function FoodScalePicker({
     ticks.push(i);
   }
 
+  const handleNudge = (direction: -1 | 1) => {
+    stopAnimation();
+    commitSnapped(amount + direction * step);
+  };
+
   return (
-    <div className="space-y-3 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4">
-      {/* Top Bar: Scale title + Compact Unit Switcher */}
+    <div className="space-y-3 rounded-[24px] bg-[var(--surface-inset)] p-3.5 sm:p-4">
+      {/* Top Bar: Kitchen Scale Header + Dynamic Unit Switcher */}
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-[var(--text-secondary)]">
           <Scale
@@ -260,14 +265,14 @@ export default function FoodScalePicker({
             strokeWidth={2.2}
             aria-hidden="true"
           />
-          Balanza de porción
+          Balanza de cocina
         </span>
 
         {/* Unit Selector Pills */}
         <div
           role="radiogroup"
           aria-label="Unidad de porción"
-          className="inline-flex shrink-0 items-center rounded-full bg-[var(--surface-inset)] p-0.5"
+          className="inline-flex shrink-0 items-center rounded-full bg-[var(--surface-card)] p-0.5"
         >
           {SERVING_UNITS_ORDER.map((u) => {
             const uCfg = SERVING_UNIT_CONFIGS[u];
@@ -297,8 +302,8 @@ export default function FoodScalePicker({
         </div>
       </div>
 
-      {/* Digital Kitchen Scale Readout: Left = Portion Weight, Right = Live Calories */}
-      <div className="flex items-end justify-between gap-3 px-0.5">
+      {/* Digital Kitchen Scale LCD Readout: Left = Portion, Right = Live Calories */}
+      <div className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--surface-card)] px-3.5 py-2.5">
         <div className="flex flex-col items-start">
           <div className="flex items-baseline gap-1.5">
             <span
@@ -311,21 +316,23 @@ export default function FoodScalePicker({
               {cfg.shortLabel}
             </span>
           </div>
-          <div className="mt-1 flex h-5 items-center">
-            {isModified ? (
-              <button
-                type="button"
-                onClick={() => {
-                  stopAnimation();
-                  onReset();
-                }}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] active:scale-95"
-              >
-                <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
-                Original
-              </button>
-            ) : null}
-          </div>
+          {isModified ? (
+            <button
+              type="button"
+              onClick={() => {
+                stopAnimation();
+                onReset();
+              }}
+              className="mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] active:scale-95"
+            >
+              <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
+              Original
+            </button>
+          ) : (
+            <span className="mt-1 text-[10px] font-medium text-[var(--text-muted)]">
+              {cfg.label}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-col items-end">
@@ -342,119 +349,134 @@ export default function FoodScalePicker({
               max="25000"
               value={caloriesValue}
               onChange={(e) => onCaloriesChange(e.target.value)}
-              className="w-[76px] bg-transparent text-right text-[22px] font-bold leading-none tracking-[-0.02em] text-[var(--text-primary)] tabular-nums focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              className="w-[76px] bg-transparent text-right text-[24px] font-bold leading-none tracking-[-0.02em] text-[var(--text-primary)] tabular-nums focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             />
             <span className="text-xs font-semibold text-[var(--text-muted)]">kcal</span>
           </div>
           <span className="pr-1.5 text-[10px] font-medium text-[var(--text-muted)]">
-            Toca para editar kcal
+            Toca para editar
           </span>
         </div>
       </div>
 
-      {/* Kitchen Scale Rotary-Style Dial */}
-      <div className="relative overflow-hidden rounded-2xl bg-[var(--surface-inset)]/70 pt-1.5 pb-1">
-        {/* Subtle curved platter rim highlight */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none mx-auto h-px w-3/4 rounded-full bg-gradient-to-r from-transparent via-[var(--border-subtle)] to-transparent"
-        />
-
-        <div
-          ref={trackRef}
-          role="slider"
-          tabIndex={0}
-          aria-label={`Ajustar porción en ${cfg.label.toLowerCase()}`}
-          aria-valuemin={min}
-          aria-valuemax={max}
-          aria-valuenow={amount}
-          aria-valuetext={`${formattedAmount} ${cfg.shortLabel}`}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerEnd}
-          onPointerCancel={handlePointerEnd}
-          onKeyDown={handleKeyDown}
-          className="relative h-14 w-full cursor-grab select-none overflow-hidden active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          style={{
-            touchAction: 'none',
-            WebkitTapHighlightColor: 'transparent',
-            maskImage:
-              'linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%)',
-            WebkitMaskImage:
-              'linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%)',
-          }}
+      {/* Precision Kitchen Scale Dial + Fine Step Nudges */}
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => handleNudge(-1)}
+          disabled={amount <= min}
+          aria-label={`Restar ${step} ${cfg.shortLabel}`}
+          className="flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[var(--surface-card)] text-[var(--text-secondary)] transition-transform hover:text-[var(--text-primary)] active:scale-95 disabled:opacity-35"
         >
-          {/* Fixed Center Scale Needle + Triangular Pointer */}
+          <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+
+        <div className="relative min-w-0 flex-1 overflow-hidden rounded-xl pt-1 pb-0.5">
           <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center"
+            ref={trackRef}
+            role="slider"
+            tabIndex={0}
+            aria-label={`Ajustar porción en ${cfg.label.toLowerCase()}`}
+            aria-valuemin={min}
+            aria-valuemax={max}
+            aria-valuenow={amount}
+            aria-valuetext={`${formattedAmount} ${cfg.shortLabel}`}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
+            onKeyDown={handleKeyDown}
+            className="relative h-13 w-full cursor-grab select-none overflow-hidden active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            style={{
+              touchAction: 'none',
+              WebkitTapHighlightColor: 'transparent',
+              maskImage:
+                'linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%)',
+              WebkitMaskImage:
+                'linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%)',
+            }}
           >
-            <svg
-              width="10"
-              height="6"
-              viewBox="0 0 10 6"
-              fill="none"
-              className="text-[var(--accent-fill)]"
+            {/* Fixed Center Scale Needle + Triangular Pointer */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center"
             >
-              <path d="M5 6L0 0H10L5 6Z" fill="currentColor" />
-            </svg>
-            <div className="h-7 w-[2.5px] rounded-full bg-[var(--accent-fill)]" />
-          </div>
+              <svg
+                width="10"
+                height="6"
+                viewBox="0 0 10 6"
+                fill="none"
+                className="text-[var(--accent-fill)]"
+              >
+                <path d="M5 6L0 0H10L5 6Z" fill="currentColor" />
+              </svg>
+              <div className="h-6 w-[2.5px] rounded-full bg-[var(--accent-fill)]" />
+            </div>
 
-          {/* Dial Ticks with subtle curvature attenuation toward edges */}
-          <div aria-hidden="true" className="relative h-full w-full">
-            {ticks.map((idx) => {
-              const stepDelta = idx - currentStepFloat;
-              const offsetPx = stepDelta * tickSpacing;
-              const isMajor = idx % majorEvery === 0;
-              const isMid = !isMajor && idx % midEvery === 0;
-              const isActive = Math.abs(stepDelta) < 0.5;
-              const tickValue = min + idx * step;
+            {/* Dial Ticks with subtle curvature attenuation toward edges */}
+            <div aria-hidden="true" className="relative h-full w-full">
+              {ticks.map((idx) => {
+                const stepDelta = idx - currentStepFloat;
+                const offsetPx = stepDelta * tickSpacing;
+                const isMajor = idx % majorEvery === 0;
+                const isMid = !isMajor && idx % midEvery === 0;
+                const isActive = Math.abs(stepDelta) < 0.5;
+                const tickValue = min + idx * step;
 
-              // Subtle dial-arc falloff away from center needle
-              const distRatio = Math.min(1, Math.abs(offsetPx) / 160);
-              const arcDropPx = Math.round(distRatio * distRatio * 4);
-              const arcOpacity = isActive
-                ? 1
-                : Math.max(0.2, (isMajor ? 0.85 : isMid ? 0.55 : 0.35) * (1 - distRatio * 0.45));
+                const distRatio = Math.min(1, Math.abs(offsetPx) / 140);
+                const arcDropPx = Math.round(distRatio * distRatio * 4);
+                const arcOpacity = isActive
+                  ? 1
+                  : Math.max(0.2, (isMajor ? 0.85 : isMid ? 0.55 : 0.35) * (1 - distRatio * 0.45));
 
-              return (
-                <div
-                  key={idx}
-                  className="absolute top-2 left-1/2 flex flex-col items-center"
-                  style={{
-                    transform: `translate3d(${offsetPx}px, ${arcDropPx}px, 0) translateX(-50%)`,
-                    opacity: arcOpacity,
-                  }}
-                >
+                return (
                   <div
-                    className="rounded-full transition-colors duration-75"
+                    key={idx}
+                    className="absolute top-2 left-1/2 flex flex-col items-center"
                     style={{
-                      width: isMajor ? '2px' : '1.5px',
-                      height: isMajor ? '20px' : isMid ? '13px' : '8px',
-                      marginTop: isMajor ? '0px' : isMid ? '4px' : '7px',
-                      backgroundColor: isActive
-                        ? 'var(--accent-fill)'
-                        : isMajor
-                          ? 'var(--text-secondary)'
-                          : 'var(--border-control)',
+                      transform: `translate3d(${offsetPx}px, ${arcDropPx}px, 0) translateX(-50%)`,
+                      opacity: arcOpacity,
                     }}
-                  />
-                  {isMajor ? (
-                    <span
-                      className="mt-1 text-[10px] font-semibold leading-none tabular-nums"
+                  >
+                    <div
+                      className="rounded-full transition-colors duration-75"
                       style={{
-                        color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
+                        width: isMajor ? '2px' : '1.5px',
+                        height: isMajor ? '19px' : isMid ? '12px' : '7px',
+                        marginTop: isMajor ? '0px' : isMid ? '4px' : '7px',
+                        backgroundColor: isActive
+                          ? 'var(--accent-fill)'
+                          : isMajor
+                            ? 'var(--text-secondary)'
+                            : 'var(--border-control)',
                       }}
-                    >
-                      {formatPortionValue(tickValue, unit)}
-                    </span>
-                  ) : null}
-                </div>
-              );
-            })}
+                    />
+                    {isMajor ? (
+                      <span
+                        className="mt-1 text-[10px] font-semibold leading-none tabular-nums"
+                        style={{
+                          color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
+                        }}
+                      >
+                        {formatPortionValue(tickValue, unit)}
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => handleNudge(1)}
+          disabled={amount >= max}
+          aria-label={`Sumar ${step} ${cfg.shortLabel}`}
+          className="flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[var(--surface-card)] text-[var(--text-secondary)] transition-transform hover:text-[var(--text-primary)] active:scale-95 disabled:opacity-35"
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
       </div>
     </div>
   );

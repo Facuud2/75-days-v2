@@ -237,6 +237,7 @@ describe('module-interaction-sync — cross-module fitness, nutrition, quests & 
 
     vi.spyOn(dbModule, 'getCorePrisma').mockReturnValue({
       challenge: {
+        update: vi.fn().mockResolvedValue({}),
         findFirst: vi.fn(async () => ({
           id: 'challenge-meals',
           userId: 'u1',
@@ -806,5 +807,275 @@ describe('module-interaction-sync — cross-module fitness, nutrition, quests & 
     expect(mockDeleteMany).not.toHaveBeenCalled();
     expect(mockUpsertLog).not.toHaveBeenCalled();
     expect(mockChallengeUpdate).not.toHaveBeenCalled();
+  });
+
+  it('keeps inverse (lte / upper-bound) daily, period, and side-quest tasks completed at day start (0 <= target) and reverts when exceeded', async () => {
+    let currentMeals: any[] = [];
+    let dailyCompleted = false;
+    let periodStatus = 'pending';
+    let questTaskCompleted = false;
+
+    const mockDailyGoalUpdate = vi.fn(async ({ data }: any) => {
+      dailyCompleted = data.completed;
+      return {};
+    });
+    const mockPeriodUpdate = vi.fn(async ({ data }: any) => {
+      periodStatus = data.status;
+      return { id: 'pg-kcal', currentValue: data.currentValue, status: data.status };
+    });
+    const mockQuestTaskUpdate = vi.fn(async ({ data }: any) => {
+      questTaskCompleted = data.completed;
+      return {};
+    });
+
+    const coreTx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      dailyGoal: { update: mockDailyGoalUpdate },
+      dailyLog: {
+        findUnique: vi.fn(async () => ({
+          id: 'log-lte',
+          challengeId: 'ch-lte',
+          date: '2026-12-02',
+          status: 'pending',
+          challenge: { id: 'ch-lte', points: 0, streak: 0 },
+          goals: [
+            {
+              id: 'g-max-kcal',
+              title: 'Máximo 2000 kcal',
+              description: null,
+              measurementType: 'numeric',
+              targetValue: 2000,
+              targetUnit: 'kcal',
+              completionOperator: 'gte',
+              currentValue: 0,
+              completed: dailyCompleted,
+            },
+          ],
+        })),
+        findMany: vi.fn(async () => [{ date: '2026-12-02', status: dailyCompleted ? 'success' : 'pending' }]),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      periodGoalProgress: { update: mockPeriodUpdate },
+      challenge: { update: vi.fn().mockResolvedValue({}) },
+    };
+
+    vi.spyOn(dbModule, 'getCorePrisma').mockReturnValue({
+      challenge: {
+        update: vi.fn().mockResolvedValue({}),
+        findFirst: vi.fn(async () => ({
+          id: 'ch-lte',
+          userId: 'u1',
+          difficulty: 'Custom',
+          isActive: true,
+          streak: 0,
+          points: 0,
+          dailyLogs: [
+            {
+              id: 'log-lte',
+              date: '2026-12-02',
+              status: 'pending',
+              goals: [
+                {
+                  id: 'g-max-kcal',
+                  title: 'Máximo 2000 kcal',
+                  description: null,
+                  measurementType: 'numeric',
+                  targetValue: 2000,
+                  targetUnit: 'kcal',
+                  completionOperator: 'gte',
+                  currentValue: 0,
+                  completed: dailyCompleted,
+                },
+              ],
+            },
+          ],
+          periodGoals: [
+            {
+              id: 'pg-kcal',
+              title: 'Máximo 14000 kcal semanales',
+              description: null,
+              cadence: 'weekly',
+              measurementType: 'numeric',
+              targetValue: 14000,
+              targetUnit: 'kcal',
+              completionOperator: 'gte',
+              currentValue: 0,
+              status: periodStatus,
+              startDate: '2026-12-01',
+              endDate: '2026-12-07',
+            },
+          ],
+        })),
+      },
+      user: { findUnique: vi.fn().mockResolvedValue({ weight: 70 }) },
+      sideQuestTaskLog: { upsert: vi.fn().mockResolvedValue({}), deleteMany: vi.fn().mockResolvedValue({}) },
+      sideQuestTask: { update: mockQuestTaskUpdate },
+      sideQuestRun: { update: vi.fn().mockResolvedValue({}) },
+      sideQuest: {
+        findMany: vi.fn(async () => [
+          {
+            id: 'sq-lte',
+            durationDays: 7,
+            completionCount: 0,
+            runs: [
+              {
+                id: 'run-lte',
+                runNumber: 1,
+                startedAt: '2026-12-02T12:00:00.000Z',
+                completed: false,
+                tasks: [
+                  {
+                    id: 'sqt-meals',
+                    title: 'Máximo 2 comidas al día',
+                    description: 'Registrar como máximo 2 comidas',
+                    frequency: 'daily',
+                    measurementType: 'count',
+                    targetValue: 2,
+                    targetUnit: 'comidas',
+                    completionOperator: 'lte',
+                    completed: questTaskCompleted,
+                    logs: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ]),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      $transaction: vi.fn(async (cb: any) => cb(coreTx)),
+    } as any);
+
+    vi.spyOn(dbModule, 'getHealthPrisma').mockReturnValue({
+      userHealthProfile: { findUnique: vi.fn().mockResolvedValue({ dailyCalorieGoal: 2000 }) },
+      mealEntry: { findMany: vi.fn(async () => currentMeals) },
+      workoutEntry: { findMany: vi.fn().mockResolvedValue([]) },
+    } as any);
+
+    // Day start (0 meals, 0 kcal): all inverse tasks should be completed
+    await syncHealthMetricsToGoals({
+      userId: 'u1',
+      date: '2026-12-02',
+      sources: ['nutrition'],
+    });
+    expect(dailyCompleted).toBe(true);
+    expect(periodStatus).toBe('success');
+    expect(questTaskCompleted).toBe(true);
+
+    // Exceed limit (3 meals, 2500 kcal on day -> 3 > 2 meals, 2500 > 2000 daily kcal)
+    currentMeals = [
+      { date: '2026-12-02', calories: 900, proteinG: 30, carbG: 80, fatG: 30, fiberG: 5, sugarG: 5 },
+      { date: '2026-12-02', calories: 900, proteinG: 30, carbG: 80, fatG: 30, fiberG: 5, sugarG: 5 },
+      { date: '2026-12-02', calories: 700, proteinG: 20, carbG: 70, fatG: 25, fiberG: 4, sugarG: 5 },
+    ];
+    await syncHealthMetricsToGoals({
+      userId: 'u1',
+      date: '2026-12-02',
+      sources: ['nutrition'],
+    });
+    expect(dailyCompleted).toBe(false);
+    expect(questTaskCompleted).toBe(false);
+  });
+
+  it('useHealthStore.logStepsOptimistic & updateStepGoal sync ChallengeStore, QuestStore, and active plan step target bidirectionally', async () => {
+    const updateCustomGoalsSpy = vi.fn().mockResolvedValue(undefined);
+    useChallengeStore.setState({
+      isActive: true,
+      points: 0,
+      streak: 0,
+      customGoalsTemplate: [
+        {
+          id: 'tpl-steps',
+          title: 'Caminar 8.000 pasos',
+          cadence: 'daily',
+          measurementType: 'numeric',
+          targetValue: 8000,
+          targetUnit: 'pasos',
+          metricSource: 'workout_steps',
+          sportFilter: 'walking',
+        },
+      ],
+      logs: {
+        '2026-12-02': {
+          date: '2026-12-02',
+          status: 'pending',
+          goals: [
+            {
+              id: 'g-steps',
+              title: 'Caminar 8.000 pasos',
+              completed: false,
+              currentValue: 0,
+              measurementType: 'numeric',
+              targetValue: 8000,
+              targetUnit: 'pasos',
+            },
+          ],
+        },
+      },
+      updateCustomGoals: updateCustomGoalsSpy,
+    } as any);
+
+    const fetchQuestsSpy = vi
+      .spyOn(useQuestStore.getState(), 'fetchQuests')
+      .mockResolvedValue();
+
+    vi.spyOn(healthService, 'logSteps').mockResolvedValue({
+      date: '2026-12-02',
+      stepGoal: 8000,
+      source: 'manual',
+      manualSteps: 8500,
+      workoutSteps: 0,
+      effectiveSteps: 8500,
+      extraSteps: 8500,
+      extraStepCalories: 340,
+      goalSync: {
+        synced: true,
+        date: '2026-12-02',
+        updatedQuestsCount: 1,
+        challengePoints: 10,
+        challengeStreak: 1,
+        updatedLog: {
+          id: 'log-steps',
+          date: '2026-12-02',
+          status: 'success',
+          goals: [
+            {
+              id: 'g-steps',
+              title: 'Caminar 8.000 pasos',
+              completed: true,
+              currentValue: 8500,
+            },
+          ],
+        },
+      },
+    } as any);
+
+    await useHealthStore.getState().logStepsOptimistic({
+      date: '2026-12-02',
+      steps: 8500,
+      mode: 'set',
+    });
+
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-02'].steps).toBe(8500);
+    expect(useChallengeStore.getState().logs['2026-12-02'].goals[0].completed).toBe(true);
+    expect(useChallengeStore.getState().points).toBe(10);
+    expect(fetchQuestsSpy).toHaveBeenCalledTimes(1);
+
+    vi.spyOn(healthService, 'updateStepGoal').mockResolvedValue({ dailyStepGoal: 10000 });
+    await useHealthStore.getState().updateStepGoal(10000);
+
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-02'].stepGoal).toBe(10000);
+    expect(updateCustomGoalsSpy).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          targetValue: 10000,
+          title: 'Caminar 10.000 pasos',
+        }),
+      ])
+    );
+
+    vi.spyOn(healthService, 'updateStepGoal').mockResolvedValue({ dailyStepGoal: 12000 });
+    await useHealthStore.getState().syncStepGoalFromPlan(12000);
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-02'].stepGoal).toBe(12000);
   });
 });

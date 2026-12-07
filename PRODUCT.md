@@ -22,7 +22,7 @@ Combina el compromiso diario estricto del reto 75 Days (meta de 45+ min verifica
 
 - Uso frecuente, principalmente mobile-first (PWA instalable en iOS/Android) y también accesible en escritorio.
 - Escenario típico: antes, durante o justo después de entrenar, con poco tiempo y una sola mano; la navegación global (`AppLayout`) y los sheets de acción rápida ya existen en toda la app.
-- Datos reales en vivo desde `backend-health` y `useHealthStore`: minutos de hoy vs meta diaria (`requiredWorkoutMin`, default 45 min), resumen de los últimos 7 días (sesiones, minutos, volumen en kg, calorías estimadas), distribución muscular, mejores marcas (30 días), historial de sesiones, planes de entrenamiento activos y biblioteca de rutinas + plantillas sugeridas.
+- Datos reales en vivo desde las rutas API de Next.js (`/api/*` sobre Neon Postgres, esquema `health`) y `useHealthStore`: minutos de hoy vs meta diaria (`requiredWorkoutMin`, default 45 min), resumen de los últimos 7 días (sesiones, minutos, volumen en kg, calorías estimadas), distribución muscular, mejores marcas (30 días), historial de sesiones, planes de entrenamiento activos y biblioteca de rutinas + plantillas sugeridas.
 
 ## Capabilities and Constraints
 

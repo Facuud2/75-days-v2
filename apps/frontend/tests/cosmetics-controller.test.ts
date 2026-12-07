@@ -318,6 +318,8 @@ describe('cosmeticsController', () => {
       globalTheme: 'track-sunset',
       title: 'title-constancia',
       pinnedAchievementCodes: ['streak_7', 'first_day'],
+      profileTheme: 'none',
+      profileThemeConfig: null,
     });
 
     // Desequipar
@@ -352,5 +354,96 @@ describe('cosmeticsController', () => {
       res400
     );
     expect(res400.statusCode).toBe(400);
+  });
+
+  it('permite comprar, equipar y guardar profileThemeConfig con clamping en profileTheme', async () => {
+    let points = 700;
+    const owned: Array<{ cosmeticId: string }> = [];
+    let equippedProfileTheme = 'none';
+    let profileThemeConfig: any = null;
+
+    const txClient = {
+      user: {
+        findUnique: vi.fn().mockImplementation(async () => ({
+          id: 'u-1',
+          totalXp: 1200,
+          cosmeticPoints: points,
+          level: 10,
+          planTier: 'basico',
+          equippedAvatarFrame: 'none',
+          equippedCardFinish: 'matte',
+          equippedBanner: 'none',
+          equippedTheme: null,
+          equippedTitle: null,
+          equippedProfileTheme,
+          profileThemeConfig,
+          pinnedAchievementCodes: [],
+        })),
+        updateMany: vi.fn().mockImplementation(async ({ where, data }: any) => {
+          if (points < where.cosmeticPoints.gte) return { count: 0 };
+          points -= data.cosmeticPoints.decrement;
+          return { count: 1 };
+        }),
+        update: vi.fn().mockImplementation(async ({ data }: any) => {
+          if (data.equippedProfileTheme !== undefined) {
+            equippedProfileTheme = data.equippedProfileTheme;
+          }
+          if (data.profileThemeConfig !== undefined) {
+            profileThemeConfig = data.profileThemeConfig;
+          }
+          return {};
+        }),
+      },
+      userCosmetic: {
+        findMany: vi.fn().mockImplementation(async () => [...owned]),
+        create: vi.fn().mockImplementation(async ({ data }: any) => {
+          owned.push({ cosmeticId: data.cosmeticId });
+          return data;
+        }),
+      },
+      achievement: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+
+    vi.spyOn(dbMod, 'getCorePrisma').mockReturnValue({
+      ...txClient,
+      $transaction: vi.fn().mockImplementation(async (fn: any) => fn(txClient)),
+    } as any);
+
+    // 1. Comprar synthwave-grid (550 pts, reqLevel 8)
+    const resBuy = createMockRes();
+    await purchaseCosmetic(makeReq({ cosmeticId: 'synthwave-grid' }), resBuy);
+    expect(resBuy.statusCode).toBe(200);
+    expect(resBuy.body.purchasedId).toBe('synthwave-grid');
+    expect(resBuy.body.cosmeticPoints).toBe(150);
+
+    // 2. Equipar + guardar config (clamping 0..100 via Zod)
+    const resEquip = createMockRes();
+    await equipCosmetics(
+      makeReq({
+        profileTheme: 'synthwave-grid',
+        profileThemeConfig: {
+          cardDepth: 125,
+          atmosphere: -10,
+          glow: 72.4,
+          toneShift: 55,
+          ornaments: false,
+        },
+      }),
+      resEquip
+    );
+    expect(resEquip.statusCode).toBe(200);
+    expect(resEquip.body.equipped.profileTheme).toBe('synthwave-grid');
+    expect(resEquip.body.equipped.profileThemeConfig).toEqual({
+      cardDepth: 100,
+      atmosphere: 0,
+      glow: 72,
+      toneShift: 55,
+      ornaments: false,
+    });
+
+    // 3. Rechazar tema no desbloqueado
+    const res403 = createMockRes();
+    await equipCosmetics(makeReq({ profileTheme: 'obsidian-tribal' }), res403);
+    expect(res403.statusCode).toBe(403);
   });
 });

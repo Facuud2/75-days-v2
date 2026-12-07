@@ -64,10 +64,16 @@ describe('inferFoodPortion & formatPortionValue', () => {
     expect(inferFoodPortion('Jugo de naranja natural')).toEqual({ unit: 'ml', amount: 250 });
   });
 
-  it('infers u for countable items and explicit counts', () => {
+  it('infers u for countable items, explicit counts, and explicit unit strings', () => {
     expect(inferFoodPortion('Manzana roja')).toEqual({ unit: 'u', amount: 1 });
     expect(inferFoodPortion('2 huevos revueltos')).toEqual({ unit: 'u', amount: 2 });
     expect(inferFoodPortion('3 empanadas de carne')).toEqual({ unit: 'u', amount: 3 });
+    expect(inferFoodPortion('4 unidades de panqueque')).toEqual({ unit: 'u', amount: 4 });
+  });
+
+  it('infers ml for additional beverages and liquids', () => {
+    expect(inferFoodPortion('Limonada con menta')).toEqual({ unit: 'ml', amount: 250 });
+    expect(inferFoodPortion('Latte frío')).toEqual({ unit: 'ml', amount: 250 });
   });
 
   it('infers g for solid foods and explicit gram/ml quantities in dish name', () => {

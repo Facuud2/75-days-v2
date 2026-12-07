@@ -5,6 +5,7 @@ import {
   type FloatingAssistantUserContext,
 } from '@/lib/server/services/floatingAssistantService';
 import type { GeminiClientLike } from '@/lib/server/services/geminiService';
+import { useUIStore } from '@/store/useUIStore';
 
 const SAMPLE_CONTEXT: FloatingAssistantUserContext = {
   todayDate: '2026-12-06',
@@ -169,5 +170,52 @@ describe('floatingAssistantService', () => {
     await expect(
       processFloatingAssistantTurn({ textInput: 'hola' }, client)
     ).rejects.toThrow('Gemini devolvió una respuesta vacía.');
+  });
+});
+
+describe('useUIStore unified AI Hub state', () => {
+  it('defaults to coach mode and null task target, and switches cleanly', () => {
+    useUIStore.setState({
+      isAiAssistantOpen: false,
+      aiAssistantMode: 'coach',
+      aiTaskRuleTarget: null,
+    });
+
+    expect(useUIStore.getState().aiAssistantMode).toBe('coach');
+    expect(useUIStore.getState().aiTaskRuleTarget).toBeNull();
+
+    useUIStore.getState().openTaskRuleAssistant({
+      scope: 'daily',
+      id: 'goal-1',
+      title: 'Agua (3L)',
+      subtitle: 'Tarea diaria',
+    });
+
+    expect(useUIStore.getState().isAiAssistantOpen).toBe(true);
+    expect(useUIStore.getState().aiAssistantMode).toBe('tasks');
+    expect(useUIStore.getState().aiTaskRuleTarget).toEqual({
+      scope: 'daily',
+      id: 'goal-1',
+      title: 'Agua (3L)',
+      subtitle: 'Tarea diaria',
+    });
+
+    useUIStore.getState().setAiAssistantMode('coach');
+    expect(useUIStore.getState().aiAssistantMode).toBe('coach');
+
+    useUIStore.getState().closeAiAssistant();
+    expect(useUIStore.getState().isAiAssistantOpen).toBe(false);
+    expect(useUIStore.getState().aiTaskRuleTarget).toBeNull();
+  });
+
+  it('opens tasks mode with null target when called without arguments', () => {
+    useUIStore.getState().openTaskRuleAssistant();
+    expect(useUIStore.getState().isAiAssistantOpen).toBe(true);
+    expect(useUIStore.getState().aiAssistantMode).toBe('tasks');
+    expect(useUIStore.getState().aiTaskRuleTarget).toBeNull();
+
+    useUIStore.getState().toggleAiAssistant();
+    expect(useUIStore.getState().isAiAssistantOpen).toBe(false);
+    expect(useUIStore.getState().aiTaskRuleTarget).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
-import { differenceInCalendarDays, format, subDays } from 'date-fns';
+import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { getCorePrisma } from '../db';
-import { parseTimezoneOffset } from './challengeDate';
+import { localChallengeDate, parseTimezoneOffset } from './challengeDate';
 import {
   getChallengeDayNumber,
   getPeriodWindow,
@@ -14,15 +14,14 @@ export async function reconcileAndGetActiveChallenge(
   rawTimezoneOffset?: unknown
 ) {
   const prisma = getCorePrisma();
-  const timezoneOffset = parseTimezoneOffset(rawTimezoneOffset);
+  const timezoneOffset = parseTimezoneOffset(rawTimezoneOffset) ?? 0;
   const now = new Date();
-  const targetDate =
-    typeof timezoneOffset === 'number'
-      ? new Date(now.getTime() - timezoneOffset * 60000)
-      : now;
-
-  const today = format(targetDate, 'yyyy-MM-dd');
-  const yesterday = format(subDays(targetDate, 1), 'yyyy-MM-dd');
+  const today = localChallengeDate(timezoneOffset, now);
+  const yesterday = localChallengeDate(
+    timezoneOffset,
+    new Date(now.getTime() - 86_400_000)
+  );
+  const targetDate = parseISO(today);
 
   const challenge = await prisma.challenge.findFirst({
     where: { userId, isActive: true },
@@ -52,10 +51,7 @@ export async function reconcileAndGetActiveChallenge(
 
   let newStreak = challenge.streak;
   const start = new Date(challenge.startDate);
-  const localStartDate =
-    typeof timezoneOffset === 'number'
-      ? new Date(start.getTime() - timezoneOffset * 60000)
-      : start;
+  const localStartDate = parseISO(localChallengeDate(timezoneOffset, start));
   const currentDayNumber = getChallengeDayNumber(targetDate, localStartDate);
 
   const dailyTemplates = challenge.customGoalsTemplate.filter(
@@ -292,11 +288,14 @@ export async function reconcileAndGetActiveChallenge(
                 completionOperator: g.completionOperator || 'gte',
                 isPrivate: Boolean(g.isPrivate),
                 currentValue: 0,
-                completed: isGoalValueSatisfied(
-                  0,
-                  g.targetValue || 1,
-                  g.completionOperator || 'gte'
-                ),
+                completed:
+                  (g.measurementType || 'boolean') === 'boolean'
+                    ? false
+                    : isGoalValueSatisfied(
+                        0,
+                        g.targetValue || 1,
+                        g.completionOperator || 'gte'
+                      ),
               })),
             },
           },

@@ -38,6 +38,25 @@ export interface DailyFastingSummary {
   completed: boolean;
 }
 
+export interface DailyStepsSummary {
+  steps: number;
+  stepGoal: number;
+  completed: boolean;
+}
+
+export interface ShareGamificationMeta {
+  level: number;
+  totalXp: number;
+  xpProgressPercent: number;
+  rankTitle: string | null;
+  avatarFrame: ProfileAvatarFrame;
+  cardFinish: ProfileCardFinish;
+  levelTitle: string | null;
+  featuredPins: ProfileAchievementPin[];
+  unlockedAchievements?: number;
+  totalAchievements?: number;
+}
+
 export interface DailyShareGoalItem {
   id: string;
   title: string;
@@ -75,8 +94,10 @@ export interface DailySharePayload {
   workoutSummary: DailyWorkoutSummary | null;
   nutritionSummary: DailyNutritionSummary | null;
   fastingSummary: DailyFastingSummary | null;
+  stepsSummary: DailyStepsSummary | null;
   weightKg: number | null;
   activeModulesCount: number;
+  gamification?: ShareGamificationMeta | null;
 }
 
 export type ChallengeGridStatus = 'success' | 'fail' | 'rest' | 'pending' | 'current' | 'future';
@@ -122,7 +143,13 @@ export interface WeeklySharePayload {
     avgHours: number;
     completedCount: number;
   } | null;
+  stepsSummary: {
+    totalSteps: number;
+    avgSteps: number;
+    loggedDays: number;
+  } | null;
   handle: string | null;
+  gamification?: ShareGamificationMeta | null;
 }
 
 export interface ChallengeSharePayload {
@@ -136,12 +163,14 @@ export interface ChallengeSharePayload {
   points: number;
   totalWorkoutMinutes: number;
   totalWorkoutsCount: number;
+  totalSteps: number;
   weightDeltaKg: number | null;
   unlockedAchievementsCount: number | null;
   weeklySummary: { completed: number; total: number } | null;
   monthlySummary: { completed: number; total: number } | null;
   dayGrid: ChallengeGridStatus[];
   handle: string | null;
+  gamification?: ShareGamificationMeta | null;
 }
 
 import type { ProfileAvatarFrame, ProfileCardFinish } from './cosmeticsCatalog';
@@ -167,6 +196,9 @@ export interface ProfileSharePayload {
   bannerUrl: string | null;
   quote: string | null;
   level: number;
+  totalXp: number;
+  xpProgressPercent: number;
+  rankTitle: string | null;
   memberSince: string | null;
   streak: number;
   challengesCompleted: number;
@@ -299,6 +331,41 @@ function normalizeDateKey(raw?: string | null): string | null {
   return trimmed || null;
 }
 
+function normalizeFeaturedPins(rawPins?: ProfileAchievementPin[] | null): ProfileAchievementPin[] {
+  if (!Array.isArray(rawPins)) return [];
+  return rawPins
+    .filter((p) => p && typeof p.label === 'string' && p.label.trim().length > 0)
+    .slice(0, 3)
+    .map((p) => ({ label: p.label.trim(), tone: p.tone }));
+}
+
+function normalizeGamificationMeta(
+  raw?: Partial<ShareGamificationMeta> | null
+): ShareGamificationMeta | null {
+  if (!raw) return null;
+  const level = Math.max(1, Math.floor(raw.level ?? 1));
+  const totalXp = Math.max(0, Math.floor(raw.totalXp ?? 0));
+  const xpProgressPercent = Math.min(100, Math.max(0, Math.round(raw.xpProgressPercent ?? 0)));
+  return {
+    level,
+    totalXp,
+    xpProgressPercent,
+    rankTitle: raw.rankTitle?.trim() || null,
+    avatarFrame: raw.avatarFrame ?? 'neon-ring',
+    cardFinish: raw.cardFinish ?? 'matte',
+    levelTitle: raw.levelTitle?.trim() || null,
+    featuredPins: normalizeFeaturedPins(raw.featuredPins),
+    unlockedAchievements:
+      typeof raw.unlockedAchievements === 'number'
+        ? Math.max(0, raw.unlockedAchievements)
+        : undefined,
+    totalAchievements:
+      typeof raw.totalAchievements === 'number'
+        ? Math.max(0, raw.totalAchievements)
+        : undefined,
+  };
+}
+
 export function buildDailySharePayload(params: {
   date: string;
   dayNumber: number;
@@ -311,7 +378,10 @@ export function buildDailySharePayload(params: {
   dailyStats?: DailyStats | null;
   workouts?: ShareWorkoutInput[];
   fastingSessions?: FastingSession[];
+  steps?: number | null;
+  stepGoal?: number | null;
   weightKg?: number | null;
+  gamification?: Partial<ShareGamificationMeta> | null;
 }): DailySharePayload {
   const totalDays = params.totalDays ?? 75;
   const goals = params.goals || [];
@@ -396,6 +466,17 @@ export function buildDailySharePayload(params: {
         }
       : null;
 
+  const rawSteps = Math.max(0, Math.round(params.steps ?? params.dailyStats?.steps ?? 0));
+  const resolvedStepGoal = Math.max(0, Math.round(params.stepGoal ?? params.dailyStats?.stepGoal ?? 10000));
+  const stepsSummary: DailyStepsSummary | null =
+    rawSteps > 0
+      ? {
+          steps: rawSteps,
+          stepGoal: resolvedStepGoal > 0 ? resolvedStepGoal : 10000,
+          completed: resolvedStepGoal > 0 ? rawSteps >= resolvedStepGoal : false,
+        }
+      : null;
+
   const logWeight = params.logs?.[params.date]?.weight;
   const rawWeight = params.weightKg ?? logWeight ?? null;
   const weightKg = typeof rawWeight === 'number' && rawWeight > 0 ? Math.round(rawWeight * 10) / 10 : null;
@@ -404,6 +485,7 @@ export function buildDailySharePayload(params: {
     (workoutSummary ? 1 : 0) +
     (nutritionSummary ? 1 : 0) +
     (fastingSummary ? 1 : 0) +
+    (stepsSummary ? 1 : 0) +
     (weightKg !== null ? 1 : 0);
 
   return {
@@ -434,8 +516,10 @@ export function buildDailySharePayload(params: {
     workoutSummary,
     nutritionSummary,
     fastingSummary,
+    stepsSummary,
     weightKg,
     activeModulesCount,
+    gamification: normalizeGamificationMeta(params.gamification),
   };
 }
 
@@ -452,6 +536,7 @@ export function buildWeeklySharePayload(params: {
   recentWorkouts?: ShareWorkoutInput[];
   fastingHistory?: FastingSession[];
   userName?: string | null;
+  gamification?: Partial<ShareGamificationMeta> | null;
 }): WeeklySharePayload {
   const totalDays = params.totalDays ?? 75;
   const clampedDay = Math.max(1, Math.min(totalDays, params.currentDay || 1));
@@ -635,6 +720,19 @@ export function buildWeeklySharePayload(params: {
         }
       : null;
 
+  const stepsDays = dateKeysInWeek
+    .map((k) => statsByDate[k])
+    .filter((s): s is DailyStats => Boolean(s && (s.steps ?? 0) > 0));
+  const totalWeekSteps = stepsDays.reduce((acc, s) => acc + Math.max(0, Math.round(s.steps ?? 0)), 0);
+  const stepsSummary =
+    stepsDays.length > 0 && totalWeekSteps > 0
+      ? {
+          totalSteps: totalWeekSteps,
+          avgSteps: Math.round(totalWeekSteps / stepsDays.length),
+          loggedDays: stepsDays.length,
+        }
+      : null;
+
   const rawHandle = getNameHandle(params.userName);
 
   return {
@@ -651,7 +749,9 @@ export function buildWeeklySharePayload(params: {
     weeklyGoals,
     nutritionSummary,
     fastingSummary,
+    stepsSummary,
     handle: rawHandle ? `@${rawHandle}` : null,
+    gamification: normalizeGamificationMeta(params.gamification),
   };
 }
 
@@ -668,6 +768,7 @@ export function buildChallengeSharePayload(params: {
   dailyStatsByDate?: Record<string, DailyStats>;
   recentWorkouts?: ShareWorkoutInput[];
   achievementsCount?: number;
+  gamification?: Partial<ShareGamificationMeta> | null;
 }): ChallengeSharePayload {
   const totalDays = params.totalDays ?? 75;
   const clampedDay = Math.max(0, Math.min(totalDays, params.currentDay || 0));
@@ -721,6 +822,10 @@ export function buildChallengeSharePayload(params: {
     (acc, s) => acc + Math.max(0, s?.workoutsCount ?? 0),
     0
   );
+  const totalSteps = statsEntries.reduce(
+    (acc, s) => acc + Math.max(0, Math.round(s?.steps ?? 0)),
+    0
+  );
   const listMinutes = (params.recentWorkouts || []).reduce(
     (acc, w) => acc + Math.max(0, Math.round(w?.durationMin ?? 0)),
     0
@@ -769,6 +874,7 @@ export function buildChallengeSharePayload(params: {
     points: Math.max(0, params.points || 0),
     totalWorkoutMinutes,
     totalWorkoutsCount,
+    totalSteps,
     weightDeltaKg,
     unlockedAchievementsCount,
     weeklySummary:
@@ -787,6 +893,7 @@ export function buildChallengeSharePayload(params: {
         : null,
     dayGrid,
     handle: rawHandle ? `@${rawHandle}` : null,
+    gamification: normalizeGamificationMeta(params.gamification),
   };
 }
 
@@ -796,6 +903,9 @@ export function buildProfileSharePayload(params: {
   bannerUrl?: string | null;
   quote?: string | null;
   level?: number;
+  totalXp?: number;
+  xpProgressPercent?: number;
+  rankTitle?: string | null;
   memberSince?: string | null;
   streak?: number;
   challengesCompleted?: number;
@@ -813,12 +923,7 @@ export function buildProfileSharePayload(params: {
   const rawHandle = getNameHandle(cleanName);
   const totalDays = params.totalDays ?? 75;
   const clampedDay = Math.max(0, Math.min(totalDays, params.currentDay ?? 0));
-  const rawPins = Array.isArray(params.cosmetics?.featuredPins)
-    ? params.cosmetics.featuredPins
-        .filter((p) => p && typeof p.label === 'string' && p.label.trim().length > 0)
-        .slice(0, 3)
-        .map((p) => ({ label: p.label.trim(), tone: p.tone }))
-    : [];
+  const rawPins = normalizeFeaturedPins(params.cosmetics?.featuredPins);
 
   return {
     name: cleanName,
@@ -828,6 +933,9 @@ export function buildProfileSharePayload(params: {
     bannerUrl: params.bannerUrl?.trim() || null,
     quote: params.quote?.trim() || null,
     level: Math.max(1, Math.floor(params.level ?? 1)),
+    totalXp: Math.max(0, Math.floor(params.totalXp ?? 0)),
+    xpProgressPercent: Math.min(100, Math.max(0, Math.round(params.xpProgressPercent ?? 0))),
+    rankTitle: params.rankTitle?.trim() || null,
     memberSince: params.memberSince?.trim() || null,
     streak: Math.max(0, params.streak ?? 0),
     challengesCompleted: Math.max(0, params.challengesCompleted ?? 0),

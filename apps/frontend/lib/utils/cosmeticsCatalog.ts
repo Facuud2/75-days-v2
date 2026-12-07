@@ -6,7 +6,8 @@ export type CosmeticCategory =
   | 'globalTheme'
   | 'cardFinish'
   | 'banner'
-  | 'title';
+  | 'title'
+  | 'profileTheme';
 
 export type ProfileAvatarFrame =
   | 'none'
@@ -38,6 +39,42 @@ export type ProfileBannerId =
   | 'pro-wave'
   | 'elite-obsidian';
 
+export type ProfileThemeId =
+  | 'none'
+  | 'synthwave-grid'
+  | 'obsidian-tribal'
+  | 'neotokyo-kitsune'
+  | 'candlelit-occult'
+  | 'vice-sunset'
+  | 'chromatic-glitch';
+
+export interface ProfileThemeConfig {
+  cardDepth: number;
+  atmosphere: number;
+  glow: number;
+  toneShift: number;
+  ornaments: boolean;
+}
+
+function clampThemeValue(val: unknown, fallback = 75): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(val)));
+}
+
+export function normalizeProfileThemeConfig(raw: unknown): ProfileThemeConfig | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const rec = raw as Record<string, unknown>;
+  return {
+    cardDepth: clampThemeValue(rec.cardDepth, 75),
+    atmosphere: clampThemeValue(rec.atmosphere, 80),
+    glow: clampThemeValue(rec.glow, 70),
+    toneShift: clampThemeValue(rec.toneShift, 50),
+    ornaments: typeof rec.ornaments === 'boolean' ? rec.ornaments : true,
+  };
+}
+
 export interface EquippedCosmeticsState {
   avatarFrame: ProfileAvatarFrame;
   cardFinish: ProfileCardFinish;
@@ -45,6 +82,8 @@ export interface EquippedCosmeticsState {
   globalTheme: ExclusiveThemeId | null;
   title: string | null;
   pinnedAchievementCodes: string[];
+  profileTheme: ProfileThemeId;
+  profileThemeConfig: ProfileThemeConfig | null;
 }
 
 export interface CosmeticCatalogItem {
@@ -90,6 +129,8 @@ export const DEFAULT_EQUIPPED_COSMETICS: EquippedCosmeticsState = {
   globalTheme: null,
   title: null,
   pinnedAchievementCodes: [],
+  profileTheme: 'none',
+  profileThemeConfig: null,
 };
 
 export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
@@ -459,6 +500,79 @@ export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
     includedInTier: 'elite',
     previewColors: ['#f59e0b'],
   },
+
+  // ── Escenas / Temas de Perfil (Estilo Steam) ───────────────────────────────
+  {
+    id: 'none',
+    category: 'profileTheme',
+    name: 'Clásico',
+    description: 'Estilo limpio estándar sin escena ni cristal temático.',
+    rarity: 'common',
+    price: 0,
+    isDefault: true,
+    previewColors: ['#18181b', '#27272a', '#f43f5e'],
+  },
+  {
+    id: 'vice-sunset',
+    category: 'profileTheme',
+    name: 'Vice Sunset',
+    description: 'Crepúsculo tropical con siluetas de palmeras y cristal violeta halftone.',
+    rarity: 'rare',
+    price: 460,
+    requiredLevel: 6,
+    previewColors: ['#311042', '#ec4899', '#fb923c', '#67e8f9'],
+  },
+  {
+    id: 'synthwave-grid',
+    category: 'profileTheme',
+    name: 'Synthwave Grid',
+    description: 'Horizonte cósmico con cordillera wireframe cian y cristal esmeralda-ciruela.',
+    rarity: 'epic',
+    price: 550,
+    requiredLevel: 8,
+    previewColors: ['#090314', '#10b981', '#ec4899', '#22d3ee'],
+  },
+  {
+    id: 'obsidian-tribal',
+    category: 'profileTheme',
+    name: 'Obsidian Tribal',
+    description: 'Obsidiana negra con alas tribales simétricas y filo carmesí quirúrgico.',
+    rarity: 'epic',
+    price: 580,
+    requiredLevel: 10,
+    previewColors: ['#050507', '#f4f4f5', '#e11d48', '#a1a1aa'],
+  },
+  {
+    id: 'neotokyo-kitsune',
+    category: 'profileTheme',
+    name: 'Neo-Tokyo Kitsune',
+    description: 'Pilares bokeh nocturnos con cristal ahumado y corchetes HUD cian.',
+    rarity: 'epic',
+    price: 620,
+    requiredLevel: 11,
+    previewColors: ['#09070c', '#f43f5e', '#22d3ee', '#e879f9'],
+  },
+  {
+    id: 'candlelit-occult',
+    category: 'profileTheme',
+    name: 'Candlelit Occult',
+    description: 'Vacío gótico aterciopelado con crestas hueso y brasa carmesí.',
+    rarity: 'legendary',
+    price: 740,
+    requiredLevel: 14,
+    previewColors: ['#080709', '#7f1d1d', '#d6d3d1', '#f59e0b'],
+  },
+  {
+    id: 'chromatic-glitch',
+    category: 'profileTheme',
+    name: 'Chromatic Glitch',
+    description: 'Niebla monocroma con bandas VHS RGB y cristal grafito con aberración cromática.',
+    rarity: 'legendary',
+    price: 780,
+    requiredLevel: 15,
+    includedInTier: 'elite',
+    previewColors: ['#16161a', '#22c55e', '#ec4899', '#e4e4e7'],
+  },
 ];
 
 export function getCosmeticById(
@@ -541,6 +655,7 @@ export function resolveEffectiveCosmetics(
   const bannerItem = getCosmeticById(equipped?.banner, 'banner');
   const themeItem = getCosmeticById(equipped?.globalTheme, 'globalTheme');
   const titleItem = getCosmeticById(equipped?.title, 'title');
+  const profileThemeItem = getCosmeticById(equipped?.profileTheme, 'profileTheme');
 
   const validFrame =
     frameItem && isCosmeticUnlocked(frameItem, ctx)
@@ -567,6 +682,16 @@ export function resolveEffectiveCosmetics(
       ? titleItem.id
       : null;
 
+  const validProfileTheme =
+    profileThemeItem && isCosmeticUnlocked(profileThemeItem, ctx)
+      ? (profileThemeItem.id as ProfileThemeId)
+      : 'none';
+
+  const validProfileThemeConfig =
+    validProfileTheme !== 'none'
+      ? normalizeProfileThemeConfig(equipped?.profileThemeConfig)
+      : null;
+
   const pinnedAchievementCodes = Array.isArray(equipped?.pinnedAchievementCodes)
     ? Array.from(
         new Set(
@@ -586,6 +711,8 @@ export function resolveEffectiveCosmetics(
     globalTheme: validTheme,
     title: validTitle,
     pinnedAchievementCodes,
+    profileTheme: validProfileTheme,
+    profileThemeConfig: validProfileThemeConfig,
   };
 }
 

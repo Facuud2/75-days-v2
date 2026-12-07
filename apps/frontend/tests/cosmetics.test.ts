@@ -5,6 +5,7 @@ import {
   getCosmeticById,
   getTitleDisplayLabel,
   isCosmeticUnlocked,
+  normalizeProfileThemeConfig,
   resolveEffectiveCosmetics,
 } from '@/lib/utils/cosmeticsCatalog';
 import { EXCLUSIVE_PALETTES } from '@/store/useThemeStore';
@@ -151,6 +152,8 @@ describe('cosmeticsCatalog', () => {
       globalTheme: null,
       title: null,
       pinnedAchievementCodes: ['Primer Paso'],
+      profileTheme: 'none',
+      profileThemeConfig: null,
     });
   });
 
@@ -262,5 +265,70 @@ describe('cosmeticsCatalog', () => {
     expect(isCosmeticUnlocked(leyenda, withLegacyTitle)).toBe(true);
     expect(isCosmeticUnlocked(laurel, withCode)).toBe(true);
     expect(isCosmeticUnlocked(leyenda, withCode)).toBe(true);
+  });
+
+  it('valida catálogo profileTheme, desbloqueos y normalización de profileThemeConfig', () => {
+    const classic = getCosmeticById('none', 'profileTheme')!;
+    const synthwave = getCosmeticById('synthwave-grid', 'profileTheme')!;
+    const chromatic = getCosmeticById('chromatic-glitch', 'profileTheme')!;
+
+    expect(classic.isDefault).toBe(true);
+    expect(synthwave.price).toBe(550);
+    expect(synthwave.requiredLevel).toBe(8);
+    expect(chromatic.includedInTier).toBe('elite');
+
+    const ctx = {
+      level: 8,
+      planTier: 'basico' as const,
+      ownedIds: new Set<string>(),
+      unlockedAchievementTitles: new Set<string>(),
+    };
+
+    expect(isCosmeticUnlocked(classic, ctx)).toBe(true);
+    expect(isCosmeticUnlocked(synthwave, ctx)).toBe(false);
+    expect(
+      canPurchaseCosmetic(synthwave, { ...ctx, cosmeticPoints: 550 }).ok
+    ).toBe(true);
+    expect(
+      isCosmeticUnlocked(chromatic, { ...ctx, planTier: 'elite' })
+    ).toBe(true);
+
+    expect(
+      normalizeProfileThemeConfig({
+        cardDepth: 140,
+        atmosphere: -15,
+        glow: 68.6,
+        toneShift: 50,
+        ornaments: false,
+      })
+    ).toEqual({
+      cardDepth: 100,
+      atmosphere: 0,
+      glow: 69,
+      toneShift: 50,
+      ornaments: false,
+    });
+
+    const effective = resolveEffectiveCosmetics(
+      {
+        profileTheme: 'synthwave-grid',
+        profileThemeConfig: {
+          cardDepth: 120,
+          atmosphere: 80,
+          glow: 70,
+          toneShift: 55,
+          ornaments: true,
+        },
+      },
+      { ...ctx, ownedIds: new Set(['synthwave-grid']) }
+    );
+    expect(effective.profileTheme).toBe('synthwave-grid');
+    expect(effective.profileThemeConfig).toEqual({
+      cardDepth: 100,
+      atmosphere: 80,
+      glow: 70,
+      toneShift: 55,
+      ornaments: true,
+    });
   });
 });

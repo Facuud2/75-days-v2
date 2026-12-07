@@ -48,7 +48,7 @@ export default function DevDatasetPicker({
   return (
     <div
       className={`pointer-events-none fixed inset-x-0 z-40 flex justify-center ${
-        positionClassName ?? 'bottom-4'
+        positionClassName ?? 'bottom-20 sm:bottom-4'
       }`}
     >
       <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 px-2">

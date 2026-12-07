@@ -25,6 +25,7 @@ import {
   MIN_DAILY_STEP_GOAL,
   detectStepGoalMismatch,
   estimateCaloriesFromSteps,
+  extractActiveStepGoalTarget,
 } from '@/lib/utils/steps';
 import {
   REDUCED_MOTION_TRANSITION,
@@ -55,7 +56,16 @@ export default function LogStepsSheet({ isOpen, date, onClose }: LogStepsSheetPr
   const updateStepGoal = useHealthStore((s) => s.updateStepGoal);
 
   const targetDayLog = useChallengeStore((s) => s.logs[targetDate]);
+  const customGoalsTemplate = useChallengeStore((s) => s.customGoalsTemplate);
+  const isChallengeActive = useChallengeStore((s) => s.isActive);
   const quests = useQuestStore((s) => s.quests);
+
+  const activePlanStepTarget = useMemo(() => {
+    if (!isChallengeActive) return null;
+    const source =
+      customGoalsTemplate.length > 0 ? customGoalsTemplate : targetDayLog?.goals ?? [];
+    return extractActiveStepGoalTarget(source);
+  }, [isChallengeActive, customGoalsTemplate, targetDayLog]);
 
   const currentSteps = dayStats?.steps ?? 0;
   const workoutSteps = dayStats?.workoutSteps ?? 0;
@@ -251,7 +261,9 @@ export default function LogStepsSheet({ isOpen, date, onClose }: LogStepsSheetPr
                     Pasos del día
                   </h2>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Métrica universal · independiente de tu plan
+                    {activePlanStepTarget !== null
+                      ? `Sincronizada con tu plan (${activePlanStepTarget.toLocaleString('es-AR')} pasos)`
+                      : 'Métrica universal · independiente de tu plan'}
                   </p>
                 </div>
               </div>

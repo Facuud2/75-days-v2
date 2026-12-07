@@ -188,3 +188,128 @@ export function detectStepGoalMismatch(params: {
 
   return mismatches;
 }
+
+export interface StepGoalTemplateLike {
+  id?: string;
+  title: string;
+  description?: string | null;
+  icon?: string | null;
+  cadence?: string | null;
+  measurementType?: string | null;
+  targetValue?: number | null;
+  targetUnit?: string | null;
+  metricSource?: string | null;
+  sportFilter?: string | null;
+}
+
+const STEP_NUMBER_BEFORE_UNIT_REGEX =
+  /(\b\d+(?:[.,]\d+)*(?:\s*k)?)(?=\s*(?:pasos|steps)\b)/i;
+
+/**
+ * Extracts the active daily step target from a challenge's templates or daily goals
+ * (supports both Custom numeric step tasks and Hard-plan altRequiredSteps).
+ */
+export function extractActiveStepGoalTarget(
+  items?: ReadonlyArray<StepGoalTemplateLike> | null
+): number | null {
+  if (!Array.isArray(items) || items.length === 0) return null;
+
+  for (const item of items) {
+    if (item.cadence && item.cadence !== 'daily') continue;
+    const metric = detectMetricSource(item.title, item.description, item.targetUnit);
+    const effectiveSource = item.metricSource ?? metric.metricSource;
+    const effectiveSport = item.sportFilter ?? metric.sportFilter;
+
+    if (
+      item.measurementType !== 'boolean' &&
+      effectiveSource === 'workout_steps' &&
+      (!effectiveSport || effectiveSport === 'walking') &&
+      typeof item.targetValue === 'number' &&
+      item.targetValue > 1
+    ) {
+      return Math.round(item.targetValue);
+    }
+
+    const exClass = classifyExerciseGoal(item);
+    if (
+      exClass.isExerciseGoal &&
+      typeof exClass.altRequiredSteps === 'number' &&
+      exClass.altRequiredSteps > 0
+    ) {
+      return Math.round(exClass.altRequiredSteps);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Updates active daily step task(s) in a challenge's goal templates to match `nextStepGoal`.
+ * Returns `{ updated, templates }`.
+ */
+export function syncStepTargetIntoGoalTemplates<T extends StepGoalTemplateLike>(
+  templates: ReadonlyArray<T>,
+  nextStepGoal: number
+): { updated: boolean; templates: T[] } {
+  const clamped = Math.max(
+    MIN_DAILY_STEP_GOAL,
+    Math.min(MAX_DAILY_STEP_GOAL, Math.round(nextStepGoal))
+  );
+  let updated = false;
+
+  const nextTemplates = templates.map((tpl) => {
+    if (tpl.cadence && tpl.cadence !== 'daily') return tpl;
+
+    const metric = detectMetricSource(tpl.title, tpl.description, tpl.targetUnit);
+    const effectiveSource = tpl.metricSource ?? metric.metricSource;
+    const effectiveSport = tpl.sportFilter ?? metric.sportFilter;
+
+    if (
+      tpl.measurementType !== 'boolean' &&
+      effectiveSource === 'workout_steps' &&
+      (!effectiveSport || effectiveSport === 'walking') &&
+      typeof tpl.targetValue === 'number' &&
+      tpl.targetValue > 1
+    ) {
+      if (Math.round(tpl.targetValue) === clamped) return tpl;
+      updated = true;
+      const nextTitle = STEP_NUMBER_BEFORE_UNIT_REGEX.test(tpl.title)
+        ? tpl.title.replace(STEP_NUMBER_BEFORE_UNIT_REGEX, clamped.toLocaleString('es-AR'))
+        : tpl.title;
+      return {
+        ...tpl,
+        title: nextTitle,
+        targetValue: clamped,
+      };
+    }
+
+    const exClass = classifyExerciseGoal(tpl);
+    if (
+      exClass.isExerciseGoal &&
+      typeof exClass.altRequiredSteps === 'number' &&
+      exClass.altRequiredSteps > 0
+    ) {
+      if (Math.round(exClass.altRequiredSteps) === clamped) return tpl;
+      const nextDescription =
+        typeof tpl.description === 'string' && STEP_NUMBER_BEFORE_UNIT_REGEX.test(tpl.description)
+          ? tpl.description.replace(STEP_NUMBER_BEFORE_UNIT_REGEX, String(clamped))
+          : tpl.description;
+      const nextTitle =
+        STEP_NUMBER_BEFORE_UNIT_REGEX.test(tpl.title)
+          ? tpl.title.replace(STEP_NUMBER_BEFORE_UNIT_REGEX, String(clamped))
+          : tpl.title;
+      if (nextDescription !== tpl.description || nextTitle !== tpl.title) {
+        updated = true;
+        return {
+          ...tpl,
+          title: nextTitle,
+          description: nextDescription,
+        };
+      }
+    }
+
+    return tpl;
+  });
+
+  return { updated, templates: nextTemplates };
+}

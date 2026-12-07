@@ -462,4 +462,158 @@ describe('shareCardData', () => {
       'Fuerza Pro',
     ]);
   });
+
+  it('incluye pasos reales solo cuando existen datos y normaliza gamificación en día, semana, reto y perfil', () => {
+    const dailyWithSteps = buildDailySharePayload({
+      date: '2026-12-03',
+      dayNumber: 15,
+      difficulty: 'Hard',
+      goals: sampleGoals,
+      streak: 15,
+      dailyStats: {
+        date: '2026-12-03',
+        consumed: 0,
+        burned: 0,
+        netBalance: 0,
+        dailyGoal: 2000,
+        remainingToGoal: 2000,
+        macros: { proteinG: 0, carbG: 0, fatG: 0, goals: { proteinG: 150, carbG: 200, fatG: 65 } },
+        workoutsCount: 0,
+        totalWorkoutMin: 0,
+        steps: 10850,
+        stepGoal: 10000,
+        meals: [],
+      },
+      gamification: {
+        level: 9,
+        totalXp: 3420,
+        xpProgressPercent: 68,
+        rankTitle: 'Centurión',
+        avatarFrame: 'gold-crest',
+        cardFinish: 'brushed-gold',
+        levelTitle: 'Incansable',
+        featuredPins: [
+          { label: 'Racha 14D', tone: 'emerald' },
+          { label: '10k Pasos', tone: 'amber' },
+          { label: 'Constancia', tone: 'rose' },
+          { label: 'Extra ignorado', tone: 'emerald' },
+        ],
+      },
+    });
+
+    expect(dailyWithSteps.stepsSummary).toEqual({
+      steps: 10850,
+      stepGoal: 10000,
+      completed: true,
+    });
+    expect(dailyWithSteps.activeModulesCount).toBe(1);
+    expect(dailyWithSteps.gamification).toEqual({
+      level: 9,
+      totalXp: 3420,
+      xpProgressPercent: 68,
+      rankTitle: 'Centurión',
+      avatarFrame: 'gold-crest',
+      cardFinish: 'brushed-gold',
+      levelTitle: 'Incansable',
+      featuredPins: [
+        { label: 'Racha 14D', tone: 'emerald' },
+        { label: '10k Pasos', tone: 'amber' },
+        { label: 'Constancia', tone: 'rose' },
+      ],
+      unlockedAchievements: undefined,
+      totalAchievements: undefined,
+    });
+
+    const dailyWithoutSteps = buildDailySharePayload({
+      date: '2026-12-03',
+      dayNumber: 15,
+      difficulty: 'Hard',
+      goals: sampleGoals,
+      streak: 15,
+    });
+    expect(dailyWithoutSteps.stepsSummary).toBeNull();
+    expect(dailyWithoutSteps.gamification).toBeNull();
+
+    const weeklyWithSteps = buildWeeklySharePayload({
+      referenceDate: '2026-12-03',
+      currentDay: 11,
+      startDate: '2026-11-23',
+      difficulty: 'Hard',
+      streak: 8,
+      logs: {},
+      dailyStatsByDate: {
+        '2026-11-30': {
+          date: '2026-11-30',
+          consumed: 0,
+          burned: 0,
+          netBalance: 0,
+          dailyGoal: 2000,
+          remainingToGoal: 2000,
+          macros: { proteinG: 0, carbG: 0, fatG: 0, goals: { proteinG: 150, carbG: 200, fatG: 65 } },
+          workoutsCount: 0,
+          totalWorkoutMin: 0,
+          steps: 9000,
+          meals: [],
+        },
+        '2026-12-01': {
+          date: '2026-12-01',
+          consumed: 0,
+          burned: 0,
+          netBalance: 0,
+          dailyGoal: 2000,
+          remainingToGoal: 2000,
+          macros: { proteinG: 0, carbG: 0, fatG: 0, goals: { proteinG: 150, carbG: 200, fatG: 65 } },
+          workoutsCount: 0,
+          totalWorkoutMin: 0,
+          steps: 11000,
+          meals: [],
+        },
+      },
+      gamification: { level: 7, totalXp: 2100, cardFinish: 'prismatic' },
+    });
+
+    expect(weeklyWithSteps.stepsSummary).toEqual({
+      totalSteps: 20000,
+      avgSteps: 10000,
+      loggedDays: 2,
+    });
+    expect(weeklyWithSteps.gamification?.cardFinish).toBe('prismatic');
+
+    const challengeWithSteps = buildChallengeSharePayload({
+      currentDay: 20,
+      difficulty: 'Hard',
+      streak: 12,
+      startDate: '2026-11-15',
+      logs: {},
+      dailyStatsByDate: {
+        '2026-11-15': {
+          date: '2026-11-15',
+          consumed: 0,
+          burned: 0,
+          netBalance: 0,
+          dailyGoal: 2000,
+          remainingToGoal: 2000,
+          macros: { proteinG: 0, carbG: 0, fatG: 0, goals: { proteinG: 150, carbG: 200, fatG: 65 } },
+          workoutsCount: 0,
+          totalWorkoutMin: 0,
+          steps: 12500,
+          meals: [],
+        },
+      },
+      gamification: { level: 10, totalXp: 5000, avatarFrame: 'conic-aura' },
+    });
+    expect(challengeWithSteps.totalSteps).toBe(12500);
+    expect(challengeWithSteps.gamification?.avatarFrame).toBe('conic-aura');
+
+    const profileWithXp = buildProfileSharePayload({
+      name: 'Facu Pro',
+      level: 11,
+      totalXp: 4850,
+      xpProgressPercent: 74,
+      rankTitle: 'Titán',
+    });
+    expect(profileWithXp.totalXp).toBe(4850);
+    expect(profileWithXp.xpProgressPercent).toBe(74);
+    expect(profileWithXp.rankTitle).toBe('Titán');
+  });
 });

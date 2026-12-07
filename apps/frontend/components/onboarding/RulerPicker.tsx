@@ -226,7 +226,7 @@ export default function RulerPicker({
   }
 
   return (
-    <div className={`select-none ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
+    <div className={`select-none overflow-hidden ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
       {/* Numeric readout + fine nudge */}
       <div className="flex items-baseline justify-center gap-1.5 mb-1.5">
         <span
@@ -263,6 +263,7 @@ export default function RulerPicker({
           touchAction: 'none',
           WebkitTapHighlightColor: 'transparent',
           outlineColor: 'var(--focus-ring)',
+          clipPath: 'inset(0)',
           maskImage:
             'linear-gradient(to right, transparent 0%, black 16%, black 84%, transparent 100%)',
           WebkitMaskImage:

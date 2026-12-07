@@ -1,11 +1,11 @@
-import { format, subMinutes } from 'date-fns';
+import { subMinutes } from 'date-fns';
 
 export function localChallengeDate(timezoneOffset?: unknown, now: Date = new Date()): string {
   const offset =
     typeof timezoneOffset === 'number' && Number.isFinite(timezoneOffset)
       ? timezoneOffset
       : 0;
-  return format(subMinutes(now, offset), 'yyyy-MM-dd');
+  return subMinutes(now, offset).toISOString().slice(0, 10);
 }
 
 export function parseTimezoneOffset(value: unknown): number | undefined {

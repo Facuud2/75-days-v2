@@ -79,9 +79,16 @@ function normalizeFoodName(name: string): string {
 
 const LIQUID_KEYWORDS = [
   'cafe',
+  'espresso',
+  'capuccino',
+  'cappuccino',
+  'latte',
+  'submarino',
+  'chocolatada',
   'leche',
   'jugo',
   'zumo',
+  'limonada',
   'batido',
   'licuado',
   'smoothie',
@@ -99,6 +106,7 @@ const LIQUID_KEYWORDS = [
   'soda',
   'kefir',
   'shake',
+  'aceite',
 ];
 
 const COUNTABLE_KEYWORDS = [
@@ -110,6 +118,8 @@ const COUNTABLE_KEYWORDS = [
   'pera',
   'durazno',
   'kiwi',
+  'mandarina',
+  'ciruela',
   'empanada',
   'medialuna',
   'croissant',
@@ -134,6 +144,8 @@ const COUNTABLE_KEYWORDS = [
   'wrap',
   'burrito',
   'salchicha',
+  'tortilla',
+  'omelette',
 ];
 
 const WEIGHT_KEYWORDS = [
@@ -142,6 +154,9 @@ const WEIGHT_KEYWORDS = [
   'pollo',
   'carne',
   'bife',
+  'bistec',
+  'chuleta',
+  'lomo',
   'pechuga',
   'asado',
   'pescado',
@@ -176,8 +191,11 @@ const WEIGHT_KEYWORDS = [
   'almendra',
   'mani',
   'yogur',
+  'yogurt',
   'helado',
   'pan',
+  'tarta',
+  'pizza',
 ];
 
 function buildKeywordPattern(keywords: ReadonlyArray<string>): RegExp {
@@ -215,9 +233,9 @@ export function inferFoodPortion(
   const normalized = normalizeFoodName(name);
 
   if (normalized) {
-    // 1. Explicit metric quantity in dish name (e.g. "Pollo 180g", "300 ml leche", "1.5 l agua")
+    // 1. Explicit metric or unit quantity in dish name (e.g. "Pollo 180g", "300 ml leche", "1.5 l agua", "2 unidades")
     const explicitUnitMatch = normalized.match(
-      /\b(\d+(?:[.,]\d+)?)\s*(g|gr|gramos?|ml|cc|l|litros?|porcion(?:es)?)\b/
+      /\b(\d+(?:[.,]\d+)?)\s*(g|gr|gramos?|ml|cc|l|litros?|porcion(?:es)?|u|ud|uds|unidad(?:es)?)\b/
     );
     if (explicitUnitMatch) {
       const rawNum = Number(explicitUnitMatch[1].replace(',', '.'));
@@ -234,6 +252,9 @@ export function inferFoodPortion(
         }
         if (rawUnit.startsWith('porcion')) {
           return { unit: 'porcion', amount: clampPortionAmount(rawNum, 'porcion') };
+        }
+        if (rawUnit === 'u' || rawUnit.startsWith('ud') || rawUnit.startsWith('unidad')) {
+          return { unit: 'u', amount: clampPortionAmount(rawNum, 'u') };
         }
       }
     }

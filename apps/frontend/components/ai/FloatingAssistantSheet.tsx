@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useUIStore } from '@/store/useUIStore';
+import TaskRuleAssistant from '@/components/tasks/TaskRuleAssistant';
 import {
   aiService,
   blobToBase64,
@@ -85,6 +86,9 @@ export default function FloatingAssistantSheet() {
   const dragControls = useDragControls();
 
   const isOpen = useUIStore((s) => s.isAiAssistantOpen);
+  const aiAssistantMode = useUIStore((s) => s.aiAssistantMode);
+  const aiTaskRuleTarget = useUIStore((s) => s.aiTaskRuleTarget);
+  const setAiAssistantMode = useUIStore((s) => s.setAiAssistantMode);
   const closeAiAssistant = useUIStore((s) => s.closeAiAssistant);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -371,52 +375,100 @@ export default function FloatingAssistantSheet() {
             </div>
 
             {/* Header */}
-            <header className="flex items-center justify-between gap-2 border-b border-[var(--divider)] px-4 py-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span
-                  aria-hidden="true"
-                  className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--accent-fill)]/35 bg-[var(--surface-inset)]"
-                >
-                  <Sparkles className="h-4 w-4 text-[var(--accent-text)]" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h2 className="truncate text-[15px] font-semibold leading-tight text-[var(--text-primary)]">
-                      Coach IA
-                    </h2>
-                    <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
-                      {routePill}
-                    </span>
+            <header className="flex flex-col gap-2.5 border-b border-[var(--divider)] px-4 py-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--accent-fill)]/35 bg-[var(--surface-inset)]"
+                  >
+                    <Sparkles className="h-4 w-4 text-[var(--accent-text)]" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h2 className="truncate text-[15px] font-semibold leading-tight text-[var(--text-primary)]">
+                        {aiAssistantMode === 'tasks' ? 'Ajustar tareas' : 'Coach IA'}
+                      </h2>
+                      <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                        {routePill}
+                      </span>
+                    </div>
+                    <p className="truncate text-[11px] text-[var(--text-muted)]">
+                      {aiAssistantMode === 'tasks'
+                        ? 'Reglas y conteo de tareas'
+                        : 'Basado en tus datos de hoy'}
+                    </p>
                   </div>
-                  <p className="truncate text-[11px] text-[var(--text-muted)]">
-                    Basado en tus datos de hoy
-                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  {aiAssistantMode === 'coach' && messages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleResetChat}
+                      aria-label="Nueva charla"
+                      title="Nueva charla"
+                      className="inline-flex h-10 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Nueva</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    aria-label="Cerrar Coach IA"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1">
-                {messages.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleResetChat}
-                    aria-label="Nueva charla"
-                    title="Nueva charla"
-                    className="inline-flex h-10 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Nueva</span>
-                  </button>
-                )}
+              {/* Segmented Mode Switcher */}
+              <div
+                role="tablist"
+                aria-label="Modo del asistente"
+                className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-1"
+              >
                 <button
                   type="button"
-                  onClick={handleClose}
-                  aria-label="Cerrar Coach IA"
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  role="tab"
+                  aria-selected={aiAssistantMode === 'coach'}
+                  onClick={() => setAiAssistantMode('coach')}
+                  className={`min-h-8 cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                    aiAssistantMode === 'coach'
+                      ? 'bg-[var(--surface-raised)] text-[var(--text-primary)] shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
                 >
-                  <X className="h-5 w-5" />
+                  Coach IA
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={aiAssistantMode === 'tasks'}
+                  onClick={() => setAiAssistantMode('tasks')}
+                  className={`min-h-8 cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                    aiAssistantMode === 'tasks'
+                      ? 'bg-[var(--surface-raised)] text-[var(--text-primary)] shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Ajustar tareas
                 </button>
               </div>
             </header>
+
+            {aiAssistantMode === 'tasks' ? (
+              <TaskRuleAssistant
+                embedded
+                open={isOpen}
+                initialTarget={aiTaskRuleTarget}
+                onClose={handleClose}
+              />
+            ) : (
+              <>
 
             {/* Body / Messages */}
             <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3.5">
@@ -602,6 +654,8 @@ export default function FloatingAssistantSheet() {
                 </div>
               )}
             </footer>
+              </>
+            )}
           </motion.section>
         </motion.div>
       )}

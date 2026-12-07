@@ -32,7 +32,9 @@ import { useUIStore } from '@/store/useUIStore';
 import { usePlan } from '@/hooks/usePlan';
 import { AiQuotaPill } from '@/components/plans/AiQuotaPill';
 import { useHealthStore } from '@/store/useHealthStore';
+import { useChallengeStore } from '@/store/useChallengeStore';
 import { getLocalDateString } from '@/lib/utils/date';
+import { extractActiveStepGoalTarget } from '@/lib/utils/steps';
 import {
   formatMuscleLabel,
   SPORT_LABELS_ES,
@@ -232,11 +234,56 @@ export default function FitnessPage() {
 
   const today = useMemo(() => getLocalDateString(), []);
   const storeTodayStats = useHealthStore((s) => s.dailyStatsByDate[today]);
+  const hasLoadedStats = useHealthStore((s) => s.hasLoadedStats);
+  const logStepsOptimistic = useHealthStore((s) => s.logStepsOptimistic);
+  const syncStepGoalFromPlan = useHealthStore((s) => s.syncStepGoalFromPlan);
   const storeTodayWorkoutMin = storeTodayStats?.totalWorkoutMin;
   const todaySteps = storeTodayStats?.steps ?? 0;
   const stepGoal = storeTodayStats?.stepGoal ?? 8000;
+  const stepCalories = storeTodayStats?.stepCalories ?? 0;
   const stepProgressPct = stepGoal > 0 ? Math.min(100, Math.round((todaySteps / stepGoal) * 100)) : 0;
+  const stepsDone = todaySteps >= stepGoal && stepGoal > 0;
   const recentWorkoutsInStore = useHealthStore((s) => s.recentWorkouts);
+  const [quickAddingSteps, setQuickAddingSteps] = useState(false);
+  const lastSyncedPlanStepRef = useRef<number | null>(null);
+
+  const isChallengeActive = useChallengeStore((s) => s.isActive);
+  const customGoalsTemplate = useChallengeStore((s) => s.customGoalsTemplate);
+  const challengeLogs = useChallengeStore((s) => s.logs);
+
+  const activePlanStepTarget = useMemo(() => {
+    if (!isChallengeActive) return null;
+    const source =
+      customGoalsTemplate.length > 0
+        ? customGoalsTemplate
+        : challengeLogs[today]?.goals ?? [];
+    return extractActiveStepGoalTarget(source);
+  }, [isChallengeActive, customGoalsTemplate, challengeLogs, today]);
+
+  useEffect(() => {
+    if (!hasLoadedStats || !activePlanStepTarget || !storeTodayStats?.stepGoal) return;
+    if (activePlanStepTarget === storeTodayStats.stepGoal) {
+      lastSyncedPlanStepRef.current = activePlanStepTarget;
+      return;
+    }
+    if (lastSyncedPlanStepRef.current === activePlanStepTarget) return;
+    lastSyncedPlanStepRef.current = activePlanStepTarget;
+    void syncStepGoalFromPlan(activePlanStepTarget).catch(() => {});
+  }, [hasLoadedStats, activePlanStepTarget, storeTodayStats?.stepGoal, syncStepGoalFromPlan]);
+
+  const handleQuickAddSteps = async (e: React.MouseEvent, amount: number) => {
+    e.stopPropagation();
+    if (quickAddingSteps) return;
+    setQuickAddingSteps(true);
+    try {
+      await logStepsOptimistic({ date: today, steps: amount, mode: 'add' });
+      toast.success(`+${amount.toLocaleString('es-AR')} pasos`);
+    } catch {
+      toast.error('No se pudieron sumar los pasos');
+    } finally {
+      setQuickAddingSteps(false);
+    }
+  };
 
   const devData = useMemo(
     () =>
@@ -577,41 +624,91 @@ export default function FitnessPage() {
         onOpenWeeklyDetail={() => setActivitySheetFocus('week')}
       />
 
-      {/* 1b. STEPS STRIP (BitePal-style secondary telemetry) */}
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-3">
+      {/* 1b. PROMINENT STEPS CARD */}
+      <div
+        className={`rounded-2xl border p-4 transition-colors ${
+          stepsDone
+            ? 'border-emerald-500/35 bg-emerald-500/10'
+            : 'border-[var(--border-subtle)] bg-[var(--surface-card)]'
+        }`}
+      >
         <button
           type="button"
           onClick={() => openLogStepsSheet(today)}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] rounded-xl"
+          className="w-full cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] rounded-xl"
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500">
-            <Footprints className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <span className="min-w-0 flex-1 tabular-nums">
-            <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <span className="text-sm font-bold text-[var(--text-primary)]">
-                {todaySteps.toLocaleString('es-AR')}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500 ring-1 ring-emerald-500/25">
+                <Footprints className="h-5 w-5" aria-hidden="true" />
               </span>
-              <span className="text-xs text-[var(--text-muted)]">
-                / {stepGoal.toLocaleString('es-AR')} pasos hoy
-              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                    Pasos de hoy
+                  </span>
+                  {stepCalories > 0 ? (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300 tabular-nums">
+                      <Flame className="h-2.5 w-2.5" aria-hidden="true" />+{stepCalories.toLocaleString('es-AR')} kcal
+                    </span>
+                  ) : null}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+                  <span className="text-lg font-extrabold tracking-tight text-[var(--text-primary)]">
+                    {todaySteps.toLocaleString('es-AR')}
+                  </span>
+                  <span className="text-xs font-medium text-[var(--text-muted)]">
+                    / {stepGoal.toLocaleString('es-AR')} pasos
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <span
+              className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${
+                stepsDone
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-[var(--surface-inset)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {stepProgressPct}%
             </span>
-            <span className="mt-1.5 block h-1 w-full max-w-[200px] overflow-hidden rounded-full bg-[var(--surface-inset)]">
-              <span
-                className="block h-full rounded-full bg-emerald-500 transition-[width] duration-300"
-                style={{ width: `${stepProgressPct}%` }}
-              />
-            </span>
-          </span>
+          </div>
+
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[var(--surface-inset)]">
+            <div
+              className="h-full rounded-full bg-emerald-500 transition-[width] duration-300"
+              style={{ width: `${stepProgressPct}%` }}
+            />
+          </div>
         </button>
-        <button
-          type="button"
-          onClick={() => openLogStepsSheet(today)}
-          aria-label="Registrar pasos"
-          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] active:scale-95"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-        </button>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            {[500, 1000, 2500].map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                disabled={quickAddingSteps}
+                onClick={(e) => void handleQuickAddSteps(e, amt)}
+                className="min-h-[44px] min-w-[44px] cursor-pointer rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 text-xs font-bold text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)] active:scale-95 disabled:opacity-50 tabular-nums"
+              >
+                +{amt >= 1000 ? `${(amt / 1000).toLocaleString('es-AR')}k` : amt}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openLogStepsSheet(today);
+            }}
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-xl bg-emerald-500/15 px-3.5 text-xs font-bold text-emerald-600 transition-colors hover:bg-emerald-500/25 dark:text-emerald-400"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            {todaySteps > 0 ? 'Editar' : 'Registrar'}
+          </button>
+        </div>
       </div>
 
       {/* 2. ACTIVE PLAN & AI COACH */}

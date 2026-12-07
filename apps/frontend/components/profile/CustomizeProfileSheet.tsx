@@ -1,16 +1,20 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Check,
   Coins,
   Crown,
+  Eye,
   Frame,
   Image as ImageIcon,
+  Layers,
   Lock,
   Palette,
   Pin,
+  RotateCcw,
+  Save,
   Sparkles,
   Tag,
 } from 'lucide-react';
@@ -31,11 +35,20 @@ import {
   type ProfileAvatarFrame,
   type ProfileBannerId,
   type ProfileCardFinish,
+  type ProfileThemeConfig,
+  type ProfileThemeId,
 } from '@/lib/utils/cosmeticsCatalog';
+import {
+  getDefaultCustomForTheme,
+  getProfileThemeById,
+} from '@/lib/themes/profileThemes';
 import { getInitial } from '@/lib/utils/display';
 import { isTierAtLeast } from '@/lib/plans/entitlements';
 import { usePlan } from '@/hooks/usePlan';
 import { useThemeStore } from '@/store/useThemeStore';
+import type { ProfileThemePreviewState } from './ProfileThemePreviewBar';
+import '@/styles/profile-themes-pack-a.css';
+import '@/styles/profile-themes-pack-b.css';
 
 export type CustomizeTab = CosmeticCategory | 'pins';
 
@@ -48,10 +61,12 @@ interface CustomizeProfileSheetProps {
   bannerUrl?: string | null;
   cosmeticsState: UserCosmeticsResponse | null;
   onCosmeticsUpdated: (next: UserCosmeticsResponse) => void;
+  onStartThemePreview?: (preview: ProfileThemePreviewState) => void;
 }
 
 const TABS: Array<{ id: CustomizeTab; label: string; icon: typeof Frame }> = [
   { id: 'avatarFrame', label: 'Marcos', icon: Frame },
+  { id: 'profileTheme', label: 'Escenas', icon: Layers },
   { id: 'globalTheme', label: 'Temas', icon: Palette },
   { id: 'cardFinish', label: 'Acabados', icon: Sparkles },
   { id: 'banner', label: 'Portadas', icon: ImageIcon },
@@ -75,6 +90,7 @@ export default function CustomizeProfileSheet({
   bannerUrl,
   cosmeticsState,
   onCosmeticsUpdated,
+  onStartThemePreview,
 }: CustomizeProfileSheetProps) {
   const [activeTab, setActiveTab] = useState<CustomizeTab>(initialTab);
   const [previewItem, setPreviewItem] = useState<CosmeticCatalogItem | null>(null);
@@ -91,10 +107,33 @@ export default function CustomizeProfileSheet({
         banner: 'none',
         globalTheme: null,
         title: null,
+        profileTheme: 'none',
+        profileThemeConfig: null,
         pinnedAchievementCodes: [],
       },
     [cosmeticsState?.equipped]
   );
+
+  const equippedThemeDef = useMemo(
+    () => getProfileThemeById(equipped.profileTheme),
+    [equipped.profileTheme]
+  );
+
+  const [draftConfig, setDraftConfig] = useState<ProfileThemeConfig>(() => {
+    if (equipped.profileThemeConfig) return { ...equipped.profileThemeConfig };
+    return getDefaultCustomForTheme(
+      equipped.profileTheme === 'none' ? 'default-flat' : equipped.profileTheme
+    );
+  });
+
+  useEffect(() => {
+    if (equipped.profileTheme === 'none') return;
+    if (equipped.profileThemeConfig) {
+      setDraftConfig({ ...equipped.profileThemeConfig });
+    } else {
+      setDraftConfig(getDefaultCustomForTheme(equipped.profileTheme));
+    }
+  }, [equipped.profileTheme, equipped.profileThemeConfig]);
 
   const unlockCtx = useMemo(
     () => ({
@@ -126,9 +165,47 @@ export default function CustomizeProfileSheet({
       ...(previewItem.category === 'banner'
         ? { banner: previewItem.id as ProfileBannerId }
         : {}),
+      ...(previewItem.category === 'profileTheme'
+        ? { profileTheme: previewItem.id as ProfileThemeId }
+        : {}),
       ...(previewItem.category === 'title' ? { title: previewItem.id } : {}),
     };
   }, [equipped, previewItem]);
+
+  const previewThemeDef = useMemo(
+    () => getProfileThemeById(previewEquipped.profileTheme),
+    [previewEquipped.profileTheme]
+  );
+
+  const activeCustomThemeId: ProfileThemeId =
+    previewItem?.category === 'profileTheme'
+      ? (previewItem.id as ProfileThemeId)
+      : equipped.profileTheme;
+
+  const activeCustomThemeDef = useMemo(
+    () => getProfileThemeById(activeCustomThemeId),
+    [activeCustomThemeId]
+  );
+
+  const previewThemeConfig = useMemo<ProfileThemeConfig | null>(() => {
+    if (!previewThemeDef) return null;
+    if (previewThemeDef.id === activeCustomThemeId) {
+      return draftConfig;
+    }
+    return { ...previewThemeDef.defaultCustom };
+  }, [previewThemeDef, activeCustomThemeId, draftConfig]);
+
+  const handleSelectItem = (item: CosmeticCatalogItem) => {
+    setPreviewItem(item);
+    if (item.category === 'profileTheme' && item.id !== 'none') {
+      const themeId = item.id as ProfileThemeId;
+      if (themeId === equipped.profileTheme && equipped.profileThemeConfig) {
+        setDraftConfig({ ...equipped.profileThemeConfig });
+      } else {
+        setDraftConfig(getDefaultCustomForTheme(themeId));
+      }
+    }
+  };
 
   const categoryItems = useMemo(() => {
     if (activeTab === 'pins') return [];
@@ -148,7 +225,18 @@ export default function CustomizeProfileSheet({
               ? { banner: item.id }
               : item.category === 'globalTheme'
                 ? { globalTheme: item.id }
-                : { title: equipped.title === item.id ? null : item.id };
+                : item.category === 'profileTheme'
+                  ? {
+                      profileTheme: item.id,
+                      ...(item.id !== 'none'
+                        ? {
+                            profileThemeConfig: getDefaultCustomForTheme(
+                              item.id as ProfileThemeId
+                            ),
+                          }
+                        : {}),
+                    }
+                  : { title: equipped.title === item.id ? null : item.id };
 
       const updated = await userService.equipCosmetics(payload);
       onCosmeticsUpdated(updated);
@@ -211,7 +299,18 @@ export default function CustomizeProfileSheet({
               ? { banner: item.id }
               : item.category === 'globalTheme'
                 ? { globalTheme: item.id }
-                : { title: item.id };
+                : item.category === 'profileTheme'
+                  ? {
+                      profileTheme: item.id,
+                      ...(item.id !== 'none'
+                        ? {
+                            profileThemeConfig: getDefaultCustomForTheme(
+                              item.id as ProfileThemeId
+                            ),
+                          }
+                        : {}),
+                    }
+                  : { title: item.id };
       const equippedRes = await userService.equipCosmetics(equipPayload);
       onCosmeticsUpdated(equippedRes);
       if (item.category === 'globalTheme') {
@@ -254,6 +353,28 @@ export default function CustomizeProfileSheet({
     }
   };
 
+  const handleSaveThemeConfig = async () => {
+    if (busyId || equipped.profileTheme === 'none') return;
+    setBusyId('save-theme-config');
+    try {
+      const updated = await userService.equipCosmetics({
+        profileTheme: equipped.profileTheme,
+        profileThemeConfig: draftConfig,
+      });
+      onCosmeticsUpdated(updated);
+      toast.success('Ajustes del tema guardados.');
+    } catch (error: any) {
+      toast.error(error?.message || 'No pudimos guardar los ajustes del tema.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleResetThemeConfig = () => {
+    if (!activeCustomThemeDef) return;
+    setDraftConfig({ ...activeCustomThemeDef.defaultCustom });
+  };
+
   const finishClass =
     previewEquipped.cardFinish !== 'matte'
       ? `pv2-finish-${previewEquipped.cardFinish}`
@@ -287,15 +408,26 @@ export default function CustomizeProfileSheet({
 
         {/* Preview en vivo */}
         <div
-          className={`overflow-hidden rounded-2xl border transition-all ${finishClass}`}
-          style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-subtle)' }}
+          className={`relative overflow-hidden rounded-2xl border transition-all ${finishClass} ${previewThemeDef ? previewThemeDef.className : ''}`}
+          style={{
+            backgroundColor: 'var(--surface-card)',
+            borderColor: 'var(--border-subtle)',
+            ...(previewThemeDef && previewThemeConfig
+              ? (previewThemeDef.buildCssVars(previewThemeConfig) as React.CSSProperties)
+              : {}),
+          }}
         >
-          <div className="relative h-20 w-full overflow-hidden">
+          {previewThemeDef && previewThemeConfig
+            ? previewThemeDef.renderBackdrop(previewThemeConfig)
+            : null}
+          <div className="relative z-10 h-20 w-full overflow-hidden">
             {previewEquipped.banner !== 'none' ? (
               <ProfileBannerArt banner={previewEquipped.banner} />
             ) : bannerUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={bannerUrl} alt="" className="h-full w-full object-cover" />
+            ) : previewThemeDef ? (
+              <div className="h-full w-full" />
             ) : (
               <div
                 className="h-full w-full"
@@ -307,25 +439,36 @@ export default function CustomizeProfileSheet({
               />
             )}
           </div>
-          <div className="relative z-10 -mt-7 flex flex-col items-center px-4 pb-4 text-center">
-            <AvatarFrame frame={previewEquipped.avatarFrame} size="md">
-              {avatarUrl && failedAvatarUrl !== avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={avatarUrl}
-                  alt=""
-                  onError={() => setFailedAvatarUrl(avatarUrl)}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div
-                  className="flex h-full w-full items-center justify-center text-base font-semibold uppercase"
-                  style={{ backgroundColor: 'var(--surface-inset)', color: 'var(--accent-text)' }}
-                >
-                  {getInitial(userName)}
-                </div>
-              )}
-            </AvatarFrame>
+          <div
+            className="ptheme-sheet relative z-10 -mt-7 flex flex-col items-center rounded-t-2xl border-t px-4 pb-4 text-center"
+            style={{
+              backgroundColor: 'var(--surface-card)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <div className="ptheme-avatar-wrap relative -mt-4">
+              {previewThemeDef && previewThemeConfig
+                ? previewThemeDef.renderAvatarOverlay?.(previewThemeConfig)
+                : null}
+              <AvatarFrame frame={previewEquipped.avatarFrame} size="md">
+                {avatarUrl && failedAvatarUrl !== avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={avatarUrl}
+                    alt=""
+                    onError={() => setFailedAvatarUrl(avatarUrl)}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div
+                    className="flex h-full w-full items-center justify-center text-base font-semibold uppercase"
+                    style={{ backgroundColor: 'var(--surface-inset)', color: 'var(--accent-text)' }}
+                  >
+                    {getInitial(userName)}
+                  </div>
+                )}
+              </AvatarFrame>
+            </div>
             <p className="mt-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
               {userName || 'Tu perfil'}
             </p>
@@ -435,6 +578,154 @@ export default function CustomizeProfileSheet({
               </button>
             ) : null}
 
+            {activeTab === 'profileTheme' &&
+            activeCustomThemeId !== 'none' &&
+            activeCustomThemeDef ? (
+              <div
+                className="space-y-3 rounded-2xl border p-3.5"
+                style={{
+                  backgroundColor: 'var(--surface-inset)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p
+                      className="text-xs font-semibold uppercase tracking-wider"
+                      style={{ color: 'var(--accent-text)' }}
+                    >
+                      Ajustes del tema
+                    </p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {activeCustomThemeDef.name}
+                      {activeCustomThemeId !== equipped.profileTheme
+                        ? ' · Vista previa local — solo vos podés verlo'
+                        : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={handleResetThemeConfig}
+                      className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors hover:opacity-90 disabled:opacity-50"
+                      style={{
+                        backgroundColor: 'var(--surface-card)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <RotateCcw size={12} aria-hidden="true" />
+                      Restaurar
+                    </button>
+                    {activeCustomThemeId !== equipped.profileTheme ? (
+                      onStartThemePreview ? (
+                        <button
+                          type="button"
+                          disabled={busyId !== null}
+                          onClick={() =>
+                            onStartThemePreview({
+                              themeId: activeCustomThemeId as Exclude<ProfileThemeId, 'none'>,
+                              config: draftConfig,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-50"
+                          style={{
+                            backgroundColor: 'var(--accent-fill)',
+                            color: 'var(--on-accent)',
+                          }}
+                        >
+                          <Eye size={13} aria-hidden="true" />
+                          Probar en mi perfil
+                        </button>
+                      ) : null
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyId !== null}
+                        onClick={() => void handleSaveThemeConfig()}
+                        className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-50"
+                        style={{
+                          backgroundColor: 'var(--accent-fill)',
+                          color: 'var(--on-accent)',
+                        }}
+                      >
+                        <Save size={12} aria-hidden="true" />
+                        {busyId === 'save-theme-config' ? 'Guardando...' : 'Guardar ajustes'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {(
+                    [
+                      ['cardDepth', activeCustomThemeDef.customLabels.cardDepth],
+                      ['atmosphere', activeCustomThemeDef.customLabels.atmosphere],
+                      ['glow', activeCustomThemeDef.customLabels.glow],
+                      ['toneShift', activeCustomThemeDef.customLabels.toneShift],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key} className="block space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
+                        <span
+                          className="pv2-num font-semibold"
+                          style={{ color: 'var(--text-primary)' }}
+                        >
+                          {draftConfig[key]}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={draftConfig[key]}
+                        onChange={(e) =>
+                          setDraftConfig((prev) => ({
+                            ...prev,
+                            [key]: Number(e.target.value),
+                          }))
+                        }
+                        className="h-1.5 w-full cursor-pointer accent-[var(--accent-fill)]"
+                      />
+                    </label>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between border-t pt-2.5" style={{ borderColor: 'var(--divider)' }}>
+                  <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    Ornamentos y marco de avatar
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={draftConfig.ornaments}
+                    onClick={() =>
+                      setDraftConfig((prev) => ({
+                        ...prev,
+                        ornaments: !prev.ornaments,
+                      }))
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
+                    style={{
+                      backgroundColor: draftConfig.ornaments
+                        ? 'var(--accent-fill)'
+                        : 'var(--surface-card)',
+                      borderColor: draftConfig.ornaments
+                        ? 'var(--accent-fill)'
+                        : 'var(--border-subtle)',
+                      color: draftConfig.ornaments
+                        ? 'var(--on-accent)'
+                        : 'var(--text-muted)',
+                    }}
+                  >
+                    {draftConfig.ornaments ? 'Activados' : 'Desactivados'}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {categoryItems.map((item) => {
                 const unlocked = isCosmeticUnlocked(item, unlockCtx);
@@ -443,6 +734,7 @@ export default function CustomizeProfileSheet({
                   (item.category === 'cardFinish' && equipped.cardFinish === item.id) ||
                   (item.category === 'banner' && equipped.banner === item.id) ||
                   (item.category === 'globalTheme' && equipped.globalTheme === item.id) ||
+                  (item.category === 'profileTheme' && equipped.profileTheme === item.id) ||
                   (item.category === 'title' && equipped.title === item.id);
 
                 const isPreviewing = previewItem?.id === item.id && previewItem?.category === item.category;
@@ -457,7 +749,7 @@ export default function CustomizeProfileSheet({
                 return (
                   <div
                     key={`${item.category}-${item.id}`}
-                    onClick={() => setPreviewItem(item)}
+                    onClick={() => handleSelectItem(item)}
                     className="flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition-colors"
                     style={{
                       backgroundColor: isEquipped || isPreviewing ? 'var(--surface-inset)' : 'var(--surface-card)',
@@ -474,7 +766,7 @@ export default function CustomizeProfileSheet({
                           <div className="flex items-center gap-1.5">
                             {item.previewColors?.length ? (
                               <span className="flex gap-0.5">
-                                {item.previewColors.slice(0, 3).map((hex, i) => (
+                                {item.previewColors.slice(0, 4).map((hex, i) => (
                                   <span
                                     key={i}
                                     className="h-2.5 w-2.5 rounded-full border border-white/15"
@@ -518,69 +810,100 @@ export default function CustomizeProfileSheet({
                         ) : null}
                       </div>
 
-                      {unlocked ? (
-                        <button
-                          type="button"
-                          disabled={busyId !== null || (isEquipped && item.category !== 'title')}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleEquip(item);
-                          }}
-                          className="rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-65"
-                          style={{
-                            backgroundColor: isEquipped ? 'var(--surface-card)' : 'var(--accent-fill)',
-                            color: isEquipped ? 'var(--accent-text)' : 'var(--on-accent)',
-                            border: isEquipped ? '1px solid var(--accent-fill)' : 'none',
-                          }}
-                        >
-                          {isEquipped
-                            ? item.category === 'title'
-                              ? 'Quitar'
-                              : 'Equipado'
-                            : 'Equipar'}
-                        </button>
-                      ) : tierBlocked && item.price === 0 ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openUpgrade(
-                              `${item.name} es exclusivo del plan ${item.requiredTier?.toUpperCase()}.`
-                            );
-                          }}
-                          className="inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold"
-                          style={{
-                            borderColor: 'var(--accent-fill)',
-                            color: 'var(--accent-text)',
-                          }}
-                        >
-                          <Crown size={12} aria-hidden="true" />
-                          Plan {item.requiredTier?.toUpperCase()}
-                        </button>
-                      ) : item.price > 0 ? (
-                        <button
-                          type="button"
-                          disabled={busyId !== null || !purchaseCheck.ok}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handlePurchase(item);
-                          }}
-                          title={purchaseCheck.reason}
-                          className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-50"
-                          style={{
-                            backgroundColor: purchaseCheck.ok ? 'var(--accent-fill)' : 'var(--surface-inset)',
-                            color: purchaseCheck.ok ? 'var(--on-accent)' : 'var(--text-muted)',
-                          }}
-                        >
-                          {!purchaseCheck.ok ? <Lock size={11} aria-hidden="true" /> : <Coins size={11} aria-hidden="true" />}
-                          {item.price} pts
-                        </button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                          <Lock size={11} aria-hidden="true" />
-                          Bloqueado
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {item.category === 'profileTheme' &&
+                        item.id !== 'none' &&
+                        onStartThemePreview ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const themeId = item.id as Exclude<ProfileThemeId, 'none'>;
+                              const targetConfig =
+                                themeId === equipped.profileTheme && equipped.profileThemeConfig
+                                  ? { ...equipped.profileThemeConfig }
+                                  : themeId === activeCustomThemeId
+                                    ? draftConfig
+                                    : getDefaultCustomForTheme(themeId);
+                              onStartThemePreview({ themeId, config: targetConfig });
+                            }}
+                            title="Probar escena en tu perfil"
+                            className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors hover:opacity-90"
+                            style={{
+                              backgroundColor: 'var(--surface-inset)',
+                              borderColor: 'var(--border-subtle)',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            <Eye size={12} aria-hidden="true" />
+                            Probar
+                          </button>
+                        ) : null}
+
+                        {unlocked ? (
+                          <button
+                            type="button"
+                            disabled={busyId !== null || (isEquipped && item.category !== 'title')}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleEquip(item);
+                            }}
+                            className="rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-65"
+                            style={{
+                              backgroundColor: isEquipped ? 'var(--surface-card)' : 'var(--accent-fill)',
+                              color: isEquipped ? 'var(--accent-text)' : 'var(--on-accent)',
+                              border: isEquipped ? '1px solid var(--accent-fill)' : 'none',
+                            }}
+                          >
+                            {isEquipped
+                              ? item.category === 'title'
+                                ? 'Quitar'
+                                : 'Equipado'
+                              : 'Equipar'}
+                          </button>
+                        ) : tierBlocked && item.price === 0 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openUpgrade(
+                                `${item.name} es exclusivo del plan ${item.requiredTier?.toUpperCase()}.`
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold"
+                            style={{
+                              borderColor: 'var(--accent-fill)',
+                              color: 'var(--accent-text)',
+                            }}
+                          >
+                            <Crown size={12} aria-hidden="true" />
+                            Plan {item.requiredTier?.toUpperCase()}
+                          </button>
+                        ) : item.price > 0 ? (
+                          <button
+                            type="button"
+                            disabled={busyId !== null || !purchaseCheck.ok}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handlePurchase(item);
+                            }}
+                            title={purchaseCheck.reason}
+                            className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-50"
+                            style={{
+                              backgroundColor: purchaseCheck.ok ? 'var(--accent-fill)' : 'var(--surface-inset)',
+                              color: purchaseCheck.ok ? 'var(--on-accent)' : 'var(--text-muted)',
+                            }}
+                          >
+                            {!purchaseCheck.ok ? <Lock size={11} aria-hidden="true" /> : <Coins size={11} aria-hidden="true" />}
+                            {item.price} pts
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                            <Lock size={11} aria-hidden="true" />
+                            Bloqueado
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

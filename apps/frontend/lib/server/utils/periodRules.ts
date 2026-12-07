@@ -129,11 +129,11 @@ export function normalizeGoalSpec(
   // unidad hicieron inferir una métrica, se degrada a manual en lugar de
   // romper el alta del plan (la UI ya impide elegir métrica para booleanas).
   const binding: GoalBinding =
-    measurementType === 'boolean' && proposedBinding.kind === 'metric'
+    measurementType === 'boolean'
       ? {
           version: 1,
           kind: 'manual',
-          comparison: proposedBinding.comparison,
+          comparison: 'gte',
         }
       : validateGoalBindingForTask({
           binding: proposedBinding,

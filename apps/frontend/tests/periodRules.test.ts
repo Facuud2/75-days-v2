@@ -234,4 +234,35 @@ describe('periodRules', () => {
       expect(mediumPhotos?.targetValue).toBe(4);
     });
   });
+
+  describe('inverse counter goals (lte)', () => {
+    it('infers completionOperator lte for upper-bound titles without explicit operator', () => {
+      const maxKcal = normalizeGoalSpec({
+        title: 'Máximo 2000 kcal',
+        measurementType: 'numeric',
+        targetValue: 2000,
+        targetUnit: 'kcal',
+      });
+      expect(maxKcal.completionOperator).toBe('lte');
+      expect(maxKcal.binding.comparison).toBe('lte');
+
+      const maxMeals = normalizeGoalSpec({
+        title: 'Sin superar 2 comidas',
+        measurementType: 'count',
+        targetValue: 2,
+        targetUnit: 'comidas',
+      });
+      expect(maxMeals.completionOperator).toBe('lte');
+      expect(maxMeals.binding.comparison).toBe('lte');
+    });
+
+    it('keeps boolean goals as gte even when title contains upper-bound words', () => {
+      const boolGoal = normalizeGoalSpec({
+        title: 'Dar mi máximo esfuerzo',
+        measurementType: 'boolean',
+      });
+      expect(boolGoal.completionOperator).toBe('gte');
+      expect(boolGoal.binding).toEqual({ version: 1, kind: 'manual', comparison: 'gte' });
+    });
+  });
 });

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addDays, format } from 'date-fns';
+import { addDays } from 'date-fns';
 import * as dbMod from '../lib/server/db';
+import { localChallengeDate } from '../lib/server/utils/challengeDate';
 import { updateGoalStatus, updateMetrics } from '../lib/server/controllers/core/logController';
 import { buildUserProfilePayload } from '../lib/server/controllers/core/userController';
 
@@ -26,7 +27,7 @@ describe('weight logging & future-date guards', () => {
   });
 
   it('updateMetrics rechaza fechas futuras con 400', async () => {
-    const tomorrowStr = format(addDays(new Date(), 1), 'yyyy-MM-dd');
+    const tomorrowStr = localChallengeDate(0, addDays(new Date(), 1));
     const res = createMockRes();
 
     await updateMetrics(
@@ -45,7 +46,7 @@ describe('weight logging & future-date guards', () => {
   });
 
   it('updateGoalStatus rechaza fechas futuras con 400', async () => {
-    const tomorrowStr = format(addDays(new Date(), 1), 'yyyy-MM-dd');
+    const tomorrowStr = localChallengeDate(0, addDays(new Date(), 1));
     const res = createMockRes();
 
     await updateGoalStatus(

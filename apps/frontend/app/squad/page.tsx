@@ -14,8 +14,8 @@ import {
   Copy,
   Crown,
   Dumbbell,
-  Flame,
   Footprints,
+  HelpCircle,
   Lock,
   LogOut,
   RefreshCw,
@@ -80,53 +80,6 @@ function MemberAvatar({
   );
 }
 
-function ProgressRing({
-  percent,
-  size = 64,
-  strokeWidth = 6,
-  highlight = false,
-}: {
-  percent: number;
-  size?: number;
-  strokeWidth?: number;
-  highlight?: boolean;
-}) {
-  const clamped = Math.max(0, Math.min(100, percent));
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (clamped / 100) * circumference;
-
-  return (
-    <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="var(--progress-track, rgba(148,163,184,0.2))"
-          strokeWidth={strokeWidth}
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke={highlight ? 'var(--accent-fill)' : '#10b981'}
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          className="transition-[stroke-dashoffset] duration-300"
-        />
-      </svg>
-      <span className="absolute text-xs font-extrabold tabular-nums text-[var(--text-primary)]">
-        {clamped}%
-      </span>
-    </div>
-  );
-}
-
 function formatMetricBarPct(member: SquadMemberView, metric: SquadMetric, maxVal: number): number {
   if (metric === 'score') return Math.min(100, Math.round((member.score / Math.max(135, maxVal)) * 100));
   if (metric === 'steps') {
@@ -166,6 +119,8 @@ export default function SquadPage() {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [showScoringHelp, setShowScoringHelp] = useState(false);
+  const [showInvitePanel, setShowInvitePanel] = useState(false);
 
   useEffect(() => {
     fetchSquad();
@@ -190,19 +145,26 @@ export default function SquadPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isPrivacyOpen]);
 
+  const selfMember = useMemo(
+    () => squad?.members.find((m) => m.isSelf) ?? null,
+    [squad]
+  );
+
+  const orderedDetailMembers = useMemo(() => {
+    if (!squad) return [];
+    const self = squad.members.find((m) => m.isSelf);
+    const others = squad.members.filter((m) => !m.isSelf);
+    return self ? [self, ...others] : squad.members;
+  }, [squad]);
+
   const activeMember = useMemo(() => {
     if (!squad || squad.members.length === 0) return null;
     if (selectedMemberId) {
       const found = squad.members.find((m) => m.userId === selectedMemberId);
       if (found) return found;
     }
-    return squad.members.find((m) => !m.isSelf) ?? squad.members[0];
-  }, [squad, selectedMemberId]);
-
-  const selfMember = useMemo(
-    () => squad?.members.find((m) => m.isSelf) ?? null,
-    [squad]
-  );
+    return selfMember ?? squad.members[0];
+  }, [squad, selectedMemberId, selfMember]);
 
   const maxMetricVal = useMemo(() => {
     if (!squad) return 100;
@@ -291,14 +253,26 @@ export default function SquadPage() {
           </div>
 
           {squad && (
-            <button
-              type="button"
-              onClick={() => setIsPrivacyOpen(true)}
-              className="hit-44 inline-flex items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
-            >
-              <Settings2 size={15} aria-hidden="true" />
-              <span>Privacidad y duelo</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowInvitePanel((v) => !v)}
+                aria-expanded={showInvitePanel || squad.members.length < squad.maxMembers}
+                className="hit-44 inline-flex items-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+              >
+                <UserPlus size={15} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
+                <span>Invitar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPrivacyOpen(true)}
+                className="hit-44 inline-flex items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+              >
+                <Settings2 size={15} aria-hidden="true" />
+                <span className="hidden sm:inline">Privacidad y duelo</span>
+                <span className="sm:hidden">Ajustes</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -412,36 +386,48 @@ export default function SquadPage() {
         {/* State 2 & 3: Active Squad */}
         {squad && (
           <>
-            {/* Invite card when waiting for partner (1/2) */}
-            {squad.members.length < squad.maxMembers && (
-              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Invite card when waiting for partner (1/2) or toggled via Invitar */}
+            {(squad.members.length < squad.maxMembers || showInvitePanel) && (
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <span
-                      className="flex h-10 w-10 items-center justify-center rounded-2xl"
+                      className="flex h-9 w-9 items-center justify-center rounded-2xl shrink-0"
                       style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
                     >
-                      <Users size={19} aria-hidden="true" />
+                      <Users size={18} aria-hidden="true" />
                     </span>
                     <div>
                       <p className="text-sm font-bold text-[var(--text-primary)]">
-                        Esperando a tu compañero (1/{squad.maxMembers})
+                        {squad.members.length < squad.maxMembers
+                          ? `Esperando a tu compañero (${squad.members.length}/${squad.maxMembers})`
+                          : 'Código de invitación del duelo'}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
-                        Compartí este código único para empezar a comparar progreso diario.
+                        Compartí este código único para competir día a día.
                       </p>
                     </div>
                   </div>
+                  {squad.members.length >= squad.maxMembers && (
+                    <button
+                      type="button"
+                      aria-label="Cerrar invitación"
+                      onClick={() => setShowInvitePanel(false)}
+                      className="hit-44 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-inset)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <div className="flex-1 min-w-[180px] rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-3 text-center font-mono text-xl font-extrabold tracking-[0.25em] text-[var(--text-primary)]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex-1 min-w-[160px] rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-2.5 text-center font-mono text-lg font-extrabold tracking-[0.25em] text-[var(--text-primary)]">
                     {squad.inviteCode}
                   </div>
                   <button
                     type="button"
                     onClick={() => handleCopyCode(squad.inviteCode)}
-                    className="hit-44 inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-2.5 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--surface-raised)] cursor-pointer"
+                    className="hit-44 inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--surface-raised)] cursor-pointer"
                   >
                     <Copy size={15} aria-hidden="true" />
                     <span>Copiar</span>
@@ -449,7 +435,7 @@ export default function SquadPage() {
                   <button
                     type="button"
                     onClick={() => handleShareCode(squad.inviteCode)}
-                    className="hit-44 inline-flex min-h-[44px] items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-bold cursor-pointer"
+                    className="hit-44 inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-bold cursor-pointer"
                     style={{ backgroundColor: 'var(--accent-fill)', color: 'var(--on-accent)' }}
                   >
                     <Share2 size={15} aria-hidden="true" />
@@ -475,34 +461,34 @@ export default function SquadPage() {
 
             {/* Yesterday Winner Banner */}
             {squad.yesterdayWinner && squad.yesterdayWinner.xpAwarded > 0 && (
-              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Trophy size={18} className="text-amber-500 shrink-0" aria-hidden="true" />
-                  <p className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate">
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Trophy size={16} className="text-amber-500 shrink-0" aria-hidden="true" />
+                  <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
                     Ganador de ayer:{' '}
                     <span className="font-extrabold">{squad.yesterdayWinner.winnerName}</span>{' '}
                     ({squad.yesterdayWinner.winnerScore} pts)
                   </p>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
-                  <Sparkles size={12} aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                  <Sparkles size={11} aria-hidden="true" />
                   +{squad.yesterdayWinner.xpAwarded} XP
                 </span>
               </div>
             )}
 
-            {/* Date Bar & Metric Switcher */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3">
-              <div className="flex items-center gap-1.5">
+            {/* Unboxed Date Stepper & Metric Segmented Control */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   aria-label="Día anterior"
                   onClick={() => handleShiftDate(-1)}
-                  className="hit-44 inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-primary)] hover:bg-[var(--surface-raised)] cursor-pointer"
+                  className="hit-44 inline-flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-primary)] hover:bg-[var(--surface-card)] transition-colors cursor-pointer"
                 >
                   <ChevronLeft size={18} />
                 </button>
-                <div className="px-2.5 text-center min-w-[130px]">
+                <div className="px-2 text-center min-w-[116px]">
                   <p className="text-xs font-extrabold text-[var(--text-primary)] capitalize">
                     {squad.selectedDate === squad.today
                       ? 'Hoy'
@@ -517,14 +503,14 @@ export default function SquadPage() {
                   aria-label="Día siguiente"
                   disabled={squad.selectedDate >= squad.today}
                   onClick={() => handleShiftDate(1)}
-                  className="hit-44 inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-primary)] hover:bg-[var(--surface-raised)] disabled:opacity-40 cursor-pointer"
+                  className="hit-44 inline-flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-primary)] hover:bg-[var(--surface-card)] disabled:opacity-35 transition-colors cursor-pointer"
                 >
                   <ChevronRight size={18} />
                 </button>
               </div>
 
               <div
-                className="inline-flex rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-1 gap-1"
+                className="inline-flex rounded-xl bg-[var(--surface-card)] p-1 gap-1 border border-[var(--border-subtle)]"
                 role="tablist"
                 aria-label="Métrica de competencia"
               >
@@ -544,7 +530,7 @@ export default function SquadPage() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setActiveMetric(tab.id)}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer"
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition-colors cursor-pointer"
                       style={{
                         backgroundColor: active ? 'var(--accent-fill)' : 'transparent',
                         color: active ? 'var(--on-accent)' : 'var(--text-muted)',
@@ -558,121 +544,365 @@ export default function SquadPage() {
               </div>
             </div>
 
-            {/* Head-to-Head Podium Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {squad.members.map((member) => {
-                const isSelected = activeMember?.userId === member.userId;
-                const barPct = formatMetricBarPct(member, activeMetric, maxMetricVal);
+            {/* Head-to-Head VS Hero (<= 2 members) or Compact Leaderboard (> 2 members) */}
+            {squad.members.length <= 2 ? (
+              (() => {
+                const leftMember = selfMember ?? squad.members[0];
+                const rightMember = squad.members.find((m) => m.userId !== leftMember?.userId) ?? null;
+                const leftPct = leftMember ? formatMetricBarPct(leftMember, activeMetric, maxMetricVal) : 0;
+                const rightPct = rightMember ? formatMetricBarPct(rightMember, activeMetric, maxMetricVal) : 0;
+
                 return (
-                  <button
-                    key={member.userId}
-                    type="button"
-                    onClick={() => setSelectedMemberId(member.userId)}
-                    className={`text-left rounded-3xl border p-4 sm:p-5 transition-all cursor-pointer ${
-                      isSelected
-                        ? 'border-rose-500/60 bg-[var(--surface-card)] ring-2 ring-rose-500/20'
-                        : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-raised)]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="relative">
-                          <MemberAvatar name={member.name} avatarUrl={member.avatarUrl} size={46} />
-                          <span
-                            className={`absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-extrabold border border-[var(--surface-card)] ${
-                              member.rank === 1
-                                ? 'bg-amber-500 text-zinc-950'
-                                : 'bg-zinc-600 text-white'
-                            }`}
-                          >
-                            {member.rank === 1 ? <Crown size={11} /> : `#${member.rank}`}
-                          </span>
+                  <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 space-y-4">
+                    {/* Top micro-bar with scoring help toggle */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        Marcador del día
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowScoringHelp((v) => !v)}
+                        aria-expanded={showScoringHelp}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      >
+                        <HelpCircle size={13} aria-hidden="true" />
+                        <span>¿Cómo se puntúa?</span>
+                      </button>
+                    </div>
+
+                    {showScoringHelp && (
+                      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[var(--text-muted)]">
+                        <div>
+                          <span className="font-bold text-[var(--text-primary)]">Reto (0–100 pts):</span>{' '}
+                          % de metas diarias cumplidas (justo entre Soft y Hard).
                         </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <p className="text-sm font-extrabold text-[var(--text-primary)] truncate">
-                              {member.name}
-                            </p>
-                            {member.isSelf && (
-                              <span className="rounded-full bg-[var(--surface-inset)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-muted)]">
-                                Vos
+                        <div>
+                          <span className="font-bold text-emerald-600 dark:text-emerald-400">Día perfecto (+15 pts):</span>{' '}
+                          bonus al completar 100% de tus metas.
+                        </div>
+                        <div>
+                          <span className="font-bold text-sky-600 dark:text-sky-400">Misiones (+10 pts c/u):</span>{' '}
+                          hasta +20 pts/día por misiones secundarias.
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Side-by-Side VS Scoreboard */}
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4">
+                      {/* Left Player */}
+                      {leftMember && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMemberId(leftMember.userId)}
+                          className="text-left rounded-2xl p-2 -m-2 hover:bg-[var(--surface-inset)] transition-colors cursor-pointer min-w-0"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <div className="relative shrink-0">
+                              <MemberAvatar name={leftMember.name} avatarUrl={leftMember.avatarUrl} size={44} />
+                              <span
+                                className={`absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-extrabold border border-[var(--surface-card)] ${
+                                  leftMember.rank === 1
+                                    ? 'bg-amber-500 text-zinc-950'
+                                    : 'bg-zinc-600 text-white'
+                                }`}
+                              >
+                                {leftMember.rank === 1 ? <Crown size={11} /> : `#${leftMember.rank}`}
+                              </span>
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1">
+                                <p className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] truncate">
+                                  {leftMember.name}
+                                </p>
+                                {leftMember.isSelf && (
+                                  <span className="rounded-full bg-[var(--surface-inset)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--text-muted)] shrink-0">
+                                    Vos
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10.5px] text-[var(--text-muted)] truncate">
+                                {leftMember.hasActiveChallenge === false
+                                  ? `Sin desafío · Nv.${leftMember.level}`
+                                  : `Día ${leftMember.challengeDay}/75 · ${leftMember.streak}d racha`}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="mt-2.5 flex items-baseline gap-2">
+                            <span className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)] tabular-nums">
+                              {formatMetricPrimaryValue(leftMember, activeMetric)}
+                            </span>
+                            <span className="text-[11px] font-semibold text-[var(--text-muted)] tabular-nums">
+                              {leftMember.goalsCompleted}/{leftMember.goalsTotal} metas
+                            </span>
+                          </div>
+                        </button>
+                      )}
+
+                      {/* Center VS Badge */}
+                      <div className="flex flex-col items-center justify-center px-1">
+                        <span
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[11px] font-black tracking-wider"
+                          style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
+                        >
+                          VS
+                        </span>
+                      </div>
+
+                      {/* Right Player or Waiting Slot */}
+                      {rightMember ? (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMemberId(rightMember.userId)}
+                          className="text-right rounded-2xl p-2 -m-2 hover:bg-[var(--surface-inset)] transition-colors cursor-pointer min-w-0"
+                        >
+                          <div className="flex flex-row-reverse items-center gap-2.5">
+                            <div className="relative shrink-0">
+                              <MemberAvatar name={rightMember.name} avatarUrl={rightMember.avatarUrl} size={44} />
+                              <span
+                                className={`absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-extrabold border border-[var(--surface-card)] ${
+                                  rightMember.rank === 1
+                                    ? 'bg-amber-500 text-zinc-950'
+                                    : 'bg-zinc-600 text-white'
+                                }`}
+                              >
+                                {rightMember.rank === 1 ? <Crown size={11} /> : `#${rightMember.rank}`}
+                              </span>
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] truncate">
+                                {rightMember.name}
+                              </p>
+                              <p className="text-[10.5px] text-[var(--text-muted)] truncate">
+                                {rightMember.hasActiveChallenge === false
+                                  ? `Sin desafío · Nv.${rightMember.level}`
+                                  : `Día ${rightMember.challengeDay}/75 · ${rightMember.streak}d racha`}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="mt-2.5 flex items-baseline justify-end gap-2">
+                            <span className="text-[11px] font-semibold text-[var(--text-muted)] tabular-nums">
+                              {rightMember.goalsCompleted}/{rightMember.goalsTotal} metas
+                            </span>
+                            <span className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)] tabular-nums">
+                              {formatMetricPrimaryValue(rightMember, activeMetric)}
+                            </span>
+                          </div>
+                        </button>
+                      ) : (
+                        <div className="flex flex-col items-end justify-center text-right rounded-2xl border border-dashed border-[var(--border-subtle)] px-3 py-2.5">
+                          <p className="text-xs font-bold text-[var(--text-muted)]">Sin rival aún</p>
+                          <button
+                            type="button"
+                            onClick={() => handleShareCode(squad.inviteCode)}
+                            className="mt-1 text-[11px] font-bold cursor-pointer"
+                            style={{ color: 'var(--accent-text)' }}
+                          >
+                            Compartir código
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Comparative Progress Bars */}
+                    <div className="grid grid-cols-2 gap-2.5 pt-1">
+                      <div className="space-y-1">
+                        <div className="h-2 w-full rounded-full bg-[var(--progress-track,rgba(148,163,184,0.2))] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-[width] duration-300"
+                            style={{
+                              width: `${leftPct}%`,
+                              backgroundColor: leftMember?.rank === 1 ? 'var(--accent-fill)' : '#10b981',
+                            }}
+                          />
+                        </div>
+                        {leftMember && (leftMember.perfectDayBonus > 0 || leftMember.sideQuestBonus > 0) && (
+                          <div className="flex flex-wrap gap-1 text-[10px] font-semibold">
+                            {leftMember.perfectDayBonus > 0 && (
+                              <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-emerald-600 dark:text-emerald-300 tabular-nums">
+                                +{leftMember.perfectDayBonus} perfecto
+                              </span>
+                            )}
+                            {leftMember.sideQuestBonus > 0 && (
+                              <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-sky-600 dark:text-sky-300 tabular-nums">
+                                +{leftMember.sideQuestBonus} misiones
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-[var(--text-muted)] truncate">
-                            {member.hasActiveChallenge === false
-                              ? `Sin desafío activo · Nv.${member.level}`
-                              : `Día ${member.challengeDay}/75 · ${member.difficulty} · Nv.${member.level}`}
-                          </p>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="h-2 w-full rounded-full bg-[var(--progress-track,rgba(148,163,184,0.2))] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-[width] duration-300 ml-auto"
+                            style={{
+                              width: `${rightPct}%`,
+                              backgroundColor: rightMember?.rank === 1 ? 'var(--accent-fill)' : '#10b981',
+                            }}
+                          />
                         </div>
-                      </div>
-
-                      <ProgressRing
-                        percent={member.completionPct}
-                        size={58}
-                        strokeWidth={5}
-                        highlight={member.rank === 1}
-                      />
-                    </div>
-
-                    {/* Comparative Metric Bar */}
-                    <div className="mt-4 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-[var(--text-primary)] tabular-nums">
-                          {formatMetricPrimaryValue(member, activeMetric)}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] tabular-nums">
-                          <Flame size={12} className="text-orange-500" aria-hidden="true" />
-                          {member.streak}d racha · {member.goalsCompleted}/{member.goalsTotal} metas
-                        </span>
-                      </div>
-                      <div className="h-2.5 w-full rounded-full bg-[var(--progress-track,rgba(148,163,184,0.2))] overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-[width] duration-300"
-                          style={{
-                            width: `${barPct}%`,
-                            backgroundColor:
-                              member.rank === 1 ? 'var(--accent-fill)' : '#10b981',
-                          }}
-                        />
+                        {rightMember && (rightMember.perfectDayBonus > 0 || rightMember.sideQuestBonus > 0) && (
+                          <div className="flex flex-wrap justify-end gap-1 text-[10px] font-semibold">
+                            {rightMember.perfectDayBonus > 0 && (
+                              <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-emerald-600 dark:text-emerald-300 tabular-nums">
+                                +{rightMember.perfectDayBonus} perfecto
+                              </span>
+                            )}
+                            {rightMember.sideQuestBonus > 0 && (
+                              <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-sky-600 dark:text-sky-300 tabular-nums">
+                                +{rightMember.sideQuestBonus} misiones
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
-
-                    {/* Score breakdown pills */}
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold">
-                      <span className="rounded-lg bg-[var(--surface-inset)] px-2 py-1 text-[var(--text-muted)] tabular-nums">
-                        Reto {member.completionPct} pts
-                      </span>
-                      {member.perfectDayBonus > 0 && (
-                        <span className="rounded-lg bg-emerald-500/15 px-2 py-1 text-emerald-600 dark:text-emerald-300 tabular-nums">
-                          +{member.perfectDayBonus} día perfecto
-                        </span>
-                      )}
-                      {member.sideQuestBonus > 0 && (
-                        <span className="rounded-lg bg-sky-500/15 px-2 py-1 text-sky-600 dark:text-sky-300 tabular-nums">
-                          +{member.sideQuestBonus} misiones
-                        </span>
-                      )}
-                    </div>
-                  </button>
+                  </div>
                 );
-              })}
-            </div>
+              })()
+            ) : (
+              /* Compact Leaderboard for >2 members */
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Tabla de posiciones
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowScoringHelp((v) => !v)}
+                    aria-expanded={showScoringHelp}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                  >
+                    <HelpCircle size={13} aria-hidden="true" />
+                    <span>¿Cómo se puntúa?</span>
+                  </button>
+                </div>
 
-            {/* Member Detail Inspector */}
-            {activeMember && (
-              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--divider)] pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <MemberAvatar name={activeMember.name} avatarUrl={activeMember.avatarUrl} size={36} />
+                {showScoringHelp && (
+                  <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[var(--text-muted)]">
                     <div>
-                      <h2 className="text-sm font-extrabold text-[var(--text-primary)]">
-                        Detalle de {activeMember.isSelf ? 'tu día' : activeMember.name}
-                      </h2>
-                      <p className="text-[11px] text-[var(--text-muted)]">
-                        {activeMember.goalsCompleted} de {activeMember.goalsTotal} metas cumplidas
-                      </p>
+                      <span className="font-bold text-[var(--text-primary)]">Reto (0–100 pts):</span>{' '}
+                      % de metas diarias cumplidas (justo entre Soft y Hard).
                     </div>
+                    <div>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400">Día perfecto (+15 pts):</span>{' '}
+                      bonus al completar 100% de tus metas.
+                    </div>
+                    <div>
+                      <span className="font-bold text-sky-600 dark:text-sky-400">Misiones (+10 pts c/u):</span>{' '}
+                      hasta +20 pts/día por misiones secundarias.
+                    </div>
+                  </div>
+                )}
+
+                <div className="divide-y divide-[var(--divider)]">
+                  {squad.members.map((member) => {
+                    const barPct = formatMetricBarPct(member, activeMetric, maxMetricVal);
+                    const isSelected = activeMember?.userId === member.userId;
+                    return (
+                      <button
+                        key={member.userId}
+                        type="button"
+                        onClick={() => setSelectedMemberId(member.userId)}
+                        className={`w-full text-left py-2.5 px-2 -mx-2 rounded-2xl flex items-center gap-3 transition-colors cursor-pointer ${
+                          isSelected ? 'bg-[var(--surface-inset)]' : 'hover:bg-[var(--surface-inset)]/60'
+                        }`}
+                      >
+                        <span
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${
+                            member.rank === 1
+                              ? 'bg-amber-500 text-zinc-950'
+                              : 'bg-[var(--surface-inset)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {member.rank === 1 ? <Crown size={12} /> : member.rank}
+                        </span>
+                        <MemberAvatar name={member.name} avatarUrl={member.avatarUrl} size={36} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                                {member.name}
+                              </span>
+                              {member.isSelf && (
+                                <span className="rounded-full bg-[var(--surface-card)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--text-muted)]">
+                                  Vos
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-xs sm:text-sm font-black text-[var(--text-primary)] tabular-nums shrink-0">
+                              {formatMetricPrimaryValue(member, activeMetric)}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex items-center gap-2">
+                            <div className="h-1.5 flex-1 rounded-full bg-[var(--progress-track,rgba(148,163,184,0.2))] overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-[width] duration-300"
+                                style={{
+                                  width: `${barPct}%`,
+                                  backgroundColor: member.rank === 1 ? 'var(--accent-fill)' : '#10b981',
+                                }}
+                              />
+                            </div>
+                            <span className="text-[10px] text-[var(--text-muted)] tabular-nums shrink-0">
+                              {member.goalsCompleted}/{member.goalsTotal} · {member.streak}d
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Member Detail Inspector with Explicit Tabs */}
+            {activeMember && (
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 space-y-4">
+                {/* Explicit Detail Tabs (Tu día | <Rival>) */}
+                <div
+                  className="flex items-center gap-1.5 overflow-x-auto border-b border-[var(--divider)] pb-3"
+                  role="tablist"
+                  aria-label="Detalle del día por participante"
+                >
+                  {orderedDetailMembers.map((member) => {
+                    const isActive = activeMember.userId === member.userId;
+                    return (
+                      <button
+                        key={member.userId}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setSelectedMemberId(member.userId)}
+                        className={`inline-flex min-h-[38px] items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors shrink-0 cursor-pointer ${
+                          isActive
+                            ? 'text-[var(--on-accent)]'
+                            : 'bg-[var(--surface-inset)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        }`}
+                        style={isActive ? { backgroundColor: 'var(--accent-fill)' } : undefined}
+                      >
+                        <MemberAvatar name={member.name} avatarUrl={member.avatarUrl} size={20} />
+                        <span>{member.isSelf ? 'Tu día' : member.name}</span>
+                        <span
+                          className={`text-[10px] tabular-nums ${
+                            isActive ? 'opacity-90' : 'text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {member.completionPct}%
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-extrabold text-[var(--text-primary)]">
+                      Detalle de {activeMember.isSelf ? 'tu día' : activeMember.name}
+                    </h2>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {activeMember.goalsCompleted} de {activeMember.goalsTotal} metas cumplidas
+                    </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -808,12 +1038,12 @@ export default function SquadPage() {
             )}
 
             {/* 14-Day Comparative Calendar Matrix */}
-            <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+            <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <h2 className="text-sm font-extrabold text-[var(--text-primary)]">
-                  Últimos 14 días (calendario compartido)
+                  Últimos 14 días
                 </h2>
-                <div className="flex items-center gap-3 text-[10.5px] text-[var(--text-muted)]">
+                <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-[var(--text-muted)]">
                   <span className="inline-flex items-center gap-1">
                     <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Completo
                   </span>
@@ -821,48 +1051,65 @@ export default function SquadPage() {
                     <span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> Fallido
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-full bg-zinc-500/40" /> Pendiente
+                    <span className="h-2.5 w-2.5 rounded-full bg-amber-500/40" /> Pendiente
                   </span>
                 </div>
               </div>
 
-              <div className="space-y-2 overflow-x-auto">
-                {squad.members.map((member) => (
-                  <div key={member.userId} className="flex items-center gap-2 min-w-[460px]">
-                    <span className="w-24 shrink-0 text-xs font-bold text-[var(--text-primary)] truncate">
-                      {member.isSelf ? 'Vos' : member.name}
-                    </span>
-                    <div className="grid grid-cols-14 gap-1.5 flex-1">
-                      {squad.historyDays.map((day) => {
-                        const cell = day.members.find((m) => m.userId === member.userId);
-                        const status = cell?.status ?? 'none';
-                        const bg =
-                          status === 'success'
-                            ? 'bg-emerald-500 text-white'
-                            : status === 'fail'
-                              ? 'bg-rose-500/80 text-white'
-                              : status === 'pending'
-                                ? 'bg-amber-500/25 text-[var(--text-primary)]'
-                                : 'bg-[var(--surface-inset)] text-[var(--text-muted)]';
-                        const dayNum = day.date.slice(8, 10);
-                        const isSelectedDay = day.date === squad.selectedDate;
-                        return (
-                          <button
-                            key={day.date}
-                            type="button"
-                            onClick={() => setSelectedDate(day.date)}
-                            title={`${day.date}: ${cell?.completionPct ?? 0}%`}
-                            className={`h-8 rounded-lg text-[10px] font-bold tabular-nums transition-transform hover:scale-105 cursor-pointer ${bg} ${
-                              isSelectedDay ? 'ring-2 ring-[var(--accent-fill)]' : ''
-                            }`}
-                          >
-                            {dayNum}
-                          </button>
-                        );
-                      })}
+              <div className="space-y-4">
+                {squad.members.map((member) => {
+                  const completedDays = squad.historyDays.reduce((acc, day) => {
+                    const cell = day.members.find((m) => m.userId === member.userId);
+                    return cell?.status === 'success' ? acc + 1 : acc;
+                  }, 0);
+
+                  return (
+                    <div key={member.userId} className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <MemberAvatar name={member.name} avatarUrl={member.avatarUrl} size={24} />
+                          <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                            {member.isSelf ? 'Vos' : member.name}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-semibold text-[var(--text-muted)] tabular-nums shrink-0">
+                          {completedDays}/14 días
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-7 gap-1.5">
+                        {squad.historyDays.map((day) => {
+                          const cell = day.members.find((m) => m.userId === member.userId);
+                          const status = cell?.status ?? 'none';
+                          const bg =
+                            status === 'success'
+                              ? 'bg-emerald-500 text-white'
+                              : status === 'fail'
+                                ? 'bg-rose-500/80 text-white'
+                                : status === 'pending'
+                                  ? 'bg-amber-500/25 text-[var(--text-primary)]'
+                                  : 'bg-[var(--surface-inset)] text-[var(--text-muted)]';
+                          const dayNum = day.date.slice(8, 10);
+                          const isSelectedDay = day.date === squad.selectedDate;
+                          return (
+                            <button
+                              key={day.date}
+                              type="button"
+                              onClick={() => setSelectedDate(day.date)}
+                              title={`${day.date}: ${cell?.completionPct ?? 0}%`}
+                              className={`h-9 rounded-xl text-[11px] font-bold tabular-nums transition-transform hover:scale-105 cursor-pointer ${bg} ${
+                                isSelectedDay
+                                  ? 'ring-2 ring-offset-2 ring-offset-[var(--surface-card)] ring-[var(--accent-fill)]'
+                                  : ''
+                              }`}
+                            >
+                              {dayNum}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </>

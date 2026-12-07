@@ -12,7 +12,7 @@ const getServerHydrated = () => false;
 // Public routes that anyone can access, logged in or not.
 const PUBLIC_ROUTES =
     process.env.NODE_ENV === 'development'
-        ? ['/', '/login', '/register', '/legal', '/dev/edge-cases', '/dev/profile-edge-cases']
+        ? ['/', '/login', '/register', '/legal', '/dev/edge-cases', '/dev/profile-edge-cases', '/dev/profile-themes-lab']
         : ['/', '/login', '/register', '/legal'];
 
 // Routes that are ONLY for non-authenticated users (e.g., they shouldn't see login if already logged in)

@@ -6,6 +6,9 @@ export async function POST(req: Request, context: any) {
     return await handleRoute(req, context, register, { rateLimit: 'auth' });
   } catch (error) {
     console.error('[/api/auth/register]', error);
-    return Response.json({ error: 'Internal server error' }, { status: 500 });
+    return Response.json(
+      { error: 'Error interno del servidor. Intentá de nuevo.' },
+      { status: 500 },
+    );
   }
 }

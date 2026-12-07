@@ -6,7 +6,10 @@ import type {
     XpAwardFeedback,
 } from '@/lib/utils/progression';
 import type { PlanEntitlements, PlanTier } from '@/lib/plans/entitlements';
-import type { EquippedCosmeticsState } from '@/lib/utils/cosmeticsCatalog';
+import type {
+    EquippedCosmeticsState,
+    ProfileThemeConfig,
+} from '@/lib/utils/cosmeticsCatalog';
 
 export interface UserCosmeticsResponse {
     cosmeticPoints: number;
@@ -31,6 +34,8 @@ export interface EquipCosmeticsPayload {
     banner?: string | null;
     globalTheme?: string | null;
     title?: string | null;
+    profileTheme?: string | null;
+    profileThemeConfig?: ProfileThemeConfig | null;
     pinnedAchievementCodes?: string[];
 }
 

@@ -1324,7 +1324,7 @@ export default function Onboarding() {
                     {weightGoalInfo.message}
                   </p>
 
-                  <div className="grid grid-cols-4 gap-1.5" aria-hidden="true">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" aria-hidden="true">
                     {WEIGHT_GOAL_SEGMENTS.map((seg, idx) => {
                       const segLevel = idx + 1;
                       const isReached =
@@ -1343,7 +1343,7 @@ export default function Onboarding() {
                             }}
                           />
                           <p
-                            className="text-[10px] text-center truncate"
+                            className="text-[11px] text-center"
                             style={{
                               color: isCurrent
                                 ? 'var(--text-primary)'
@@ -1625,7 +1625,7 @@ export default function Onboarding() {
                         type="button"
                         aria-pressed={isSelected}
                         onClick={() => handleSelectDifficulty(plan.difficulty)}
-                        className="relative min-h-[40px] px-1.5 rounded-xl text-xs font-semibold transition-transform active:scale-95 cursor-pointer truncate z-10"
+                        className="relative min-h-[44px] px-1.5 rounded-xl text-xs font-semibold transition-transform active:scale-95 cursor-pointer truncate z-10"
                         style={{
                           touchAction: 'manipulation',
                           color: isSelected

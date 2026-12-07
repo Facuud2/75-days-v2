@@ -104,6 +104,8 @@ describe('cosmetics economy & plan downgrade', () => {
       title: null,
       titleLabel: null,
       pinnedAchievementCodes: [],
+      profileTheme: 'none',
+      profileThemeConfig: null,
     });
   });
 });

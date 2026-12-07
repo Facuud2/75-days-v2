@@ -233,7 +233,7 @@ export default function MonthCalendarCard({
                       moveFocus(days.length);
                     }
                   }}
-                  className={`calendar-day group flex h-9 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                  className={`calendar-day group flex min-h-[44px] h-11 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     cell.isCurrentMonth ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)] opacity-60'
                   }`}
                 >

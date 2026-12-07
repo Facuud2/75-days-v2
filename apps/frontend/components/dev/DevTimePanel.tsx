@@ -148,7 +148,7 @@ export default function DevTimePanel() {
   const statusLabel = isActive ? `Día ${currentDay}/75` : 'Sin reto';
 
   return (
-    <div ref={rootRef} className="fixed bottom-3 left-3 z-[60] sm:relative sm:bottom-auto sm:left-auto sm:z-auto">
+    <div ref={rootRef} className="fixed bottom-20 left-3 z-[60] sm:relative sm:bottom-auto sm:left-auto sm:z-auto">
       <button
         type="button"
         aria-expanded={open}

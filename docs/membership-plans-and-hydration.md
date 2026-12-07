@@ -9,7 +9,7 @@ El sistema de planes transforma el selector visual previo en un motor de **entit
 
 ### Persistencia y API
 - **Base de datos (`Core`)**: `User.planTier` (`"basico" | "pro" | "elite"`, default `"basico"`) y `User.planUpdatedAt` (`DateTime?`).
-  - Migración: `apps/backend-core/prisma/migrations/20261206010000_add_user_plan_tier/migration.sql`.
+  - Migración: `apps/frontend/prisma/migrations-core/20261206010000_add_user_plan_tier/migration.sql`.
 - **Fuente única de verdad**: `apps/frontend/lib/plans/entitlements.ts` define `PLAN_ENTITLEMENTS`, `PLAN_CATALOG`, `normalizePlanTier`, `hasFeature`, `getPlanLimit` y `requiredTierForFeature`.
 - **Endpoints**:
   - `GET /api/users/plan` → devuelve `{ planTier, entitlements, aiUsage: { used, limit, remaining, resetAt } }`.
@@ -68,7 +68,7 @@ El sistema de planes transforma el selector visual previo en un motor de **entit
 - **Esquema (`Health` DB)**:
   - `UserHealthProfile.dailyWaterGoalMl` (`Int @default(2500)`).
   - `HydrationLog` (`userId`, `date`, `amountMl`, `drinkType`, `loggedAt`, `notes`).
-  - Migración: `apps/backend-health/prisma/migrations/20261206010000_add_hydration_logs/migration.sql`.
+  - Migración: `apps/frontend/prisma/migrations-health/20261206010000_add_hydration_logs/migration.sql`.
 - **Endpoints**:
   - `GET /api/nutrition/hydration?date=YYYY-MM-DD` (lectura abierta para mostrar historial en gris en downgrade).
   - `POST /api/nutrition/hydration` (`requiredFeature: 'detailedHydration'`).

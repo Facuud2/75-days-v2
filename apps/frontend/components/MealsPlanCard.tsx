@@ -134,7 +134,7 @@ export default function MealsPlanCard({
       <div
         role="tablist"
         aria-label="Filtrar comidas por turno"
-        className="flex items-center gap-1.5 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex flex-wrap items-center gap-1.5 px-4 pb-3"
       >
         {SLOT_FILTERS.map((slot) => {
           const isSelected = activeSlot === slot.id;

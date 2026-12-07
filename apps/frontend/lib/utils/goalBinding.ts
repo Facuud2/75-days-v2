@@ -150,6 +150,16 @@ export function validateGoalBindingForTask(params: {
   return binding;
 }
 
+export const UPPER_BOUND_GOAL_REGEX =
+  /\b(m[aá]ximo|max|menos\s+de|sin\s+superar|l[ií]mite|no\s+superar|no\s+exceder|debajo\s+de)\b/i;
+
+export function isUpperBoundGoalText(
+  title: string,
+  description?: string | null
+): boolean {
+  return UPPER_BOUND_GOAL_REGEX.test(`${title} ${description ?? ''}`);
+}
+
 export function bindingFromLegacyFields(params: {
   title: string;
   description?: string | null;
@@ -166,11 +176,19 @@ export function bindingFromLegacyFields(params: {
     sportFilter,
     completionOperator,
   } = params;
+  const explicitComparison =
+    completionOperator === 'lte' ||
+    completionOperator === 'eq' ||
+    completionOperator === 'gte'
+      ? completionOperator
+      : null;
+  const upperBoundText = isUpperBoundGoalText(title, description);
+
   if (metricSource === 'manual') {
     return {
       version: GOAL_BINDING_VERSION,
       kind: 'manual',
-      comparison: completionOperator === 'lte' || completionOperator === 'eq' ? completionOperator : 'gte',
+      comparison: explicitComparison ?? (upperBoundText ? 'lte' : 'gte'),
     };
   }
 
@@ -180,14 +198,13 @@ export function bindingFromLegacyFields(params: {
     return {
       version: GOAL_BINDING_VERSION,
       kind: 'manual',
-      comparison: completionOperator === 'lte' || completionOperator === 'eq' ? completionOperator : 'gte',
+      comparison: explicitComparison ?? (upperBoundText ? 'lte' : 'gte'),
     };
   }
 
   const comparison =
-    completionOperator === 'lte' || completionOperator === 'eq'
-      ? completionOperator
-      : 'gte';
+    explicitComparison ??
+    (source === 'nutrition_sugar_g' || upperBoundText ? 'lte' : 'gte');
   const effectiveSport = (sportFilter ?? inferred.sportFilter) as GoalSport | null;
   return {
     version: GOAL_BINDING_VERSION,

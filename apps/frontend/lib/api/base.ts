@@ -5,10 +5,7 @@
 
 function resolveSameOriginApiUrl(rawUrl?: string): string {
   const trimmed = rawUrl?.trim();
-  if (!trimmed || trimmed.includes('onrender.com')) {
-    return '/api';
-  }
-  return trimmed;
+  return trimmed || '/api';
 }
 
 export const API_BASE_URL = resolveSameOriginApiUrl(process.env.NEXT_PUBLIC_API_URL);

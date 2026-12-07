@@ -18,20 +18,20 @@ import { navigateAuthWithTransition } from '@/lib/authTransition';
 
 const registerSchema = z
   .object({
-    firstName: z.string().trim().min(1, 'Ingresa tu nombre').max(60, 'Máximo 60 caracteres'),
-    lastName: z.string().trim().min(1, 'Ingresa tus apellidos').max(60, 'Máximo 60 caracteres'),
+    firstName: z.string().trim().min(1, 'Ingresá tu nombre').max(60, 'Máximo 60 caracteres'),
+    lastName: z.string().trim().min(1, 'Ingresá tu apellido').max(60, 'Máximo 60 caracteres'),
     email: z
       .string()
       .trim()
-      .min(1, 'Ingresa tu correo electrónico')
-      .email('Ingresa un correo electrónico válido'),
+      .min(1, 'Ingresá tu correo electrónico')
+      .email('Ingresá un correo electrónico válido'),
     password: z
       .string()
       .min(6, 'La contraseña debe tener al menos 6 caracteres'),
-    confirmPassword: z.string().min(1, 'Confirma tu contraseña'),
+    confirmPassword: z.string().min(1, 'Confirmá tu contraseña'),
     acceptTerms: z
       .boolean()
-      .refine((value) => value === true, 'Debes aceptar los términos'),
+      .refine((value) => value === true, 'Tenés que aceptar los términos'),
   })
   .refine((data) => data.password === data.confirmPassword, {
     path: ['confirmPassword'],
@@ -89,7 +89,7 @@ export default function RegisterForm() {
       backHref="/login"
       footer={
         <>
-          <span>¿Ya tienes una cuenta? </span>
+          <span>¿Ya tenés una cuenta? </span>
           <Link
             href="/login"
             className="auth-footer-link"
@@ -176,9 +176,9 @@ export default function RegisterForm() {
 
         <AuthField
           id="register-last-name"
-          label="Apellidos"
+          label="Apellido"
           index={2}
-          placeholder="Tus apellidos"
+          placeholder="Tu apellido"
           autoComplete="family-name"
           autoCapitalize="words"
           enterKeyHint="next"
@@ -219,7 +219,7 @@ export default function RegisterForm() {
           label="Confirmar contraseña"
           type="password"
           index={5}
-          placeholder="Repite tu contraseña"
+          placeholder="Repetí tu contraseña"
           autoComplete="new-password"
           enterKeyHint="done"
           error={errors.confirmPassword?.message}

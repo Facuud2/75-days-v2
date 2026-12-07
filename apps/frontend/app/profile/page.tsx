@@ -36,6 +36,10 @@ import {
 } from '@/lib/utils/display';
 
 import ProfileHeader from '@/components/profile/ProfileHeader';
+import ProfileThemePreviewBar, {
+  type ProfileThemePreviewState,
+} from '@/components/profile/ProfileThemePreviewBar';
+import ProfileThemeShell, { resolveProfileThemeState } from '@/components/profile/ProfileThemeShell';
 import ProfileVisualBoard, { type ProfileBoardSection } from '@/components/profile/ProfileVisualBoard';
 import BottomSheet from '@/components/profile/BottomSheet';
 import { membershipLabel } from '@/components/profile/MembershipSheet';
@@ -165,6 +169,8 @@ export default function Profile() {
   const [isPublicProfileSheetOpen, setIsPublicProfileSheetOpen] = useState(false);
   const [customizeInitialTab, setCustomizeInitialTab] = useState<CustomizeTab>('avatarFrame');
   const [cosmeticsState, setCosmeticsState] = useState<UserCosmeticsResponse | null>(null);
+  const [themePreview, setThemePreview] = useState<ProfileThemePreviewState | null>(null);
+  const [themePreviewBusy, setThemePreviewBusy] = useState(false);
   const { tier, openUpgrade } = usePlan();
 
   const refreshCosmetics = useCallback(() => {
@@ -193,7 +199,7 @@ export default function Profile() {
   }, [user, fetchProfileBundle]);
 
   useEffect(() => {
-    // Fase 2 (Patrón /api/sync): 1 petición unificada a :3001 + 1 petición unificada a :3002 en paralelo
+    // Patrón /api/sync: sincronización unificada de core y health en paralelo
     fetchProfile();
     refreshCosmetics();
 
@@ -512,18 +518,97 @@ export default function Profile() {
     }
   };
 
+  const activeProfileTheme =
+    themePreview?.themeId ?? effectiveCosmetics?.profileTheme ?? 'none';
+  const activeProfileThemeConfig =
+    themePreview?.config ?? effectiveCosmetics?.profileThemeConfig ?? null;
+
+  const { avatarOverlay: profileAvatarOverlay } = resolveProfileThemeState(
+    activeProfileTheme,
+    activeProfileThemeConfig,
+  );
+
+  const applyCosmeticsResponse = (next: UserCosmeticsResponse) => {
+    setCosmeticsState(next);
+    useHealthStore.setState((state) => ({
+      profileData: state.profileData
+        ? {
+            ...state.profileData,
+            cosmetics: {
+              ...state.profileData.cosmetics,
+              equipped: next.equipped,
+              ownedIds: next.ownedIds,
+              cosmeticPoints: next.cosmeticPoints,
+            },
+            progression: state.profileData.progression
+              ? {
+                  ...state.profileData.progression,
+                  cosmeticPoints: next.cosmeticPoints,
+                }
+              : state.profileData.progression,
+          }
+        : state.profileData,
+    }));
+  };
+
+  const handleEquipPreviewTheme = async (preview: ProfileThemePreviewState) => {
+    if (themePreviewBusy) return;
+    setThemePreviewBusy(true);
+    try {
+      const updated = await userService.equipCosmetics({
+        profileTheme: preview.themeId,
+        profileThemeConfig: preview.config,
+      });
+      applyCosmeticsResponse(updated);
+      setThemePreview(null);
+      toast.success('Escena equipada.');
+    } catch (error: any) {
+      toast.error(error?.message || 'No pudimos equipar la escena.');
+    } finally {
+      setThemePreviewBusy(false);
+    }
+  };
+
+  const handlePurchaseAndEquipPreviewTheme = async (
+    preview: ProfileThemePreviewState,
+  ) => {
+    if (themePreviewBusy) return;
+    setThemePreviewBusy(true);
+    try {
+      await userService.purchaseCosmetic(preview.themeId);
+      const updated = await userService.equipCosmetics({
+        profileTheme: preview.themeId,
+        profileThemeConfig: preview.config,
+      });
+      applyCosmeticsResponse(updated);
+      setThemePreview(null);
+      toast.success('¡Escena comprada y equipada!');
+    } catch (error: any) {
+      toast.error(error?.message || 'No pudimos completar la compra.');
+    } finally {
+      setThemePreviewBusy(false);
+    }
+  };
+
   return (
     <div className="pv2-page mx-auto w-full max-w-5xl pb-6">
-      <div className="lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-8">
-        <aside className="lg:sticky lg:top-24 lg:self-start">
-          <ProfileHeader
-            name={displayName}
-            avatarUrl={user.avatarUrl}
-            bannerUrl={user.bannerUrl}
-            level={level}
-            progression={progression}
-            cosmetics={effectiveCosmetics}
-            cosmeticPoints={
+      <h1 className="sr-only">Perfil</h1>
+      <ProfileThemeShell
+        themeId={activeProfileTheme}
+        themeConfig={activeProfileThemeConfig}
+        className="p-3 sm:p-5"
+      >
+        <div className="lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-8">
+          <aside className="lg:sticky lg:top-24 lg:self-start">
+            <ProfileHeader
+              name={displayName}
+              avatarUrl={user.avatarUrl}
+              bannerUrl={user.bannerUrl}
+              level={level}
+              progression={progression}
+              cosmetics={effectiveCosmetics}
+              avatarOverlay={profileAvatarOverlay}
+              cosmeticPoints={
               cosmeticsState?.cosmeticPoints ??
               progression?.cosmeticPoints ??
               profileData?.user.cosmeticPoints
@@ -642,6 +727,7 @@ export default function Profile() {
           </footer>
         </div>
       </div>
+      </ProfileThemeShell>
 
       {/* Hojas de detalle al tocar tarjetas del tablero */}
       <BottomSheet
@@ -768,28 +854,40 @@ export default function Profile() {
           avatarUrl={user.avatarUrl}
           bannerUrl={user.bannerUrl}
           cosmeticsState={cosmeticsState}
-          onCosmeticsUpdated={(next) => {
-            setCosmeticsState(next);
-            useHealthStore.setState((state) => ({
-              profileData: state.profileData
-                ? {
-                    ...state.profileData,
-                    cosmetics: {
-                      ...state.profileData.cosmetics,
-                      equipped: next.equipped,
-                      ownedIds: next.ownedIds,
-                      cosmeticPoints: next.cosmeticPoints,
-                    },
-                    progression: state.profileData.progression
-                      ? {
-                          ...state.profileData.progression,
-                          cosmeticPoints: next.cosmeticPoints,
-                        }
-                      : state.profileData.progression,
-                  }
-                : state.profileData,
-            }));
+          onCosmeticsUpdated={applyCosmeticsResponse}
+          onStartThemePreview={(preview) => {
+            setThemePreview(preview);
+            setIsCustomizeSheetOpen(false);
           }}
+        />
+      ) : null}
+
+      {themePreview ? (
+        <ProfileThemePreviewBar
+          preview={themePreview}
+          cosmeticsState={cosmeticsState}
+          fallbackLevel={level}
+          fallbackPlanTier={tier}
+          fallbackPoints={
+            cosmeticsState?.cosmeticPoints ??
+            progression?.cosmeticPoints ??
+            profileData?.user.cosmeticPoints ??
+            0
+          }
+          busy={themePreviewBusy}
+          onChangeConfig={(nextConfig) =>
+            setThemePreview((prev) =>
+              prev ? { ...prev, config: nextConfig } : null,
+            )
+          }
+          onEquip={handleEquipPreviewTheme}
+          onPurchaseAndEquip={handlePurchaseAndEquipPreviewTheme}
+          onOpenUpgrade={() => openUpgrade()}
+          onOpenStore={() => {
+            setCustomizeInitialTab('profileTheme');
+            setIsCustomizeSheetOpen(true);
+          }}
+          onExit={() => setThemePreview(null)}
         />
       ) : null}
 

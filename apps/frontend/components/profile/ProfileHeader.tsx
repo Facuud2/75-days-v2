@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Camera, Crown, Palette, Pencil, Share2, Shield, Sparkles } from 'lucide-react';
 import { getInitial } from '@/lib/utils/display';
 import type { UserProgression } from '@/lib/utils/progression';
@@ -27,6 +27,7 @@ interface ProfileHeaderProps {
   level: number;
   progression?: UserProgression | null;
   cosmetics?: EquippedCosmeticsState | null;
+  avatarOverlay?: ReactNode;
   cosmeticPoints?: number;
   pinnedAchievements?: Array<{ code?: string; title: string; icon?: string; tier?: string }>;
   memberSince: string | null;
@@ -61,6 +62,7 @@ export default function ProfileHeader({
   level,
   progression = null,
   cosmetics = null,
+  avatarOverlay = null,
   pinnedAchievements = [],
   memberSince,
   quote,
@@ -242,7 +244,12 @@ export default function ProfileHeader({
       >
         {/* Avatar circular montado en el borde superior del sheet */}
         <div className="flex justify-center">
-          <div className="-mt-10">
+          <div className="relative -mt-10">
+            {avatarOverlay ? (
+              <div className="ptheme-avatar-wrap pointer-events-none absolute inset-0 z-30 rounded-full">
+                {avatarOverlay}
+              </div>
+            ) : null}
             <AvatarFrame frame={avatarFrame} size="lg">
               <button
                 type="button"

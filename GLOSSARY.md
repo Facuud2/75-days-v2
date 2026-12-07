@@ -1,6 +1,6 @@
 # 75 Days Challenge
 
-Aplicación de retos personales de 75 días con seguimiento de hábitos diarios, nutrición y entrenamiento. El dominio se reparte entre dos servicios: uno de identidad y progreso del reto, y otro de salud.
+Aplicación de retos personales de 75 días con seguimiento de hábitos diarios, nutrición y entrenamiento. El dominio se organiza en dos esquemas lógicos (y bases Neon independientes) dentro del monolito Next.js: `core` (identidad y progreso del reto) y `health` (nutrición, hidratación, ayuno y entrenamiento).
 
 ## Language
 

@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import type { AssistantTarget } from '@/components/tasks/TaskRuleAssistant';
+
+export type AiAssistantMode = 'coach' | 'tasks';
 
 interface UIState {
   isQuickActionsOpen: boolean;
@@ -32,9 +35,13 @@ interface UIState {
   openMembershipSheet: (reason?: string) => void;
   closeMembershipSheet: () => void;
   isAiAssistantOpen: boolean;
+  aiAssistantMode: AiAssistantMode;
+  aiTaskRuleTarget: AssistantTarget | null;
   openAiAssistant: () => void;
   closeAiAssistant: () => void;
   toggleAiAssistant: () => void;
+  setAiAssistantMode: (mode: AiAssistantMode) => void;
+  openTaskRuleAssistant: (target?: AssistantTarget | null) => void;
 }
 
 export const useUIStore = create<UIState>((set) => ({
@@ -78,8 +85,21 @@ export const useUIStore = create<UIState>((set) => ({
   closeMembershipSheet: () =>
     set({ isMembershipSheetOpen: false, membershipSheetReason: null }),
   isAiAssistantOpen: false,
+  aiAssistantMode: 'coach',
+  aiTaskRuleTarget: null,
   openAiAssistant: () => set({ isAiAssistantOpen: true }),
-  closeAiAssistant: () => set({ isAiAssistantOpen: false }),
+  closeAiAssistant: () =>
+    set({ isAiAssistantOpen: false, aiTaskRuleTarget: null }),
   toggleAiAssistant: () =>
-    set((state) => ({ isAiAssistantOpen: !state.isAiAssistantOpen })),
+    set((state) => ({
+      isAiAssistantOpen: !state.isAiAssistantOpen,
+      ...(state.isAiAssistantOpen ? { aiTaskRuleTarget: null } : {}),
+    })),
+  setAiAssistantMode: (mode) => set({ aiAssistantMode: mode }),
+  openTaskRuleAssistant: (target = null) =>
+    set({
+      isAiAssistantOpen: true,
+      aiAssistantMode: 'tasks',
+      aiTaskRuleTarget: target ?? null,
+    }),
 }));

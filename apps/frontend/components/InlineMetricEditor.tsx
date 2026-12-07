@@ -240,7 +240,7 @@ export default function InlineMetricEditor({
                 }}
                 disabled={safeCurrent <= 0}
                 aria-label={`Restar ${step}`}
-                className="min-h-[34px] min-w-[34px] px-2 rounded-xl border inline-flex items-center justify-center transition-transform active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center transition-transform active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                 style={{
                   backgroundColor: 'var(--surface-inset)',
                   borderColor: 'var(--border-subtle)',
@@ -256,7 +256,7 @@ export default function InlineMetricEditor({
                   onDelta(step);
                 }}
                 aria-label={`Sumar ${step}`}
-                className="min-h-[34px] min-w-[34px] px-2.5 rounded-xl border text-xs font-bold tabular-nums inline-flex items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer bg-rose-500/15 border-rose-500/35 text-rose-600 dark:text-rose-300 hover:bg-rose-500/25"
+                className="min-h-[44px] min-w-[44px] px-3 rounded-xl border text-xs font-bold tabular-nums inline-flex items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer bg-rose-500/15 border-rose-500/35 text-rose-600 dark:text-rose-300 hover:bg-rose-500/25"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 {step !== 1 && <span>{step >= 1000 ? `${step / 1000}k` : step}</span>}

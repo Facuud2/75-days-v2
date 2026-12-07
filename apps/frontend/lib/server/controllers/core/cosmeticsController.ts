@@ -8,6 +8,7 @@ import {
   COSMETICS_CATALOG,
   getCosmeticById,
   isCosmeticUnlocked,
+  normalizeProfileThemeConfig,
   resolveEffectiveCosmetics,
   type CosmeticUnlockContext,
   type EquippedCosmeticsState,
@@ -36,6 +37,8 @@ async function loadUserCosmeticContext(prisma: any, userId: string) {
         equippedBanner: true,
         equippedTheme: true,
         equippedTitle: true,
+        equippedProfileTheme: true,
+        profileThemeConfig: true,
         pinnedAchievementCodes: true,
       },
     }),
@@ -95,6 +98,8 @@ async function loadUserCosmeticContext(prisma: any, userId: string) {
     banner: (user.equippedBanner as any) ?? 'none',
     globalTheme: (user.equippedTheme as any) ?? null,
     title: user.equippedTitle ?? null,
+    profileTheme: (user.equippedProfileTheme as any) ?? 'none',
+    profileThemeConfig: normalizeProfileThemeConfig(user.profileThemeConfig),
     pinnedAchievementCodes: Array.isArray(user.pinnedAchievementCodes)
       ? user.pinnedAchievementCodes
       : [],
@@ -233,6 +238,21 @@ export const purchaseCosmetic = async (
   }
 };
 
+const clampedPercentSchema = z
+  .number()
+  .finite()
+  .transform((val) => Math.max(0, Math.min(100, Math.round(val))));
+
+const profileThemeConfigSchema = z
+  .object({
+    cardDepth: clampedPercentSchema,
+    atmosphere: clampedPercentSchema,
+    glow: clampedPercentSchema,
+    toneShift: clampedPercentSchema,
+    ornaments: z.boolean(),
+  })
+  .strict();
+
 const equipSchema = z
   .object({
     avatarFrame: z.string().max(80).optional(),
@@ -240,6 +260,8 @@ const equipSchema = z
     banner: z.string().max(80).nullable().optional(),
     globalTheme: z.string().max(80).nullable().optional(),
     title: z.string().max(80).nullable().optional(),
+    profileTheme: z.string().max(80).nullable().optional(),
+    profileThemeConfig: profileThemeConfigSchema.nullable().optional(),
     pinnedAchievementCodes: z.array(z.string().max(120)).max(3).optional(),
   })
   .strict();
@@ -305,6 +327,27 @@ export const equipCosmetics = async (
           return res.status(403).json({ error: 'No tenés desbloqueado ese título.' });
         }
         updateData.equippedTitle = item.id;
+      }
+    }
+
+    if (payload.profileTheme !== undefined) {
+      if (payload.profileTheme === null || payload.profileTheme === 'none') {
+        updateData.equippedProfileTheme = 'none';
+        updateData.profileThemeConfig = null;
+      } else {
+        const item = getCosmeticById(payload.profileTheme, 'profileTheme');
+        if (!item || !isCosmeticUnlocked(item, state.ctx)) {
+          return res.status(403).json({ error: 'No tenés desbloqueado ese tema de perfil.' });
+        }
+        updateData.equippedProfileTheme = item.id;
+      }
+    }
+
+    if (payload.profileThemeConfig !== undefined) {
+      if (payload.profileThemeConfig === null) {
+        updateData.profileThemeConfig = null;
+      } else if (updateData.equippedProfileTheme !== 'none') {
+        updateData.profileThemeConfig = payload.profileThemeConfig;
       }
     }
 

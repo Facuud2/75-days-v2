@@ -841,15 +841,18 @@ export default function MealPhotoAnalyzer({
         </form>
       ) : null}
 
-      {/* STAGE 2: FULL-SCREEN GOLDEN HALFTONE SCANNER ANALYZING STATE */}
+      {/* STAGE 2: ANALYZING STATE (FULL-SCREEN PHOTO SCANNER OR IN-SHEET TEXT ANALYSIS) */}
       {stage === 'ANALYZING' ? (
         <MealScannerAnalyzing
           capturedImage={capturedImage}
+          textDescription={capturedImage ? undefined : textDescription}
           onCancel={() => {
             abortRef.current?.abort();
             if (isAppendMode && items.length > 0) {
               setIsAppendMode(false);
               setStage('TRAY');
+            } else if (!capturedImage) {
+              setStage('TEXT_INPUT');
             } else {
               handleResetToCamera();
             }

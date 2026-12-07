@@ -1,0 +1,3 @@
+ALTER TABLE "User"
+  ADD COLUMN IF NOT EXISTS "equippedProfileTheme" TEXT NOT NULL DEFAULT 'none',
+  ADD COLUMN IF NOT EXISTS "profileThemeConfig" JSONB;
