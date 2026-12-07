@@ -147,7 +147,7 @@ export default function ProfileHeader({
   return (
     <section className={`pv2-card overflow-hidden ${finishClass}`} aria-labelledby="profile-heading">
       {/* Portada inmersiva */}
-      <div className="relative h-[184px] w-full overflow-hidden sm:h-[204px]">
+      <div className="relative z-20 isolate h-[184px] w-full overflow-hidden sm:h-[204px]">
         {onBanner ? (
           <button
             type="button"
@@ -176,13 +176,13 @@ export default function ProfileHeader({
 
         {/* Scrim sutil superior para garantizar contraste de los botones flotantes */}
         <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-20"
+          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-20"
           style={{ background: 'linear-gradient(to bottom, rgba(13, 14, 16, 0.56), transparent)' }}
           aria-hidden="true"
         />
 
         {/* Botones flotantes sobre la portada */}
-        <div className="absolute right-3 top-3 z-20 flex items-center gap-2">
+        <div className="absolute right-3 top-3 z-30 flex transform-gpu items-center gap-2">
           {onShare ? (
             <button
               type="button"

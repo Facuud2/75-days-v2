@@ -173,7 +173,8 @@ export default function Profile() {
   const [cosmeticsState, setCosmeticsState] = useState<UserCosmeticsResponse | null>(null);
   const [themePreview, setThemePreview] = useState<ProfileThemePreviewState | null>(null);
   const [themePreviewBusy, setThemePreviewBusy] = useState(false);
-  const { tier, openUpgrade } = usePlan();
+  const { tier, hasFeature, openUpgrade } = usePlan();
+  const isTelemetryUnlocked = hasFeature('advancedTelemetry');
   const appearance = useResolvedAppearance();
 
   const refreshCosmetics = useCallback(() => {
@@ -570,9 +571,9 @@ export default function Profile() {
       });
       applyCosmeticsResponse(updated);
       setThemePreview(null);
-      toast.success('Escena equipada.');
+      toast.success('Tema equipado.');
     } catch (error: any) {
-      toast.error(error?.message || 'No pudimos equipar la escena.');
+      toast.error(error?.message || 'No pudimos equipar el tema.');
     } finally {
       setThemePreviewBusy(false);
     }
@@ -591,7 +592,7 @@ export default function Profile() {
       });
       applyCosmeticsResponse(updated);
       setThemePreview(null);
-      toast.success('¡Escena comprada y equipada!');
+      toast.success('¡Tema comprado y equipado!');
     } catch (error: any) {
       toast.error(error?.message || 'No pudimos completar la compra.');
     } finally {
@@ -676,7 +677,11 @@ export default function Profile() {
               loadingChallenge={!challengeReady}
               loadingHealth={headerLoading}
               loadingNutrition={!hasLoadedStats}
-              onOpenSection={(section) => setActiveDetailSheet(section)}
+              locked={!isTelemetryUnlocked}
+              onOpenSection={(section) => {
+                if (!isTelemetryUnlocked) return;
+                setActiveDetailSheet(section);
+              }}
             />
           </FeatureGate>
 

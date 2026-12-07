@@ -146,7 +146,7 @@ export default function ProfileThemePreviewBar({
     <div
       className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] left-1/2 z-40 w-[min(calc(100vw-1.5rem),700px)] -translate-x-1/2 lg:bottom-6"
       role="region"
-      aria-label={`Vista previa de escena ${displayName}`}
+      aria-label={`Vista previa de tema ${displayName}`}
     >
       {/* Popover compacto de ajustes sobre la barra */}
       {isAdjustOpen ? (

@@ -67,8 +67,8 @@ interface CustomizeProfileSheetProps {
 
 const TABS: Array<{ id: CustomizeTab; label: string; icon: typeof Frame }> = [
   { id: 'avatarFrame', label: 'Marcos', icon: Frame },
-  { id: 'profileTheme', label: 'Escenas', icon: Layers },
-  { id: 'globalTheme', label: 'Temas', icon: Palette },
+  { id: 'profileTheme', label: 'Temas', icon: Layers },
+  { id: 'globalTheme', label: 'Colores', icon: Palette },
   { id: 'cardFinish', label: 'Acabados', icon: Sparkles },
   { id: 'banner', label: 'Portadas', icon: ImageIcon },
   { id: 'title', label: 'Títulos', icon: Tag },
@@ -590,7 +590,7 @@ export default function CustomizeProfileSheet({
                   color: 'var(--text-secondary)',
                 }}
               >
-                Usar paleta base de Ajustes (desequipar tema exclusivo)
+                Usar paleta base de Ajustes (desequipar paleta exclusiva)
               </button>
             ) : null}
 
@@ -843,7 +843,7 @@ export default function CustomizeProfileSheet({
                                     : getDefaultCustomForTheme(themeId);
                               onStartThemePreview({ themeId, config: targetConfig });
                             }}
-                            title="Probar escena en tu perfil"
+                            title="Probar tema en tu perfil"
                             className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors hover:opacity-90"
                             style={{
                               backgroundColor: 'var(--surface-inset)',

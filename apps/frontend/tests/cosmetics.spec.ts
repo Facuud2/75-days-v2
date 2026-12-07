@@ -318,8 +318,8 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
     await expect(dialog.getByText('400 pts')).toBeVisible();
     await expect(dialog.getByText('Nivel 4')).toBeVisible();
 
-    // Recorrer las 6 pestañas sin overflow horizontal
-    for (const tabName of ['Marcos', 'Temas', 'Acabados', 'Portadas', 'Títulos', 'Vitrina']) {
+    // Recorrer las 7 pestañas sin overflow horizontal
+    for (const tabName of ['Marcos', 'Temas', 'Colores', 'Acabados', 'Portadas', 'Títulos', 'Vitrina']) {
       await dialog.getByRole('button', { name: tabName, exact: true }).click();
       await expectNoHorizontalOverflow(page, `tab-${tabName}`);
     }
