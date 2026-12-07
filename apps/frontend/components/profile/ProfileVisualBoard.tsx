@@ -1,6 +1,6 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { ChevronRight, Flame, Scale, Target, Trophy, Utensils } from 'lucide-react';
 import ProgressBar from './ProgressBar';
 import type { ChallengeSummary, HealthSummary, ProfileAchievement } from './types';
@@ -15,7 +15,39 @@ interface ProfileVisualBoardProps {
   loadingChallenge?: boolean;
   loadingHealth?: boolean;
   loadingNutrition?: boolean;
+  locked?: boolean;
   onOpenSection: (section: ProfileBoardSection) => void;
+}
+
+function BoardCard({
+  locked,
+  onClick,
+  ariaLabel,
+  children,
+}: {
+  locked: boolean;
+  onClick: () => void;
+  ariaLabel: string;
+  children: ReactNode;
+}) {
+  if (locked) {
+    return (
+      <div className="pv2-card flex min-h-[152px] flex-col justify-between p-4 text-left">
+        {children}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="pv2-card group flex min-h-[152px] flex-col justify-between p-4 text-left transition-colors hover:border-[color:var(--border-control)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2"
+      aria-label={ariaLabel}
+    >
+      {children}
+    </button>
+  );
 }
 
 function MiniWeightSparkline({
@@ -126,6 +158,7 @@ export default function ProfileVisualBoard({
   loadingChallenge = false,
   loadingHealth = false,
   loadingNutrition = false,
+  locked = false,
   onOpenSection,
 }: ProfileVisualBoardProps) {
   // Reto 75
@@ -185,25 +218,28 @@ export default function ProfileVisualBoard({
         >
           Tablero de progreso
         </h2>
-        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          Toca una tarjeta para ver más
-        </span>
+        {!locked ? (
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Toca una tarjeta para ver más
+          </span>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {/* Tarjeta 1: Reto 75 */}
-        <button
-          type="button"
+        <BoardCard
+          locked={locked}
           onClick={() => onOpenSection('retos')}
-          className="pv2-card group flex min-h-[152px] flex-col justify-between p-4 text-left transition-colors hover:border-[color:var(--border-control)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2"
-          aria-label="Abrir detalle de Reto 75"
+          ariaLabel="Abrir detalle de Reto 75"
         >
           <div className="flex w-full items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
               <Target size={15} strokeWidth={1.75} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
               Reto 75
             </span>
-            {challenge.isActive && challenge.streak > 0 ? (
+            {locked || loadingChallenge ? (
+              <div className="pv2-skeleton h-4 w-10 rounded-full" aria-hidden="true" />
+            ) : challenge.isActive && challenge.streak > 0 ? (
               <span className="pv2-chip" style={{ color: 'var(--accent-text)' }}>
                 <Flame size={12} strokeWidth={2} aria-hidden="true" />
                 {formatInteger(challenge.streak)}d
@@ -213,7 +249,16 @@ export default function ProfileVisualBoard({
             )}
           </div>
 
-          {loadingChallenge ? (
+          {locked ? (
+            <div className="mt-3 w-full" aria-hidden="true">
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="pv2-skeleton h-7 w-24" />
+                <div className="pv2-skeleton h-4 w-8" />
+              </div>
+              <div className="pv2-skeleton mt-2 h-3 w-32" />
+              <div className="pv2-skeleton mt-3 h-2 w-full rounded-full" />
+            </div>
+          ) : loadingChallenge ? (
             <div className="mt-4 space-y-2.5">
               <div className="pv2-skeleton h-7 w-24" />
               <div className="pv2-skeleton h-2 w-full" />
@@ -253,21 +298,22 @@ export default function ProfileVisualBoard({
               </p>
             </div>
           )}
-        </button>
+        </BoardCard>
 
         {/* Tarjeta 2: Peso */}
-        <button
-          type="button"
+        <BoardCard
+          locked={locked}
           onClick={() => onOpenSection('salud')}
-          className="pv2-card group flex min-h-[152px] flex-col justify-between p-4 text-left transition-colors hover:border-[color:var(--border-control)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2"
-          aria-label="Abrir detalle de Peso y Salud"
+          ariaLabel="Abrir detalle de Peso y Salud"
         >
           <div className="flex w-full items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
               <Scale size={15} strokeWidth={1.75} style={{ color: 'var(--status-success)' }} aria-hidden="true" />
               Peso
             </span>
-            {weightDeltaText ? (
+            {locked || loadingHealth ? (
+              <div className="pv2-skeleton h-4 w-12" aria-hidden="true" />
+            ) : weightDeltaText ? (
               <span
                 className="pv2-mono text-xs font-semibold"
                 style={{ color: weightDelta >= 0 ? 'var(--status-success)' : 'var(--status-warning)' }}
@@ -279,7 +325,15 @@ export default function ProfileVisualBoard({
             )}
           </div>
 
-          {loadingHealth ? (
+          {locked ? (
+            <div className="mt-3 flex w-full items-center justify-between gap-3" aria-hidden="true">
+              <div className="min-w-0 space-y-2">
+                <div className="pv2-skeleton h-7 w-24" />
+                <div className="pv2-skeleton h-3 w-20" />
+              </div>
+              <div className="pv2-skeleton h-14 w-[136px] shrink-0 rounded-xl" />
+            </div>
+          ) : loadingHealth ? (
             <div className="mt-4 space-y-2.5">
               <div className="pv2-skeleton h-7 w-24" />
               <div className="pv2-skeleton h-8 w-full" />
@@ -313,26 +367,44 @@ export default function ProfileVisualBoard({
               </p>
             </div>
           )}
-        </button>
+        </BoardCard>
 
         {/* Tarjeta 3: Nutrición y Macros */}
-        <button
-          type="button"
+        <BoardCard
+          locked={locked}
           onClick={() => onOpenSection('salud')}
-          className="pv2-card group flex min-h-[152px] flex-col justify-between p-4 text-left transition-colors hover:border-[color:var(--border-control)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2"
-          aria-label="Abrir detalle de Nutrición"
+          ariaLabel="Abrir detalle de Nutrición"
         >
           <div className="flex w-full items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
               <Utensils size={15} strokeWidth={1.75} style={{ color: 'var(--chart-carb)' }} aria-hidden="true" />
               Nutrición
             </span>
-            <span className="pv2-mono text-xs" style={{ color: 'var(--text-muted)' }}>
-              {dailyGoal > 0 ? `/ ${formatInteger(dailyGoal)} kcal` : 'Hoy'}
-            </span>
+            {locked || loadingNutrition ? (
+              <div className="pv2-skeleton h-4 w-16" aria-hidden="true" />
+            ) : (
+              <span className="pv2-mono text-xs" style={{ color: 'var(--text-muted)' }}>
+                {dailyGoal > 0 ? `/ ${formatInteger(dailyGoal)} kcal` : 'Hoy'}
+              </span>
+            )}
           </div>
 
-          {loadingNutrition ? (
+          {locked ? (
+            <div className="mt-3 w-full" aria-hidden="true">
+              <div className="pv2-skeleton h-7 w-24" />
+              <div className="mt-3 space-y-1.5">
+                {['P', 'C', 'G'].map((label) => (
+                  <div key={label} className="flex items-center gap-2 text-[11px]">
+                    <span className="pv2-mono w-3 font-medium" style={{ color: 'var(--text-muted)' }}>
+                      {label}
+                    </span>
+                    <div className="pv2-skeleton h-1.5 flex-1 rounded-full" />
+                    <div className="pv2-skeleton h-3 w-8" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : loadingNutrition ? (
             <div className="mt-4 space-y-2">
               <div className="pv2-skeleton h-7 w-24" />
               <div className="pv2-skeleton h-2 w-full" />
@@ -373,26 +445,40 @@ export default function ProfileVisualBoard({
               </div>
             </div>
           )}
-        </button>
+        </BoardCard>
 
         {/* Tarjeta 4: Logros */}
-        <button
-          type="button"
+        <BoardCard
+          locked={locked}
           onClick={() => onOpenSection('logros')}
-          className="pv2-card group flex min-h-[152px] flex-col justify-between p-4 text-left transition-colors hover:border-[color:var(--border-control)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2"
-          aria-label="Abrir detalle de Logros"
+          ariaLabel="Abrir detalle de Logros"
         >
           <div className="flex w-full items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
               <Trophy size={15} strokeWidth={1.75} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
               Logros
             </span>
-            <span className="pv2-mono text-xs" style={{ color: 'var(--text-muted)' }}>
-              {formatInteger(achPercent)}%
-            </span>
+            {locked || loadingHealth ? (
+              <div className="pv2-skeleton h-4 w-8" aria-hidden="true" />
+            ) : (
+              <span className="pv2-mono text-xs" style={{ color: 'var(--text-muted)' }}>
+                {formatInteger(achPercent)}%
+              </span>
+            )}
           </div>
 
-          {loadingHealth ? (
+          {locked ? (
+            <div className="mt-3 w-full" aria-hidden="true">
+              <div className="flex items-center gap-3">
+                <div className="pv2-skeleton h-[42px] w-[42px] shrink-0 rounded-full" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="pv2-skeleton h-6 w-16" />
+                  <div className="pv2-skeleton h-3 w-24" />
+                </div>
+              </div>
+              <div className="pv2-skeleton mt-3 h-3 w-36" />
+            </div>
+          ) : loadingHealth ? (
             <div className="mt-4 flex items-center gap-3">
               <div className="pv2-skeleton h-10 w-10 shrink-0 rounded-full" />
               <div className="flex-1 space-y-2">
@@ -451,7 +537,7 @@ export default function ProfileVisualBoard({
               </p>
             </div>
           )}
-        </button>
+        </BoardCard>
       </div>
     </section>
   );
