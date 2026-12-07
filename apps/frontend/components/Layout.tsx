@@ -106,10 +106,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const [navState, setNavState] = useState<{
     pendingHref: string | null;
+    fromPathname: string | null;
     direction: PageTransitionDirection;
     hasNavigated: boolean;
   }>({
     pendingHref: null,
+    fromPathname: null,
     direction: 'none',
     hasNavigated: false,
   });
@@ -117,6 +119,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const isShowingPendingSkeleton =
     navState.pendingHref !== null &&
     navState.pendingHref !== pathname &&
+    navState.fromPathname === pathname &&
     pathname !== '/login' &&
     pathname !== '/register' &&
     pathname !== '/onboarding';
@@ -184,16 +187,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
   }, [appearance, colorPalette, customPalette]);
 
-  // Clear pendingHref whenever pathname settles so skeletons/nav never desync
-  useEffect(() => {
-    setNavState((prev) => (prev.pendingHref !== null ? { ...prev, pendingHref: null } : prev));
-  }, [pathname]);
-
   // Safety valve so an aborted/failed navigation never traps the UI on a skeleton
   useEffect(() => {
     if (!isShowingPendingSkeleton) return;
     const timer = window.setTimeout(() => {
-      setNavState((prev) => ({ ...prev, pendingHref: null }));
+      setNavState((prev) => ({ ...prev, pendingHref: null, fromPathname: null }));
     }, 8000);
     return () => window.clearTimeout(timer);
   }, [isShowingPendingSkeleton, navState.pendingHref]);
@@ -218,12 +216,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     const direction = getPageTransitionDirection(activeHref, href);
 
     if (href === pathname) {
-      setNavState({ pendingHref: null, direction, hasNavigated: true });
+      setNavState({ pendingHref: null, fromPathname: null, direction, hasNavigated: true });
       router.push(href);
       return;
     }
 
-    setNavState({ pendingHref: href, direction, hasNavigated: true });
+    setNavState({ pendingHref: href, fromPathname: pathname, direction, hasNavigated: true });
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'instant' });
     }

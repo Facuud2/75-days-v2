@@ -224,7 +224,7 @@ export default function Profile() {
     return () => {
       cancelled = true;
     };
-  }, [fetchProfile, setStravaConnected]);
+  }, [fetchProfile, refreshCosmetics, setStravaConnected]);
 
   const handleConnectStrava = async () => {
     try {

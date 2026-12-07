@@ -36,13 +36,9 @@ export function ProfileHeroCard({
   const displayName = name.trim() || 'Tu perfil';
   const displayEmail = email.trim() || 'Completá tu email';
   const initial = getInitial(displayName);
-  const [imgError, setImgError] = useState(false);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
 
-  useEffect(() => {
-    setImgError(false);
-  }, [avatarUrl]);
-
-  const showAvatar = Boolean(avatarUrl) && !imgError;
+  const showAvatar = Boolean(avatarUrl) && failedAvatarUrl !== avatarUrl;
 
   const inner = (
     <div className="flex items-center gap-3.5 w-full">
@@ -53,7 +49,7 @@ export function ProfileHeroCard({
           width={compact ? 44 : 56}
           height={compact ? 44 : 56}
           unoptimized
-          onError={() => setImgError(true)}
+          onError={() => setFailedAvatarUrl(avatarUrl ?? null)}
           className={`${
             compact ? 'h-11 w-11' : 'h-14 w-14'
           } shrink-0 rounded-full object-cover border border-[var(--border-subtle)]`}
