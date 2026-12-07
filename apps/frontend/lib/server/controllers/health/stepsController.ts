@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { logWarn } from '../../logger';
 import { HEALTH_STEPS_XP } from '../../../utils/progression';
 import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { syncStepsToGoals } from '../../utils/stepsGoalSync';
@@ -206,7 +207,11 @@ export const upsertDailySteps = async (
         req.query?.timezoneOffset,
     });
   } catch (err) {
-    console.warn('[stepsController.upsertDailySteps] goalSync skipped:', err);
+    logWarn('stepsController.upsertDailySteps.goalSync_skipped', {
+      requestId: req.headers?.['x-request-id'],
+      userId,
+      error: err,
+    });
   }
 
   const summary = computeEffectiveDaySteps({

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { logWarn, reportServerError } from '../../logger';
 import { DEFAULT_GOALS } from '../../constants/defaultGoals';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
@@ -37,7 +38,11 @@ export const getCurrentChallenge = async (
 
     return res.json(challenge);
   } catch (error) {
-    console.error('[challengeController.getCurrentChallenge]', error);
+    reportServerError(error, {
+      source: 'challengeController.getCurrentChallenge',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -370,7 +375,11 @@ export const startChallenge = async (
     if ((error as { code?: string })?.code === 'P2003') {
       return res.status(401).json({ error: 'User not found' });
     }
-    console.error('[challengeController.startChallenge]', error);
+    reportServerError(error, {
+      source: 'challengeController.startChallenge',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -411,7 +420,11 @@ export const abandonChallenge = async (
       });
     }
   } catch (error) {
-    console.error('[challengeController.abandonChallenge]', error);
+    reportServerError(error, {
+      source: 'challengeController.abandonChallenge',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -869,7 +882,11 @@ export const updateCustomGoals = async (
           }
         }
       } catch (syncError) {
-        console.warn('[challengeController.updateCustomGoals] immediate re-sync skipped:', syncError);
+        logWarn('challengeController.updateCustomGoals.immediateResync_skipped', {
+          requestId: req.headers?.['x-request-id'],
+          userId: req.user?.id,
+          error: syncError,
+        });
       }
     }
 
@@ -890,7 +907,11 @@ export const updateCustomGoals = async (
     if (error instanceof GoalBindingValidationError) {
       return res.status(400).json({ error: error.message });
     }
-    console.error('[challengeController.updateCustomGoals]', error);
+    reportServerError(error, {
+      source: 'challengeController.updateCustomGoals',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

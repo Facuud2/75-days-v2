@@ -2,6 +2,7 @@ import { format, parseISO, subDays } from 'date-fns';
 import { z } from 'zod';
 import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { logWarn, reportServerError } from '../../logger';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
 import {
@@ -173,7 +174,11 @@ export const getLogs = async (req: ControllerRequest, res: ControllerResponse) =
 
     return res.json(sortedLogs);
   } catch (error) {
-    console.error('[logController.getLogs]', error);
+    reportServerError(error, {
+      source: 'logController.getLogs',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -500,7 +505,11 @@ export const updateGoalStatus = async (
         }
       }
     } catch (stepSyncErr) {
-      console.warn('[logController.updateGoalStatus] universal steps sync skipped:', stepSyncErr);
+      logWarn('logController.updateGoalStatus.universalStepsSync_skipped', {
+        requestId: req.headers?.['x-request-id'],
+        userId: req.user?.id,
+        error: stepSyncErr,
+      });
     }
 
     return res.json({
@@ -521,7 +530,11 @@ export const updateGoalStatus = async (
     if (error instanceof LockedDayError) {
       return res.status(400).json({ error: error.message });
     }
-    console.error('[logController.updateGoalStatus]', error);
+    reportServerError(error, {
+      source: 'logController.updateGoalStatus',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -661,7 +674,11 @@ export const updatePeriodGoalProgress = async (
     if (error instanceof LockedDayError) {
       return res.status(400).json({ error: error.message });
     }
-    console.error('[logController.updatePeriodGoalProgress]', error);
+    reportServerError(error, {
+      source: 'logController.updatePeriodGoalProgress',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -787,7 +804,11 @@ export const updateMetrics = async (
             sources: ['weight'],
           });
         } catch (err) {
-          console.warn('[logController.updateMetrics] weight dynamic sync skipped:', err);
+          logWarn('logController.updateMetrics.weightDynamicSync_skipped', {
+            requestId: req.headers?.['x-request-id'],
+            userId: req.user?.id,
+            error: err,
+          });
         }
       }
     }
@@ -799,7 +820,11 @@ export const updateMetrics = async (
         .status(400)
         .json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[logController.updateMetrics]', error);
+    reportServerError(error, {
+      source: 'logController.updateMetrics',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -827,7 +852,11 @@ export const checkDailyReset = async (
       periodGoals: challenge.periodGoals,
     });
   } catch (error) {
-    console.error('[logController.checkDailyReset]', error);
+    reportServerError(error, {
+      source: 'logController.checkDailyReset',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -882,7 +911,11 @@ export const updateGoalPrivacy = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[logController.updateGoalPrivacy]', error);
+    reportServerError(error, {
+      source: 'logController.updateGoalPrivacy',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

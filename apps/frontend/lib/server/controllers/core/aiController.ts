@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { addDays, format, parseISO } from 'date-fns';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { reportServerError } from '../../logger';
 import {
   ALLOWED_MEAL_IMAGE_MIMES,
   aiSideQuestDraftSchema,
@@ -114,26 +115,62 @@ const sideQuestRequestSchema = z
     { message: 'Debés enviar un audio o un texto.' }
   );
 
+function parseRequestPayload<T>(
+  schema: z.ZodType<T>,
+  body: unknown,
+  res: ControllerResponse,
+  invalidMessage: string
+): T | null {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: invalidMessage,
+      details: parsed.error.issues,
+    });
+    return null;
+  }
+  return parsed.data;
+}
+
+function handleAiControllerError(
+  req: ControllerRequest,
+  res: ControllerResponse,
+  action: string,
+  error: unknown,
+  fallbackMessage: string
+) {
+  reportServerError(error, {
+    source: `aiController.${action}`,
+    requestId: req.headers?.['x-request-id'],
+    userId: req.user?.id,
+    isDownstreamValidationError: error instanceof z.ZodError,
+  });
+  return res.status(502).json({ error: fallbackMessage });
+}
+
 export const generateCustomPlan = async (
   req: ControllerRequest,
   res: ControllerResponse
 ) => {
+  const payload = parseRequestPayload(
+    customPlanRequestSchema,
+    req.body,
+    res,
+    'Datos inválidos para generar el plan.'
+  );
+  if (!payload) return;
+
   try {
-    const payload = customPlanRequestSchema.parse(req.body);
     const result = await processCustomPlanTurn(payload);
     return res.json(result);
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        error: 'Datos inválidos para generar el plan.',
-        details: error.issues,
-      });
-    }
-    console.error('[aiController.generateCustomPlan]', error);
-    return res.status(502).json({
-      error:
-        'No pudimos procesar tu pedido con la IA en este momento. Intentá de nuevo.',
-    });
+    return handleAiControllerError(
+      req,
+      res,
+      'generateCustomPlan',
+      error,
+      'No pudimos procesar tu pedido con la IA en este momento. Intentá de nuevo.'
+    );
   }
 };
 
@@ -141,22 +178,25 @@ export const generateSideQuest = async (
   req: ControllerRequest,
   res: ControllerResponse
 ) => {
+  const payload = parseRequestPayload(
+    sideQuestRequestSchema,
+    req.body,
+    res,
+    'Datos inválidos para generar la misión secundaria.'
+  );
+  if (!payload) return;
+
   try {
-    const payload = sideQuestRequestSchema.parse(req.body);
     const result = await processSideQuestTurn(payload);
     return res.json(result);
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        error: 'Datos inválidos para generar la misión secundaria.',
-        details: error.issues,
-      });
-    }
-    console.error('[aiController.generateSideQuest]', error);
-    return res.status(502).json({
-      error:
-        'No pudimos procesar la misión secundaria con la IA en este momento. Intentá de nuevo.',
-    });
+    return handleAiControllerError(
+      req,
+      res,
+      'generateSideQuest',
+      error,
+      'No pudimos procesar la misión secundaria con la IA en este momento. Intentá de nuevo.'
+    );
   }
 };
 
@@ -167,7 +207,7 @@ const taskAssistantRequestSchema = z
     questId: z.string().max(120).optional(),
     message: z.string().max(1200).optional(),
     history: z.array(historyItemSchema).max(10).optional(),
-    timezoneOffset: z.number().optional(),
+    timezoneOffset: z.number().int().min(-840).max(840).optional(),
   })
   .strict();
 
@@ -194,8 +234,15 @@ export const assistTaskRule = async (
   req: ControllerRequest,
   res: ControllerResponse
 ) => {
+  const payload = parseRequestPayload(
+    taskAssistantRequestSchema,
+    req.body,
+    res,
+    'Datos inválidos para el asistente de reglas.'
+  );
+  if (!payload) return;
+
   try {
-    const payload = taskAssistantRequestSchema.parse(req.body);
     const core = getCorePrisma();
     const userId = req.user!.id;
     const tzOffset = parseTimezoneOffset(payload.timezoneOffset);
@@ -467,7 +514,11 @@ export const assistTaskRule = async (
         });
       }
     } catch (healthError) {
-      console.error('[aiController.assistTaskRule] health context', healthError);
+      reportServerError(healthError, {
+        source: 'aiController.assistTaskRule.healthContext',
+        requestId: req.headers?.['x-request-id'],
+        userId: req.user?.id,
+      });
     }
 
     const result = await suggestTaskRule({
@@ -575,17 +626,13 @@ export const assistTaskRule = async (
       proposal,
     });
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        error: 'Datos inválidos para el asistente de reglas.',
-        details: error.issues,
-      });
-    }
-    console.error('[aiController.assistTaskRule]', error);
-    return res.status(502).json({
-      error:
-        'No pudimos analizar la regla con la IA en este momento. Intentá de nuevo.',
-    });
+    return handleAiControllerError(
+      req,
+      res,
+      'assistTaskRule',
+      error,
+      'No pudimos analizar la regla con la IA en este momento. Intentá de nuevo.'
+    );
   }
 };
 
@@ -603,21 +650,25 @@ export const transcribeAudio = async (
   req: ControllerRequest,
   res: ControllerResponse
 ) => {
+  const payload = parseRequestPayload(
+    transcribeRequestSchema,
+    req.body,
+    res,
+    'Audio inválido para transcribir.'
+  );
+  if (!payload) return;
+
   try {
-    const payload = transcribeRequestSchema.parse(req.body);
     const result = await transcribeUserAudio(payload);
     return res.json(result);
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        error: 'Audio inválido para transcribir.',
-        details: error.issues,
-      });
-    }
-    console.error('[aiController.transcribeAudio]', error);
-    return res.status(502).json({
-      error: 'No pudimos transcribir el audio en este momento. Intentá de nuevo.',
-    });
+    return handleAiControllerError(
+      req,
+      res,
+      'transcribeAudio',
+      error,
+      'No pudimos transcribir el audio en este momento. Intentá de nuevo.'
+    );
   }
 };
 
@@ -666,8 +717,15 @@ export const analyzeMeal = async (
   req: ControllerRequest,
   res: ControllerResponse
 ) => {
+  const payload = parseRequestPayload(
+    analyzeMealRequestSchema,
+    req.body,
+    res,
+    'Datos inválidos para analizar la comida.'
+  );
+  if (!payload) return;
+
   try {
-    const payload = analyzeMealRequestSchema.parse(req.body);
     const referenceIngredients = await fetchCachedSystemIngredients().catch(
       () => []
     );
@@ -677,17 +735,13 @@ export const analyzeMeal = async (
     });
     return res.json(result);
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        error: 'Datos inválidos para analizar la comida.',
-        details: error.issues,
-      });
-    }
-    console.error('[aiController.analyzeMeal]', error);
-    return res.status(502).json({
-      error:
-        'No pudimos analizar tu comida con la IA en este momento. Intentá de nuevo.',
-    });
+    return handleAiControllerError(
+      req,
+      res,
+      'analyzeMeal',
+      error,
+      'No pudimos analizar tu comida con la IA en este momento. Intentá de nuevo.'
+    );
   }
 };
 
@@ -721,8 +775,15 @@ export const recommendMeals = async (
   req: ControllerRequest,
   res: ControllerResponse
 ) => {
+  const payload = parseRequestPayload(
+    mealRecommendationsRequestSchema,
+    req.body,
+    res,
+    'Datos inválidos para generar recomendaciones.'
+  );
+  if (!payload) return;
+
   try {
-    const payload = mealRecommendationsRequestSchema.parse(req.body);
     const userId = req.user?.id;
     let healthProfile:
       | {
@@ -754,17 +815,13 @@ export const recommendMeals = async (
     });
     return res.json(result);
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        error: 'Datos inválidos para generar recomendaciones.',
-        details: error.issues,
-      });
-    }
-    console.error('[aiController.recommendMeals]', error);
-    return res.status(502).json({
-      error:
-        'No pudimos generar recomendaciones con la IA en este momento. Intentá de nuevo.',
-    });
+    return handleAiControllerError(
+      req,
+      res,
+      'recommendMeals',
+      error,
+      'No pudimos generar recomendaciones con la IA en este momento. Intentá de nuevo.'
+    );
   }
 };
 
@@ -835,8 +892,15 @@ export const planWorkoutWithAi = async (
   req: ControllerRequest,
   res: ControllerResponse
 ) => {
+  const payload = parseRequestPayload(
+    workoutPlanRequestSchema,
+    req.body ?? {},
+    res,
+    'Datos inválidos para generar el plan de entrenamiento.'
+  );
+  if (!payload) return;
+
   try {
-    const payload = workoutPlanRequestSchema.parse(req.body ?? {});
     const userId = req.user?.id;
 
     let challengeContext: ActiveChallengeWorkoutContext | null = null;
@@ -920,17 +984,13 @@ export const planWorkoutWithAi = async (
 
     return res.json(result);
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        error: 'Datos inválidos para generar el plan de entrenamiento.',
-        details: error.issues,
-      });
-    }
-    console.error('[aiController.planWorkoutWithAi]', error);
-    return res.status(502).json({
-      error:
-        'No pudimos armar tu plan de entrenamiento con la IA en este momento. Intentá de nuevo.',
-    });
+    return handleAiControllerError(
+      req,
+      res,
+      'planWorkoutWithAi',
+      error,
+      'No pudimos armar tu plan de entrenamiento con la IA en este momento. Intentá de nuevo.'
+    );
   }
 };
 
@@ -953,8 +1013,15 @@ export const chatWithAssistant = async (
   req: ControllerRequest,
   res: ControllerResponse
 ) => {
+  const payload = parseRequestPayload(
+    floatingAssistantRequestSchema,
+    req.body ?? {},
+    res,
+    'Datos inválidos para hablar con el asistente.'
+  );
+  if (!payload) return;
+
   try {
-    const payload = floatingAssistantRequestSchema.parse(req.body ?? {});
     const userId = req.user?.id;
     const todayDate = localChallengeDate(
       parseTimezoneOffset(payload.timezoneOffsetMin)
@@ -1201,16 +1268,12 @@ export const chatWithAssistant = async (
 
     return res.json(result);
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        error: 'Datos inválidos para hablar con el asistente.',
-        details: error.issues,
-      });
-    }
-    console.error('[aiController.chatWithAssistant]', error);
-    return res.status(502).json({
-      error:
-        'No pudimos conectar con el asistente IA en este momento. Intentá de nuevo.',
-    });
+    return handleAiControllerError(
+      req,
+      res,
+      'chatWithAssistant',
+      error,
+      'No pudimos conectar con el asistente IA en este momento. Intentá de nuevo.'
+    );
   }
 };

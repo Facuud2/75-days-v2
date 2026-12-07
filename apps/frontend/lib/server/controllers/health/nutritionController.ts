@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { logWarn } from '../../logger';
 import { HEALTH_NUTRITION_XP } from '../../../utils/progression';
 import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { syncHealthMetricsToGoals } from '../../utils/dynamicGoalSync';
@@ -111,7 +112,11 @@ export const logMeal = async (req: ControllerRequest, res: ControllerResponse) =
       sources: ['nutrition'],
     });
   } catch (err) {
-    console.warn('[nutritionController.logMeal] dynamic sync skipped:', err);
+    logWarn('nutritionController.logMeal.dynamicSync_skipped', {
+      requestId: req.headers?.['x-request-id'],
+      userId,
+      error: err,
+    });
   }
 
   const xpAward = await safeAwardXpEvent({
@@ -191,7 +196,11 @@ export const deleteMeal = async (
       sources: ['nutrition'],
     });
   } catch (err) {
-    console.warn('[nutritionController.deleteMeal] dynamic sync skipped:', err);
+    logWarn('nutritionController.deleteMeal.dynamicSync_skipped', {
+      requestId: req.headers?.['x-request-id'],
+      userId,
+      error: err,
+    });
   }
 
   return res.json({ message: 'Meal deleted successfully', goalSync });
@@ -245,7 +254,11 @@ export const editMeal = async (req: ControllerRequest, res: ControllerResponse) 
       sources: ['nutrition'],
     });
   } catch (err) {
-    console.warn('[nutritionController.editMeal] dynamic sync skipped:', err);
+    logWarn('nutritionController.editMeal.dynamicSync_skipped', {
+      requestId: req.headers?.['x-request-id'],
+      userId,
+      error: err,
+    });
   }
 
   return res.json({ ...updated, goalSync });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { reportServerError } from '../../logger';
 import { normalizePlanTier } from '../../utils/planTier';
 import { computeLevelProgress } from '../../../utils/progression';
 import { ACHIEVEMENT_CATALOG } from '../../../constants/achievementsCatalog';
@@ -293,7 +294,11 @@ export const getPublicProfileHandler = async (
     res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
     return res.json(profile);
   } catch (error) {
-    console.error('[publicProfileController.getPublicProfileHandler]', error);
+    reportServerError(error, {
+      source: 'publicProfileController.getPublicProfileHandler',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -390,7 +395,11 @@ export const updatePublicProfileSettings = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Datos inválidos.' });
     }
-    console.error('[publicProfileController.updatePublicProfileSettings]', error);
+    reportServerError(error, {
+      source: 'publicProfileController.updatePublicProfileSettings',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

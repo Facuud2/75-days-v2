@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { reportServerError } from '../../logger';
 import { HEALTH_WORKOUT_XP } from '../../../utils/progression';
 import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { estimateCaloriesBurned } from '../../utils/calorieCalculator';
@@ -231,7 +232,11 @@ export const logWorkout = async (
         req.headers?.['x-timezone-offset'],
     });
   } catch (syncError) {
-    console.error('[workoutController.logWorkout.goalSync]', syncError);
+    reportServerError(syncError, {
+      source: 'workoutController.logWorkout.goalSync',
+      requestId: req.headers?.['x-request-id'],
+      userId,
+    });
   }
 
   let xpAward = null;
@@ -336,7 +341,11 @@ export const deleteWorkout = async (
         req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset'],
     });
   } catch (syncError) {
-    console.error('[workoutController.deleteWorkout.goalSync]', syncError);
+    reportServerError(syncError, {
+      source: 'workoutController.deleteWorkout.goalSync',
+      requestId: req.headers?.['x-request-id'],
+      userId,
+    });
   }
 
   return res.json({ message: 'Workout deleted successfully', goalSync });
@@ -468,7 +477,11 @@ export const updateWorkout = async (
         req.headers?.['x-timezone-offset'],
     });
   } catch (syncError) {
-    console.error('[workoutController.updateWorkout.goalSync]', syncError);
+    reportServerError(syncError, {
+      source: 'workoutController.updateWorkout.goalSync',
+      requestId: req.headers?.['x-request-id'],
+      userId,
+    });
   }
 
   return res.json({

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { logWarn, reportServerError } from '../../logger';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import {
   evaluateSideQuestRun,
@@ -167,7 +168,11 @@ export const getQuests = async (req: ControllerRequest, res: ControllerResponse)
       deduplicateSerializedQuests(quests.map((q) => serializeQuest(q, tzOffset)))
     );
   } catch (error) {
-    console.error('[questController.getQuests]', error);
+    reportServerError(error, {
+      source: 'questController.getQuests',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -190,7 +195,7 @@ export async function fetchCachedAvailableQuestTemplates() {
 }
 
 export const getAvailableQuests = async (
-  _req: ControllerRequest,
+  req: ControllerRequest,
   res: ControllerResponse
 ) => {
   try {
@@ -201,7 +206,11 @@ export const getAvailableQuests = async (
     );
     return res.json(templates);
   } catch (error) {
-    console.error('[questController.getAvailableQuests]', error);
+    reportServerError(error, {
+      source: 'questController.getAvailableQuests',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -414,7 +423,11 @@ export const addQuest = async (req: ControllerRequest, res: ControllerResponse) 
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[questController.addQuest]', error);
+    reportServerError(error, {
+      source: 'questController.addQuest',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -768,7 +781,11 @@ export const toggleQuestTask = async (
         },
       });
     } catch (syncError) {
-      console.warn('[questController.toggleQuestTask.challengeSync]', syncError);
+      logWarn('questController.toggleQuestTask.challengeSync_skipped', {
+        requestId: req.headers?.['x-request-id'],
+        userId: req.user?.id,
+        error: syncError,
+      });
     }
 
     // Bidirectional sync: if a daily steps side quest task was updated, mirror to universal DailySteps
@@ -813,7 +830,11 @@ export const toggleQuestTask = async (
         }
       }
     } catch (stepSyncErr) {
-      console.warn('[questController.toggleQuestTask] universal steps sync skipped:', stepSyncErr);
+      logWarn('questController.toggleQuestTask.universalStepsSync_skipped', {
+        requestId: req.headers?.['x-request-id'],
+        userId: req.user?.id,
+        error: stepSyncErr,
+      });
     }
 
     const updatedQuest = {
@@ -839,7 +860,11 @@ export const toggleQuestTask = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[questController.toggleQuestTask]', error);
+    reportServerError(error, {
+      source: 'questController.toggleQuestTask',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -877,7 +902,11 @@ export const restartQuest = async (
     });
     return res.json(serializeQuest(updated));
   } catch (error) {
-    console.error('[questController.restartQuest]', error);
+    reportServerError(error, {
+      source: 'questController.restartQuest',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -926,7 +955,11 @@ export const updateQuestPrivacy = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[questController.updateQuestPrivacy]', error);
+    reportServerError(error, {
+      source: 'questController.updateQuestPrivacy',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

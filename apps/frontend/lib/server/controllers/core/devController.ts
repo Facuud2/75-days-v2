@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { reportServerError } from '../../logger';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
 
@@ -280,7 +281,11 @@ export const timeTravel = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[devController.timeTravel]', error);
+    reportServerError(error, {
+      source: 'devController.timeTravel',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -353,7 +358,11 @@ export const completeChallenge = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[devController.completeChallenge]', error);
+    reportServerError(error, {
+      source: 'devController.completeChallenge',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -419,7 +428,11 @@ export const resetAccount = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[devController.resetAccount]', error);
+    reportServerError(error, {
+      source: 'devController.resetAccount',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -600,7 +613,11 @@ export const simulateDay = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[devController.simulateDay]', error);
+    reportServerError(error, {
+      source: 'devController.simulateDay',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

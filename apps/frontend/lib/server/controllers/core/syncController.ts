@@ -1,5 +1,6 @@
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { reportServerError } from '../../logger';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import {
@@ -44,7 +45,11 @@ export const getCoreSync = async (
       profile,
     });
   } catch (error) {
-    console.error('[syncController.getCoreSync]', error);
+    reportServerError(error, {
+      source: 'syncController.getCoreSync',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

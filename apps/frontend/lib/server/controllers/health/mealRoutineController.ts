@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { logWarn } from '../../logger';
 import { syncHealthMetricsToGoals } from '../../utils/dynamicGoalSync';
 import { isValidCalendarDate } from '../../utils/validation';
 
@@ -344,7 +345,11 @@ export const applyMealRoutineToDate = async (
         sources: ['nutrition'],
       });
     } catch (err) {
-      console.warn('[mealRoutineController.applyMealRoutineToDate] sync skipped:', err);
+      logWarn('mealRoutineController.applyMealRoutineToDate.sync_skipped', {
+        requestId: req.headers?.['x-request-id'],
+        userId,
+        error: err,
+      });
     }
   }
 

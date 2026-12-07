@@ -18,6 +18,7 @@ model User {
   email               String   @unique
   passwordHash        String?
   googleId            String?  @unique
+  tokenVersion        Int      @default(0)
   age                 Int?
   weight              Float?
   targetWeight        Float?

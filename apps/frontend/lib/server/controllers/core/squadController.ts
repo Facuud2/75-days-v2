@@ -2,6 +2,7 @@ import { format, parseISO, subDays } from 'date-fns';
 import { z } from 'zod';
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { reportServerError } from '../../logger';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { getBatchDailyHealthStats } from '../../utils/healthSummary';
 import { isValidCalendarDate } from '../../utils/validation';
@@ -510,7 +511,11 @@ export const getCurrentSquad = async (
       },
     });
   } catch (error) {
-    console.error('[squadController.getCurrentSquad]', error);
+    reportServerError(error, {
+      source: 'squadController.getCurrentSquad',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -570,7 +575,11 @@ export const createSquad = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[squadController.createSquad]', error);
+    reportServerError(error, {
+      source: 'squadController.createSquad',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -654,7 +663,11 @@ export const joinSquad = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[squadController.joinSquad]', error);
+    reportServerError(error, {
+      source: 'squadController.joinSquad',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -695,7 +708,11 @@ export const regenerateInviteCode = async (
 
     return res.json(updated);
   } catch (error) {
-    console.error('[squadController.regenerateInviteCode]', error);
+    reportServerError(error, {
+      source: 'squadController.regenerateInviteCode',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -733,7 +750,11 @@ export const updateMemberPrivacy = async (
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: 'Validation failed', details: error.issues });
     }
-    console.error('[squadController.updateMemberPrivacy]', error);
+    reportServerError(error, {
+      source: 'squadController.updateMemberPrivacy',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -782,7 +803,11 @@ export const leaveSquad = async (
 
     return res.json({ left: true });
   } catch (error) {
-    console.error('[squadController.leaveSquad]', error);
+    reportServerError(error, {
+      source: 'squadController.leaveSquad',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

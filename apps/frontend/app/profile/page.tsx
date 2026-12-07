@@ -23,6 +23,7 @@ import { useHealthStore } from '@/store/useHealthStore';
 import { useUIStore } from '@/store/useUIStore';
 import { healthService, Meal } from '@/lib/api/health';
 import { userService, type UserCosmeticsResponse } from '@/lib/api/users';
+import { apiClient } from '@/lib/api/client';
 import type { CustomizeTab } from '@/components/profile/CustomizeProfileSheet';
 import { syncCoreStores } from '@/lib/api/sync';
 import { getLocalDateString } from '@/lib/utils/date';
@@ -291,8 +292,13 @@ export default function Profile() {
     setProfileEditMode(mode);
   };
 
-   const handleLogout = () => {
+   const handleLogout = async () => {
      setIsLogoutConfirmOpen(false);
+     try {
+       await apiClient('/auth/logout', { method: 'POST' });
+     } catch {
+       // Proceed with client-side logout even if the server session is already invalid
+     }
      logout();
      toast.success('Sesión cerrada correctamente.');
      router.replace('/login');

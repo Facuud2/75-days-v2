@@ -37,7 +37,12 @@ function handleRateLimitUnavailable(reason: string): Response | null {
   }
   if (process.env.NODE_ENV === 'production' && !warnedLocalFallback) {
     warnedLocalFallback = true;
-    logWarn('rate_limit.in_memory_fallback', { reason });
+    logWarn('rate_limit.in_memory_fallback', {
+      reason,
+      rateLimitFailClosed: process.env.RATE_LIMIT_FAIL_CLOSED === 'true',
+      message:
+        'RATE_LIMIT_FAIL_CLOSED is not enabled; falling back to in-memory rate-limit windows in production.',
+    });
   }
   return null;
 }

@@ -387,24 +387,34 @@ export async function processWorkoutPlanTurn(
       `Reto activo del usuario:\n` +
         `- Reto: ${ch.challengeTitle || '75 Days'} (${ch.difficulty || 'Estándar'})\n` +
         `- Minutos diarios mínimos de entrenamiento: ${ch.requiredWorkoutMin ?? 45} min` +
-        (goalLines ? `\n- Metas físicas del reto:\n${goalLines}` : '')
+        (goalLines
+          ? `\n- Metas físicas del reto:\n${wrapUntrustedUserBlock('workout_goals', goalLines, 4000)}`
+          : '')
     );
   }
 
   if (input.savedRoutines && input.savedRoutines.length > 0) {
     contextLines.push(
       `Rutinas que el usuario ya tiene guardadas:\n` +
-        input.savedRoutines
-          .slice(0, 12)
-          .map((r) => `- ${r.name} (${r.sport}, ${r.exerciseCount} ejercicios)`)
-          .join('\n')
+        wrapUntrustedUserBlock(
+          'saved_routines',
+          input.savedRoutines
+            .slice(0, 12)
+            .map((r) => `- ${r.name} (${r.sport}, ${r.exerciseCount} ejercicios)`)
+            .join('\n'),
+          4000
+        )
     );
   }
 
   if (input.understoodFacts && input.understoodFacts.length > 0) {
     contextLines.push(
       `Hechos ya confirmados:\n` +
-        input.understoodFacts.map((f) => `- ${f}`).join('\n')
+        wrapUntrustedUserBlock(
+          'user_context',
+          input.understoodFacts.map((f) => `- ${f}`).join('\n'),
+          4000
+        )
     );
   }
 

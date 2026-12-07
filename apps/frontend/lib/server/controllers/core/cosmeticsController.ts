@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { reportServerError } from '../../logger';
 import { normalizePlanTier } from '../../utils/planTier';
 import { computeLevelProgress } from '../../../utils/progression';
 import {
@@ -147,7 +148,11 @@ export const getUserCosmetics = async (
     if (error instanceof CosmeticsError) {
       return res.status(error.status).json({ error: error.message });
     }
-    console.error('[cosmeticsController.getUserCosmetics]', error);
+    reportServerError(error, {
+      source: 'cosmeticsController.getUserCosmetics',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -233,7 +238,11 @@ export const purchaseCosmetic = async (
     if (error?.code === 'P2002') {
       return res.status(400).json({ error: 'Ya tenés este cosmético.' });
     }
-    console.error('[cosmeticsController.purchaseCosmetic]', error);
+    reportServerError(error, {
+      source: 'cosmeticsController.purchaseCosmetic',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -395,7 +404,11 @@ export const equipCosmetics = async (
     if (error instanceof CosmeticsError) {
       return res.status(error.status).json({ error: error.message });
     }
-    console.error('[cosmeticsController.equipCosmetics]', error);
+    reportServerError(error, {
+      source: 'cosmeticsController.equipCosmetics',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

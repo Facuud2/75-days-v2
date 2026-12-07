@@ -108,6 +108,7 @@ export async function baseRequest<T>(
     }
 
     const config: RequestInit = {
+      credentials: 'include',
       ...options,
       headers,
       signal: controller.signal,
@@ -134,6 +135,7 @@ export async function baseRequest<T>(
         const isAuthEndpoint =
           endpoint.includes('/auth/login') ||
           endpoint.includes('/auth/register') ||
+          endpoint.includes('/auth/logout') ||
           endpoint.includes('/auth/me');
         if (!isAuthEndpoint) {
           if (typeof window !== 'undefined') {

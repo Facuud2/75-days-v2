@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { getServerConfig } from './config';
+import { getCorePrisma } from './db';
 import { createRequestId, logWarn, reportServerError } from './logger';
 import {
   acquireUserAiConcurrencySlot,
@@ -68,11 +69,46 @@ export interface RouteOptions {
   requiredFeature?: PlanFeatureKey;
 }
 
-export function verifyBearerToken(authHeader?: string | null): { id: string } | null {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return null;
+export const AUTH_COOKIE_NAME = 'auth_token';
+export const SESSION_MAX_AGE_SECONDS = 604800; // 7 days
+
+export function setSessionCookie(res: ControllerResponse, token: string): void {
+  const secureAttr = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly${secureAttr}; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}`
+  );
+}
+
+export function clearSessionCookie(res: ControllerResponse): void {
+  const secureAttr = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `${AUTH_COOKIE_NAME}=; HttpOnly${secureAttr}; SameSite=Lax; Path=/; Max-Age=0`
+  );
+}
+
+export function extractAuthCookie(cookieHeader?: string | null): string | null {
+  if (!cookieHeader) return null;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eqIndex = part.indexOf('=');
+    if (eqIndex === -1) continue;
+    const name = part.slice(0, eqIndex).trim();
+    if (name === AUTH_COOKIE_NAME) {
+      const rawValue = part.slice(eqIndex + 1).trim();
+      if (!rawValue) return null;
+      try {
+        return decodeURIComponent(rawValue);
+      } catch {
+        return rawValue;
+      }
+    }
   }
-  const token = authHeader.slice('Bearer '.length).trim();
+  return null;
+}
+
+function verifyJwtToken(token: string): { id: string; tv?: number } | null {
   if (!token) return null;
 
   try {
@@ -89,10 +125,61 @@ export function verifyBearerToken(authHeader?: string | null): { id: string } | 
     ) {
       return null;
     }
+    if ('tv' in decoded && decoded.tv !== undefined) {
+      if (typeof decoded.tv !== 'number' || !Number.isInteger(decoded.tv) || decoded.tv < 0) {
+        return null;
+      }
+      return { id: decoded.id, tv: decoded.tv };
+    }
     return { id: decoded.id };
   } catch {
     return null;
   }
+}
+
+export function verifyBearerToken(authHeader?: string | null): { id: string; tv?: number } | null {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  return verifyJwtToken(token);
+}
+
+async function verifyUserTokenVersion(userId: string, tokenTv?: number): Promise<boolean> {
+  let prisma: ReturnType<typeof getCorePrisma>;
+  try {
+    prisma = getCorePrisma();
+  } catch (err) {
+    if (process.env.NODE_ENV === 'test') {
+      return true;
+    }
+    throw err;
+  }
+
+  if (typeof prisma?.user?.findUnique !== 'function') {
+    if (process.env.NODE_ENV === 'test') {
+      return true;
+    }
+    throw new Error('Prisma user model is unavailable');
+  }
+
+  const dbUser = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { tokenVersion: true },
+  });
+
+  if (!dbUser) {
+    return false;
+  }
+
+  const dbTokenVersion = typeof dbUser.tokenVersion === 'number' ? dbUser.tokenVersion : 0;
+  if (dbTokenVersion > 0) {
+    return tokenTv === dbTokenVersion;
+  }
+  if (tokenTv !== undefined && tokenTv !== dbTokenVersion) {
+    return false;
+  }
+  return true;
 }
 
 function isDevEndpointsAllowed(): boolean {
@@ -147,17 +234,35 @@ export async function handleRoute(
     }
 
     const authHeader = req.headers.get('authorization') ?? undefined;
+    const cookieHeader = req.headers.get('cookie') ?? undefined;
     let user: { id: string } | undefined;
 
     if (options.auth) {
-      const verified = verifyBearerToken(authHeader);
+      let verified = verifyBearerToken(authHeader);
+      const hasBearer = Boolean(authHeader?.startsWith('Bearer '));
+      let hasAnyToken = hasBearer;
+
+      if (!verified && !hasBearer) {
+        const cookieToken = extractAuthCookie(cookieHeader);
+        if (cookieToken) {
+          hasAnyToken = true;
+          verified = verifyJwtToken(cookieToken);
+        }
+      }
+
       if (!verified) {
-        const errorMsg = authHeader?.startsWith('Bearer ')
+        const errorMsg = hasAnyToken
           ? 'Unauthorized: Invalid token'
           : 'Unauthorized: No token provided';
         return withRequestId(Response.json({ error: errorMsg }, { status: 401 }));
       }
-      user = verified;
+
+      const tokenVersionOk = await verifyUserTokenVersion(verified.id, verified.tv);
+      if (!tokenVersionOk) {
+        return withRequestId(Response.json({ error: 'Unauthorized: Invalid token' }, { status: 401 }));
+      }
+
+      user = { id: verified.id };
     }
 
     if (options.requiredFeature && user) {

@@ -2,7 +2,12 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { getCorePrisma } from '../../db';
-import { ControllerRequest, ControllerResponse } from '../../http';
+import {
+  ControllerRequest,
+  ControllerResponse,
+  clearSessionCookie,
+  setSessionCookie,
+} from '../../http';
 import { getServerConfig } from '../../config';
 import { DEFAULT_GOALS } from '../../constants/defaultGoals';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
@@ -290,10 +295,18 @@ async function verifyGoogleIdentity(params: {
   throw new Error('Missing Google token');
 }
 
+function signSessionToken(
+  userId: string,
+  tokenVersion: number | null | undefined,
+  jwtSecret: string
+): string {
+  return jwt.sign({ id: userId, tv: tokenVersion ?? 0 }, jwtSecret, { expiresIn: '7d' });
+}
+
 const registerSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().email().max(254),
-  password: z.string().min(6).max(128),
+  password: z.string().min(8).max(128),
   difficulty: z.enum(['Soft', 'Medium', 'Hard', 'Custom']).default('Medium'),
   timezoneOffset: z.number().optional(),
   acceptTerms: z.literal(true).optional(),
@@ -419,7 +432,8 @@ export const register = async (req: ControllerRequest, res: ControllerResponse) 
       return { newUser, challenge };
     });
 
-    const token = jwt.sign({ id: user.newUser.id }, jwtSecret, { expiresIn: '7d' });
+    const token = signSessionToken(user.newUser.id, user.newUser.tokenVersion, jwtSecret);
+    setSessionCookie(res, token);
 
     return res.status(201).json({
       token,
@@ -453,10 +467,7 @@ export const login = async (req: ControllerRequest, res: ControllerResponse) => 
     }
 
     if (!user.passwordHash) {
-      return res.status(401).json({
-        error: 'GOOGLE_ACCOUNT_EXISTS',
-        code: 'GOOGLE_ACCOUNT_EXISTS',
-      });
+      return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     const isMatch = await bcrypt.compare(password, user.passwordHash);
@@ -464,7 +475,8 @@ export const login = async (req: ControllerRequest, res: ControllerResponse) => 
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    const token = jwt.sign({ id: user.id }, jwtSecret, { expiresIn: '7d' });
+    const token = signSessionToken(user.id, user.tokenVersion, jwtSecret);
+    setSessionCookie(res, token);
 
     return res.json({
       token,
@@ -534,7 +546,8 @@ export const googleAuth = async (req: ControllerRequest, res: ControllerResponse
             })
           : existingGoogleUser;
 
-      const token = jwt.sign({ id: updatedUser.id }, jwtSecret, { expiresIn: '7d' });
+      const token = signSessionToken(updatedUser.id, updatedUser.tokenVersion, jwtSecret);
+      setSessionCookie(res, token);
       return res.status(200).json({
         token,
         user: serializeAuthUser(updatedUser),
@@ -570,7 +583,8 @@ export const googleAuth = async (req: ControllerRequest, res: ControllerResponse
         },
       });
 
-      const token = jwt.sign({ id: linkedUser.id }, jwtSecret, { expiresIn: '7d' });
+      const token = signSessionToken(linkedUser.id, linkedUser.tokenVersion, jwtSecret);
+      setSessionCookie(res, token);
       return res.status(200).json({
         token,
         user: serializeAuthUser(linkedUser),
@@ -655,7 +669,8 @@ export const googleAuth = async (req: ControllerRequest, res: ControllerResponse
       return { newUser, challenge };
     });
 
-    const token = jwt.sign({ id: created.newUser.id }, jwtSecret, { expiresIn: '7d' });
+    const token = signSessionToken(created.newUser.id, created.newUser.tokenVersion, jwtSecret);
+    setSessionCookie(res, token);
 
     return res.status(201).json({
       token,
@@ -764,6 +779,28 @@ export const completeOnboarding = async (
       return res.status(401).json({ error: 'User not found' });
     }
     console.error('[authController.completeOnboarding]', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+export const logout = async (req: ControllerRequest, res: ControllerResponse) => {
+  try {
+    const prisma = getCorePrisma();
+    const userId = req.user?.id;
+    if (!userId) {
+      clearSessionCookie(res);
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+
+    await prisma.user.update({
+      where: { id: userId },
+      data: { tokenVersion: { increment: 1 } },
+    });
+
+    clearSessionCookie(res);
+    return res.json({ message: 'Logged out successfully' });
+  } catch (error) {
+    console.error('[authController.logout]', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

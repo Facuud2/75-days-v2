@@ -1,5 +1,6 @@
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { reportServerError } from '../../logger';
 import { fetchCachedSystemIngredients } from './customFoodController';
 import { computeEffectiveDaySteps, DEFAULT_DAILY_STEP_GOAL } from '../../../utils/steps';
 
@@ -134,7 +135,11 @@ export const getHealthSync = async (
       ...(systemIngredients !== undefined && { systemIngredients }),
     });
   } catch (error) {
-    console.error('[healthSyncController.getHealthSync]', error);
+    reportServerError(error, {
+      source: 'healthSyncController.getHealthSync',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

@@ -2,6 +2,7 @@ import axios from 'axios';
 import crypto from 'crypto';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { logWarn, reportServerError } from '../../logger';
 import { estimateCaloriesBurned } from '../../utils/calorieCalculator';
 import {
   decryptSecret,
@@ -62,7 +63,11 @@ export const connectStrava = (req: ControllerRequest, res: ControllerResponse) =
 
     return res.json({ url: authUrl });
   } catch (error) {
-    console.error('[stravaController.connectStrava]', error);
+    reportServerError(error, {
+      source: 'stravaController.connectStrava',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res.status(500).json({ error: 'Fallo al generar la URL de Strava.' });
   }
 };
@@ -147,7 +152,10 @@ export const stravaCallback = async (
 
     return res.redirect(`${frontendUrl}/profile?strava=success`);
   } catch (error) {
-    console.error('[stravaController.stravaCallback]', error);
+    reportServerError(error, {
+      source: 'stravaController.stravaCallback',
+      requestId: req.headers?.['x-request-id'],
+    });
     return res.redirect(`${frontendUrl}/profile?strava=error`);
   }
 };
@@ -174,7 +182,11 @@ export const getStravaStatus = async (
 
     return res.json({ connected: true });
   } catch (error) {
-    console.error('[stravaController.getStravaStatus]', error);
+    reportServerError(error, {
+      source: 'stravaController.getStravaStatus',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
     return res
       .status(500)
       .json({ error: 'Fallo al verificar el estado de Strava' });
@@ -348,7 +360,11 @@ export const syncStravaWorkouts = async (
                 timezoneOffset: tzOffset,
               });
             } catch (syncError) {
-              console.warn('[stravaController.syncStravaWorkouts.goalSync]', syncError);
+              logWarn('stravaController.syncStravaWorkouts.goalSync_skipped', {
+                requestId: req.headers?.['x-request-id'],
+                userId,
+                error: syncError,
+              });
             }
           }
         }
@@ -361,7 +377,12 @@ export const syncStravaWorkouts = async (
       count: syncedCount,
     });
   } catch (error: any) {
-    console.error('[stravaController.syncStravaWorkouts]', error?.response?.data || error);
+    reportServerError(error, {
+      source: 'stravaController.syncStravaWorkouts',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+      responseData: error?.response?.data,
+    });
     return res.status(500).json({ error: 'Fallo al sincronizar con Strava' });
   }
 };

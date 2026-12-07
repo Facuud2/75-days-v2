@@ -487,7 +487,7 @@ export const updateProfile = async (
 
 const updatePasswordSchema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(6),
+  newPassword: z.string().min(8).max(128),
 }).strict();
 
 export const updatePassword = async (
@@ -514,7 +514,13 @@ export const updatePassword = async (
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
-    await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash,
+        tokenVersion: { increment: 1 },
+      },
+    });
 
     return res.json({ message: 'Contraseña actualizada correctamente.' });
   } catch (error) {
