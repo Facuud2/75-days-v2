@@ -160,7 +160,7 @@ export default function ProfileHeader({
             {coverVisual}
             {!showBanner ? (
               <span
-                className="pointer-events-none absolute bottom-10 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
+                className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
                 style={{
                   backgroundColor: 'color-mix(in srgb, var(--surface-card) 86%, transparent)',
                   borderColor: 'var(--border-subtle)',

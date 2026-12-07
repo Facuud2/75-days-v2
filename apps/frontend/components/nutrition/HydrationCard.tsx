@@ -158,6 +158,7 @@ export default function HydrationCard({
         <div
           className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[var(--surface-inset)]"
           role="progressbar"
+          aria-label="Progreso diario de hidratación"
           aria-valuenow={progressPct}
           aria-valuemin={0}
           aria-valuemax={100}
