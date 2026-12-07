@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { GET as healthGet } from '../app/api/health/route';
@@ -31,37 +31,42 @@ import { DELETE as deleteCustomFoodRoute } from '../app/api/nutrition/custom-foo
 import { DELETE as deleteAccountRoute } from '../app/api/users/account/route';
 import { getHealthPrisma } from '../lib/server/db';
 
-function hydrateEnvFromLocal() {
+function hydrateEnvFromLocal(): boolean {
   const envPath = resolve(__dirname, '../.env.local');
-  const raw = readFileSync(envPath, 'utf-8');
-  for (const line of raw.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eqIdx = trimmed.indexOf('=');
-    if (eqIdx === -1) continue;
-    const key = trimmed.slice(0, eqIdx).trim();
-    let val = trimmed.slice(eqIdx + 1).trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
-      val = val.slice(1, -1);
+  if (existsSync(envPath)) {
+    const raw = readFileSync(envPath, 'utf-8');
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      if (!process.env[key]) {
+        process.env[key] = val;
+      }
     }
-    process.env[key] = val;
   }
+  return Boolean(process.env.DATABASE_URL && process.env.HEALTH_DATABASE_URL);
 }
 
-describe('Phase 2–4 — End-to-End Route Handlers + Neon Serverless + Upstash Redis', () => {
+const hasLiveDb = hydrateEnvFromLocal();
+
+describe.skipIf(!hasLiveDb)(
+  'Phase 2–4 — End-to-End Route Handlers + Neon Serverless + Upstash Redis',
+  () => {
   let token = '';
   let userId = '';
   let todayDate = '';
   let firstGoalId = '';
   const testEmail = `vercel-mig-${Date.now()}@example.com`;
   const testPassword = 'Password123!';
-
-  beforeAll(() => {
-    hydrateEnvFromLocal();
-  });
 
   it('GET /api/health?deep=1 warms both Neon databases', async () => {
     const req = new Request('http://localhost:3000/api/health?deep=1');
