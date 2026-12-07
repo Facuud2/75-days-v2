@@ -304,6 +304,249 @@
   box-shadow: 0 0 calc(8px + 12px * var(--pt-glow, 0.75)) rgba(34, 211, 238, 0.34);
 }
 
+/* ══════════════════════════════════════════════════════════════════════════════
+   APPEARANCE: LIGHT MODE OVERRIDES
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+/* ──────────────────────────────────────────────────────────────────────────────
+   1. SYNTHWAVE GRID — Light (Daylight Vaporwave)
+   ────────────────────────────────────────────────────────────────────────────── */
+html[data-appearance="light"] .ptheme-synthwave-grid {
+  --surface-card: rgba(255, 250, 255, 0.84);
+  --surface-inset: rgba(245, 238, 255, 0.88);
+  --border-subtle: rgba(192, 38, 211, 0.24);
+  --border-control: rgba(8, 145, 178, 0.48);
+  --divider: rgba(192, 38, 211, 0.16);
+  --accent-fill: #a21caf;
+  --accent-fill-hover: #86198f;
+  --accent-text: #0e7490;
+  --on-accent: #ffffff;
+  --text-primary: #1e1033;
+  --text-secondary: #432863;
+  --text-muted: #5b3e7c;
+  --status-success: #15803d;
+  --progress-track: rgba(221, 214, 254, 0.72);
+  --progress-fill: #0891b2;
+  --focus-ring: #0891b2;
+  color: var(--text-primary);
+}
+
+html[data-appearance="light"] .ptheme-synthwave-grid .pv2-card,
+html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-board-card {
+  background-color: var(--surface-card);
+  background-image:
+    radial-gradient(
+      circle at 12% 10%,
+      rgba(16, 185, 129, calc(0.18 * var(--pt-card-depth, 0.78) * (0.65 + 0.55 * (1 - var(--pt-tone, 0.55))))),
+      transparent 56%
+    ),
+    radial-gradient(
+      circle at 88% 90%,
+      rgba(219, 39, 119, calc(0.16 * var(--pt-card-depth, 0.78) * (0.65 + 0.55 * var(--pt-tone, 0.55)))),
+      transparent 60%
+    ),
+    linear-gradient(
+      145deg,
+      rgba(236, 253, 245, 0.78) 0%,
+      rgba(255, 250, 255, 0.88) 52%,
+      rgba(253, 242, 248, 0.9) 100%
+    );
+  border-color: rgba(8, 145, 178, calc(0.24 + 0.24 * var(--pt-glow, 0.72)));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(219, 39, 119, calc(0.14 + 0.14 * var(--pt-glow, 0.72))),
+    0 18px 40px -20px rgba(162, 28, 175, calc(0.2 + 0.18 * var(--pt-glow, 0.72)));
+}
+
+html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-sheet,
+html[data-appearance="light"] .ptheme-synthwave-grid .pv2-card > .rounded-t-\[28px\] {
+  background-color: rgba(255, 250, 255, 0.9) !important;
+  background-image:
+    radial-gradient(
+      circle at 10% 8%,
+      rgba(16, 185, 129, calc(0.15 * var(--pt-card-depth, 0.78))),
+      transparent 52%
+    ),
+    linear-gradient(
+      155deg,
+      rgba(236, 253, 245, 0.75) 0%,
+      rgba(250, 245, 255, 0.92) 48%,
+      rgba(253, 242, 248, 0.94) 100%
+    );
+  border-top-color: rgba(8, 145, 178, calc(0.32 + 0.22 * var(--pt-glow, 0.72))) !important;
+}
+
+html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-stat-strip {
+  border-color: var(--divider);
+}
+
+html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-status-pill,
+html[data-appearance="light"] .ptheme-synthwave-grid .pv2-chip {
+  background-color: rgba(236, 253, 245, 0.92);
+  border-color: rgba(21, 128, 61, 0.35);
+  color: #14532d;
+}
+
+html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-avatar-wrap {
+  box-shadow: 0 0 calc(8px + 10px * var(--pt-glow, 0.72)) rgba(190, 24, 93, 0.28);
+}
+
+/* ──────────────────────────────────────────────────────────────────────────────
+   2. OBSIDIAN TRIBAL — Light (Alabaster Tribal Ink)
+   ────────────────────────────────────────────────────────────────────────────── */
+html[data-appearance="light"] .ptheme-obsidian-tribal {
+  --surface-card: rgba(252, 251, 249, 0.92);
+  --surface-inset: rgba(242, 240, 236, 0.94);
+  --border-subtle: rgba(24, 24, 27, 0.14);
+  --border-control: rgba(24, 24, 27, 0.32);
+  --divider: rgba(24, 24, 27, 0.11);
+  --accent-fill: #be123c;
+  --accent-fill-hover: #9f1239;
+  --accent-text: #be123c;
+  --on-accent: #ffffff;
+  --text-primary: #18181b;
+  --text-secondary: #3f3f46;
+  --text-muted: #52525b;
+  --status-success: #047857;
+  --progress-track: rgba(24, 24, 27, 0.1);
+  --progress-fill: #be123c;
+  --focus-ring: #be123c;
+  color: var(--text-primary);
+}
+
+html[data-appearance="light"] .ptheme-obsidian-tribal .pv2-card,
+html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-board-card {
+  background-color: var(--surface-card);
+  background-image:
+    linear-gradient(to right, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
+    linear-gradient(to bottom, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
+    linear-gradient(to left, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
+    linear-gradient(to bottom, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
+    linear-gradient(to right, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
+    linear-gradient(to top, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
+    linear-gradient(to left, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
+    linear-gradient(to top, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
+    linear-gradient(
+      215deg,
+      rgba(255, 255, 255, calc(0.75 * var(--pt-card-depth, 0.8))) 0%,
+      rgba(244, 244, 245, 0.72) 40%,
+      rgba(236, 234, 230, 0.92) 100%
+    );
+  border-color: rgba(24, 24, 27, calc(0.12 + 0.08 * var(--pt-tone, 0.5)));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 18px 36px -20px rgba(24, 24, 27, 0.22);
+}
+
+html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-sheet,
+html[data-appearance="light"] .ptheme-obsidian-tribal .pv2-card > .rounded-t-\[28px\] {
+  background-color: rgba(250, 249, 247, 0.95) !important;
+  background-image: linear-gradient(
+    220deg,
+    rgba(255, 255, 255, calc(0.8 * var(--pt-card-depth, 0.8))) 0%,
+    rgba(242, 240, 236, 0.96) 60%
+  );
+  border-top-color: rgba(24, 24, 27, 0.18) !important;
+}
+
+html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-stat-strip {
+  border-color: var(--divider);
+}
+
+html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-status-pill,
+html[data-appearance="light"] .ptheme-obsidian-tribal .pv2-chip {
+  background-color: rgba(255, 241, 242, 0.94);
+  border-color: rgba(190, 18, 60, 0.34);
+  color: #9f1239;
+}
+
+html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-avatar-wrap {
+  box-shadow: 0 0 calc(6px + 8px * var(--pt-glow, 0.6)) rgba(190, 18, 60, 0.2);
+}
+
+/* ──────────────────────────────────────────────────────────────────────────────
+   3. NEO-TOKYO KITSUNE — Light (Cyber Paper HUD)
+   ────────────────────────────────────────────────────────────────────────────── */
+html[data-appearance="light"] .ptheme-neotokyo-kitsune {
+  --surface-card: rgba(248, 250, 253, 0.88);
+  --surface-inset: rgba(238, 243, 250, 0.92);
+  --border-subtle: rgba(15, 23, 42, 0.14);
+  --border-control: rgba(2, 132, 199, 0.45);
+  --divider: rgba(15, 23, 42, 0.11);
+  --accent-fill: #e11d48;
+  --accent-fill-hover: #be123c;
+  --accent-text: #0369a1;
+  --on-accent: #ffffff;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --status-success: #0f766e;
+  --progress-track: rgba(15, 23, 42, 0.1);
+  --progress-fill: #e11d48;
+  --focus-ring: #0284c7;
+  color: var(--text-primary);
+}
+
+html[data-appearance="light"] .ptheme-neotokyo-kitsune .pv2-card,
+html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-board-card {
+  background-color: var(--surface-card);
+  background-image:
+    linear-gradient(to right, rgba(2, 132, 199, 0.82), rgba(2, 132, 199, 0.82)),
+    linear-gradient(to bottom, rgba(2, 132, 199, 0.82), rgba(2, 132, 199, 0.82)),
+    linear-gradient(to left, rgba(51, 65, 85, 0.55), rgba(51, 65, 85, 0.55)),
+    linear-gradient(to bottom, rgba(51, 65, 85, 0.55), rgba(51, 65, 85, 0.55)),
+    linear-gradient(to right, rgba(51, 65, 85, 0.55), rgba(51, 65, 85, 0.55)),
+    linear-gradient(to top, rgba(51, 65, 85, 0.55), rgba(51, 65, 85, 0.55)),
+    linear-gradient(to left, rgba(2, 132, 199, 0.82), rgba(2, 132, 199, 0.82)),
+    linear-gradient(to top, rgba(2, 132, 199, 0.82), rgba(2, 132, 199, 0.82)),
+    radial-gradient(
+      circle at 14% 16%,
+      rgba(225, 29, 72, calc(0.12 * var(--pt-card-depth, 0.76) * (0.65 + 0.55 * var(--pt-tone, 0.52)))),
+      transparent 56%
+    ),
+    radial-gradient(
+      circle at 86% 84%,
+      rgba(2, 132, 199, calc(0.1 * var(--pt-card-depth, 0.76))),
+      transparent 62%
+    );
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 18px 36px -20px rgba(2, 132, 199, calc(0.16 + 0.14 * var(--pt-glow, 0.75)));
+}
+
+html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-sheet,
+html[data-appearance="light"] .ptheme-neotokyo-kitsune .pv2-card > .rounded-t-\[28px\] {
+  background-color: rgba(248, 250, 253, 0.92) !important;
+  background-image:
+    radial-gradient(
+      circle at 18% 12%,
+      rgba(225, 29, 72, calc(0.1 * var(--pt-card-depth, 0.76))),
+      transparent 54%
+    ),
+    linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.9) 0%,
+      rgba(238, 242, 248, 0.94) 100%
+    );
+  border-top-color: rgba(2, 132, 199, calc(0.3 + 0.22 * var(--pt-glow, 0.75))) !important;
+}
+
+html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-stat-strip {
+  border-color: var(--divider);
+}
+
+html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-status-pill,
+html[data-appearance="light"] .ptheme-neotokyo-kitsune .pv2-chip {
+  background-color: rgba(240, 249, 255, 0.94);
+  border-color: rgba(2, 132, 199, 0.36);
+  color: #075985;
+}
+
+html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-avatar-wrap {
+  box-shadow: 0 0 calc(6px + 9px * var(--pt-glow, 0.75)) rgba(2, 132, 199, 0.22);
+}
+
 /* ──────────────────────────────────────────────────────────────────────────────
    REDUCED MOTION
    ────────────────────────────────────────────────────────────────────────────── */
