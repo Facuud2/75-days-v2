@@ -59,6 +59,7 @@ export default function LogMealModal(props: LogMealModalProps) {
 function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealType }: Omit<LogMealModalProps, 'isOpen'>) {
     const [activeTab, setActiveTab] = useState<Tab>(initialTab ?? 'AI');
     const [aiStage, setAiStage] = useState<AnalyzerStage>('CAMERA');
+    const [aiStageFullscreen, setAiStageFullscreen] = useState(true);
     const [step, setStep] = useState<Step>('MAIN');
     const [mealType, setMealType] = useState<MealType>(() => initialMealType ?? inferDefaultMealType());
     const [mealTime, setMealTime] = useState<string>(() =>
@@ -413,11 +414,7 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
     const isAiFullscreen =
         step === 'MAIN' &&
         activeTab === 'AI' &&
-        (aiStage === 'CAMERA' ||
-            aiStage === 'ANALYZING' ||
-            aiStage === 'TRAY' ||
-            aiStage === 'PREPARING' ||
-            aiStage === 'CONFIRMED');
+        aiStageFullscreen;
 
     const fullscreenAriaLabel =
         aiStage === 'ANALYZING'
@@ -508,6 +505,7 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
                                         } else {
                                             setActiveTab('AI');
                                             setAiStage('CAMERA');
+                                            setAiStageFullscreen(true);
                                         }
                                     }}
                                     className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
@@ -531,7 +529,9 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
                                                     ? 'Editar comida'
                                                     : aiStage === 'TEXT_INPUT'
                                                         ? 'Describir comida'
-                                                        : 'Registrar Comida'
+                                                        : aiStage === 'ANALYZING'
+                                                            ? 'Analizando comida'
+                                                            : 'Registrar Comida'
                                         : editingCustomFoodId
                                             ? 'Editar Plato Personalizado'
                                             : 'Crear Plato Personalizado'}
@@ -570,7 +570,12 @@ function LogMealModalContent({ onClose, onSaved, date, initialTab, initialMealTy
                                         setHasEditedTime(true);
                                     }}
                                     dailyProgress={dailyProgressSnapshot}
-                                    onStageChange={setAiStage}
+                                    onStageChange={(nextStage, meta) => {
+                                        setAiStage(nextStage);
+                                        if (meta) {
+                                            setAiStageFullscreen(meta.isFullscreen);
+                                        }
+                                    }}
                                     onClose={onClose}
                                     onOpenCustomMeals={() => setActiveTab('CUSTOM')}
                                     onOpenManualMeal={() => setActiveTab('MANUAL')}

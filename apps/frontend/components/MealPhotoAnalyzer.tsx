@@ -56,7 +56,7 @@ interface MealPhotoAnalyzerProps {
   onMealTypeChange: (mealType: MealTypeOption) => void;
   onMealTimeChange?: (time: string) => void;
   dailyProgress?: DailyProgressSnapshot;
-  onStageChange?: (stage: AnalyzerStage) => void;
+  onStageChange?: (stage: AnalyzerStage, meta?: { isFullscreen: boolean }) => void;
   onClose?: () => void;
   onOpenCustomMeals?: () => void;
   onOpenManualMeal?: () => void;
@@ -117,13 +117,20 @@ export default function MealPhotoAnalyzer({
   const { systemIngredients, fetchCatalogIfNeeded } = useHealthStore();
   const recorder = useVoiceRecorder();
 
-  const setStage = useCallback(
-    (next: AnalyzerStage) => {
-      setStageInternal(next);
-      onStageChange?.(next);
-    },
-    [onStageChange]
-  );
+  const isFullscreenStage =
+    stage === 'CAMERA' ||
+    stage === 'TRAY' ||
+    stage === 'PREPARING' ||
+    stage === 'CONFIRMED' ||
+    (stage === 'ANALYZING' && Boolean(capturedImage));
+
+  const setStage = useCallback((next: AnalyzerStage) => {
+    setStageInternal(next);
+  }, []);
+
+  useEffect(() => {
+    onStageChange?.(stage, { isFullscreen: isFullscreenStage });
+  }, [stage, isFullscreenStage, onStageChange]);
 
   useEffect(() => {
     void fetchCatalogIfNeeded();

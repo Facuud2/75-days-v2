@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -97,6 +97,7 @@ export default function CustomizeProfileSheet({
   const [previewItem, setPreviewItem] = useState<CosmeticCatalogItem | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const listScrollRef = useRef<HTMLDivElement>(null);
   const { openUpgrade } = usePlan();
   const appearance = useResolvedAppearance();
   const setColorPalette = useThemeStore((s) => s.setColorPalette);
@@ -347,7 +348,6 @@ export default function CustomizeProfileSheet({
         pinnedAchievementCodes: nextPins,
       });
       onCosmeticsUpdated(updated);
-      toast.success(exists ? 'Insignia quitada.' : 'Insignia fijada en tu perfil.');
     } catch (error: any) {
       toast.error(error?.message || 'No pudimos actualizar tu vitrina.');
     } finally {
@@ -389,10 +389,16 @@ export default function CustomizeProfileSheet({
       onClose={onClose}
       title="Personalizar perfil y Tienda"
       description="Usá tus Puntos de Constancia sin perder tu nivel."
+      disableBodyScroll
     >
-      <div className="space-y-4">
-        {/* Barra de saldo y nivel */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5" style={{ backgroundColor: 'var(--surface-inset)', borderColor: 'var(--border-subtle)' }}>
+      <div className="flex min-h-0 flex-1 flex-col">
+        {/* Sección fija superior: saldo, preview en vivo y tabs */}
+        <div
+          className="shrink-0 space-y-2.5 border-b pb-2.5"
+          style={{ borderColor: 'var(--divider)' }}
+        >
+          {/* Barra de saldo y nivel */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2" style={{ backgroundColor: 'var(--surface-inset)', borderColor: 'var(--border-subtle)' }}>
           <div className="flex items-center gap-2">
             <Coins size={16} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
             <span className="pv2-num text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
@@ -422,7 +428,7 @@ export default function CustomizeProfileSheet({
           {previewThemeDef && previewThemeConfig
             ? previewThemeDef.renderBackdrop(previewThemeConfig, appearance)
             : null}
-          <div className="relative z-10 h-20 w-full overflow-hidden">
+          <div className="relative z-10 h-14 w-full overflow-hidden sm:h-20">
             {previewEquipped.banner !== 'none' ? (
               <ProfileBannerArt banner={previewEquipped.banner} />
             ) : bannerUrl ? (
@@ -442,7 +448,7 @@ export default function CustomizeProfileSheet({
             )}
           </div>
           <div
-            className="ptheme-sheet relative z-10 -mt-7 flex flex-col items-center rounded-t-2xl border-t px-4 pb-4 text-center"
+            className="ptheme-sheet relative z-10 -mt-6 flex flex-col items-center rounded-t-2xl border-t px-3.5 pb-3 text-center sm:-mt-7 sm:px-4 sm:pb-4"
             style={{
               backgroundColor: 'var(--surface-card)',
               borderColor: 'var(--border-subtle)',
@@ -497,6 +503,9 @@ export default function CustomizeProfileSheet({
                 onClick={() => {
                   setActiveTab(tab.id);
                   setPreviewItem(null);
+                  if (listScrollRef.current) {
+                    listScrollRef.current.scrollTop = 0;
+                  }
                 }}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors"
                 style={{
@@ -511,8 +520,13 @@ export default function CustomizeProfileSheet({
             );
           })}
         </div>
+        </div>
 
-        {/* Contenido de la pestaña */}
+        {/* Contenido scrollable de la pestaña */}
+        <div
+          ref={listScrollRef}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3 pb-5"
+        >
         {activeTab === 'pins' ? (
           <div className="space-y-2.5">
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -913,6 +927,7 @@ export default function CustomizeProfileSheet({
             </div>
           </div>
         )}
+        </div>
       </div>
     </BottomSheet>
   );

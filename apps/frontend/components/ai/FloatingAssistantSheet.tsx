@@ -5,15 +5,23 @@ import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'moti
 import {
   AlertCircle,
   Check,
+  ChevronLeft,
+  ListChecks,
+  MessageCircle,
   Mic,
   RotateCcw,
   Send,
   Sparkles,
   X,
 } from 'lucide-react';
+import { format } from 'date-fns';
 import { usePathname } from 'next/navigation';
 import { useUIStore } from '@/store/useUIStore';
-import TaskRuleAssistant from '@/components/tasks/TaskRuleAssistant';
+import { useChallengeStore } from '@/store/useChallengeStore';
+import { useQuestStore } from '@/store/useQuestStore';
+import TaskRuleAssistant, {
+  type AssistantTarget,
+} from '@/components/tasks/TaskRuleAssistant';
 import {
   aiService,
   blobToBase64,
@@ -27,6 +35,81 @@ import {
   SHEET_EXIT_TRANSITION,
   shouldDismissSheet,
 } from '@/lib/motion/sheetPhysics';
+
+export type AssistantPath = 'topic' | 'general' | 'tasks';
+
+export interface AssistantStepRailItem {
+  number: 1 | 2 | 3;
+  label: string;
+  active: boolean;
+  completed: boolean;
+}
+
+export interface AssistantViewModel {
+  path: AssistantPath;
+  step: 1 | 2 | 3;
+  showBackButton: boolean;
+  showGeneralComposer: boolean;
+  showResetChatButton: boolean;
+  subtitle: string;
+  rail: AssistantStepRailItem[];
+}
+
+export function resolveAssistantViewModel(params: {
+  path: AssistantPath;
+  hasSelectedTask: boolean;
+  messageCount: number;
+}): AssistantViewModel {
+  const { path, hasSelectedTask, messageCount } = params;
+
+  if (path === 'general') {
+    return {
+      path,
+      step: 2,
+      showBackButton: true,
+      showGeneralComposer: true,
+      showResetChatButton: messageCount > 0,
+      subtitle: 'Conversación con tus datos de hoy',
+      rail: [
+        { number: 1, label: 'Tema', active: false, completed: true },
+        { number: 2, label: 'Chat', active: true, completed: false },
+      ],
+    };
+  }
+
+  if (path === 'tasks') {
+    const step: 2 | 3 = hasSelectedTask ? 3 : 2;
+    return {
+      path,
+      step,
+      showBackButton: true,
+      showGeneralComposer: false,
+      showResetChatButton: false,
+      subtitle: hasSelectedTask
+        ? 'Diagnóstico y ajuste de regla'
+        : 'Reglas y conteo de tareas',
+      rail: [
+        { number: 1, label: 'Tema', active: false, completed: true },
+        { number: 2, label: 'Tarea', active: step === 2, completed: step === 3 },
+        { number: 3, label: 'Ajuste', active: step === 3, completed: false },
+      ],
+    };
+  }
+
+  return {
+    path: 'topic',
+    step: 1,
+    showBackButton: false,
+    showGeneralComposer: false,
+    showResetChatButton: false,
+    subtitle: 'Basado en tus datos de hoy',
+    rail: [
+      { number: 1, label: 'Tema', active: true, completed: false },
+      { number: 2, label: 'Tarea', active: false, completed: false },
+      { number: 3, label: 'Ajuste', active: false, completed: false },
+    ],
+  };
+}
 
 interface ChatMessage {
   id: string;
@@ -89,13 +172,35 @@ export default function FloatingAssistantSheet() {
   const aiAssistantMode = useUIStore((s) => s.aiAssistantMode);
   const aiTaskRuleTarget = useUIStore((s) => s.aiTaskRuleTarget);
   const setAiAssistantMode = useUIStore((s) => s.setAiAssistantMode);
+  const openTaskRuleAssistant = useUIStore((s) => s.openTaskRuleAssistant);
   const closeAiAssistant = useUIStore((s) => s.closeAiAssistant);
+
+  const todayStr = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
+  const logs = useChallengeStore((s) => s.logs);
+  const periodGoals = useChallengeStore((s) => s.periodGoals);
+  const quests = useQuestStore((s) => s.quests);
+
+  const activeTasksCount = useMemo(() => {
+    const dailyCount = logs[todayStr]?.goals?.length ?? 0;
+    const periodCount = periodGoals.length;
+    const sidequestCount = quests.reduce(
+      (sum, quest) => sum + (quest.currentRun?.tasks?.length ?? 0),
+      0
+    );
+    return dailyCount + periodCount + sidequestCount;
+  }, [logs, todayStr, periodGoals, quests]);
+
+  const [activePath, setActivePath] = useState<AssistantPath>('topic');
+  const [selectedTaskTarget, setSelectedTaskTarget] =
+    useState<AssistantTarget | null>(null);
+  const [taskResetSignal, setTaskResetSignal] = useState(0);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const wasOpenRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -121,11 +226,53 @@ export default function FloatingAssistantSheet() {
     [pathname]
   );
 
+  // Sincroniza apertura/cierre y deep-links desde useUIStore.
+  useEffect(() => {
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      setActivePath('topic');
+      setSelectedTaskTarget(null);
+      return;
+    }
+
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      if (aiTaskRuleTarget) {
+        setActivePath('tasks');
+        setSelectedTaskTarget(aiTaskRuleTarget);
+      } else if (aiAssistantMode === 'tasks') {
+        setActivePath('tasks');
+        setSelectedTaskTarget(null);
+      } else {
+        setActivePath('topic');
+        setSelectedTaskTarget(null);
+      }
+      return;
+    }
+
+    if (aiTaskRuleTarget) {
+      setActivePath('tasks');
+      setSelectedTaskTarget(aiTaskRuleTarget);
+    }
+  }, [isOpen, aiAssistantMode, aiTaskRuleTarget]);
+
+  const viewModel = useMemo(
+    () =>
+      resolveAssistantViewModel({
+        path: activePath,
+        hasSelectedTask: selectedTaskTarget !== null,
+        messageCount: messages.length,
+      }),
+    [activePath, selectedTaskTarget, messages.length]
+  );
+
   // Scroll al final cuando llegan mensajes o aparece el estado "pensando"
   useEffect(() => {
-    if (!isOpen) return;
-    messagesEndRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' });
-  }, [isOpen, messages, isSending, reduceMotion]);
+    if (!isOpen || activePath !== 'general') return;
+    messagesEndRef.current?.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+    });
+  }, [isOpen, activePath, messages, isSending, reduceMotion]);
 
   // Cierre con Escape
   useEffect(() => {
@@ -135,13 +282,14 @@ export default function FloatingAssistantSheet() {
         if (isRecordingVoice) {
           cancelRecording();
         } else {
+          setAiAssistantMode('coach');
           closeAiAssistant();
         }
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isRecordingVoice, cancelRecording, closeAiAssistant]);
+  }, [isOpen, isRecordingVoice, cancelRecording, setAiAssistantMode, closeAiAssistant]);
 
   // Limpiar abort controller si se desmonta
   useEffect(() => {
@@ -300,8 +448,46 @@ export default function FloatingAssistantSheet() {
 
   const handleClose = useCallback(() => {
     if (isRecordingVoice) cancelRecording();
+    setAiAssistantMode('coach');
     closeAiAssistant();
-  }, [isRecordingVoice, cancelRecording, closeAiAssistant]);
+  }, [isRecordingVoice, cancelRecording, setAiAssistantMode, closeAiAssistant]);
+
+  const handleChooseTasks = useCallback(() => {
+    setAiAssistantMode('tasks');
+    setSelectedTaskTarget(null);
+    setActivePath('tasks');
+  }, [setAiAssistantMode]);
+
+  const handleChooseGeneral = useCallback(() => {
+    setAiAssistantMode('coach');
+    setActivePath('general');
+  }, [setAiAssistantMode]);
+
+  const handleBack = useCallback(() => {
+    if (activePath === 'general') {
+      if (isRecordingVoice) cancelRecording();
+      setActivePath('topic');
+      setAiAssistantMode('coach');
+      return;
+    }
+    if (activePath === 'tasks') {
+      if (selectedTaskTarget !== null) {
+        setSelectedTaskTarget(null);
+        openTaskRuleAssistant(null);
+        setTaskResetSignal((count) => count + 1);
+      } else {
+        setActivePath('topic');
+        setAiAssistantMode('coach');
+      }
+    }
+  }, [
+    activePath,
+    isRecordingVoice,
+    cancelRecording,
+    selectedTaskTarget,
+    openTaskRuleAssistant,
+    setAiAssistantMode,
+  ]);
 
   const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -312,6 +498,9 @@ export default function FloatingAssistantSheet() {
 
   const enterTransition = reduceMotion ? REDUCED_MOTION_TRANSITION : SHEET_ENTER_SPRING;
   const exitTransition = reduceMotion ? REDUCED_MOTION_TRANSITION : SHEET_EXIT_TRANSITION;
+  const stepTransition = reduceMotion
+    ? { duration: 0.08 }
+    : { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const };
 
   const latestAssistantId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -374,288 +563,399 @@ export default function FloatingAssistantSheet() {
               <span className="h-1 w-10 rounded-full bg-[var(--border-control)]" />
             </div>
 
-            {/* Header */}
-            <header className="flex flex-col gap-2.5 border-b border-[var(--divider)] px-4 py-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    aria-hidden="true"
-                    className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--accent-fill)]/35 bg-[var(--surface-inset)]"
-                  >
-                    <Sparkles className="h-4 w-4 text-[var(--accent-text)]" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h2 className="truncate text-[15px] font-semibold leading-tight text-[var(--text-primary)]">
-                        {aiAssistantMode === 'tasks' ? 'Ajustar tareas' : 'Coach IA'}
-                      </h2>
-                      <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
-                        {routePill}
-                      </span>
-                    </div>
-                    <p className="truncate text-[11px] text-[var(--text-muted)]">
-                      {aiAssistantMode === 'tasks'
-                        ? 'Reglas y conteo de tareas'
-                        : 'Basado en tus datos de hoy'}
-                    </p>
+            {/* Unified Single-Row Header */}
+            <header className="flex items-center justify-between gap-2 border-b border-[var(--divider)] px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  aria-hidden="true"
+                  className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--accent-fill)]/35 bg-[var(--surface-inset)]"
+                >
+                  <Sparkles className="h-4 w-4 text-[var(--accent-text)]" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="truncate text-[15px] font-semibold leading-tight text-[var(--text-primary)]">
+                      Coach IA
+                    </h2>
+                    <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                      {routePill}
+                    </span>
                   </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  {aiAssistantMode === 'coach' && messages.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleResetChat}
-                      aria-label="Nueva charla"
-                      title="Nueva charla"
-                      className="inline-flex h-10 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Nueva</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    aria-label="Cerrar Coach IA"
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
+                  <p className="truncate text-[11px] text-[var(--text-muted)]">
+                    {viewModel.subtitle}
+                  </p>
                 </div>
               </div>
 
-              {/* Segmented Mode Switcher */}
-              <div
-                role="tablist"
-                aria-label="Modo del asistente"
-                className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-1"
-              >
+              <div className="flex shrink-0 items-center gap-1">
+                {viewModel.showResetChatButton && (
+                  <button
+                    type="button"
+                    onClick={handleResetChat}
+                    aria-label="Nueva charla"
+                    title="Nueva charla"
+                    className="inline-flex h-10 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Nueva</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={aiAssistantMode === 'coach'}
-                  onClick={() => setAiAssistantMode('coach')}
-                  className={`min-h-8 cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
-                    aiAssistantMode === 'coach'
-                      ? 'bg-[var(--surface-raised)] text-[var(--text-primary)] shadow-sm'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
+                  onClick={handleClose}
+                  aria-label="Cerrar Coach IA"
+                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                 >
-                  Coach IA
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={aiAssistantMode === 'tasks'}
-                  onClick={() => setAiAssistantMode('tasks')}
-                  className={`min-h-8 cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
-                    aiAssistantMode === 'tasks'
-                      ? 'bg-[var(--surface-raised)] text-[var(--text-primary)] shadow-sm'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  Ajustar tareas
+                  <X className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
             </header>
 
-            {aiAssistantMode === 'tasks' ? (
-              <TaskRuleAssistant
-                embedded
-                open={isOpen}
-                initialTarget={aiTaskRuleTarget}
-                onClose={handleClose}
-              />
-            ) : (
-              <>
-
-            {/* Body / Messages */}
-            <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3.5">
-              {messages.length === 0 ? (
-                <div className="flex h-full flex-col justify-between gap-4 py-2">
-                  <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)]/70 p-3.5">
-                    <p className="text-sm font-medium text-[var(--text-primary)]">
-                      ¿En qué te doy una mano hoy?
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-                      Veo tu avance del reto, comidas, macros, agua y entrenamientos. Escribime o mandame un audio corto.
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Sugerencias rápidas
-                    </p>
-                    <div className="flex flex-col gap-2">
-                      {emptyPrompts.map((prompt) => (
-                        <button
-                          key={prompt}
-                          type="button"
-                          onClick={() => void sendTextMessage(prompt)}
-                          disabled={isSending}
-                          className="min-h-11 w-full cursor-pointer rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-left text-[13px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-fill)] hover:bg-[var(--surface-raised)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                        >
-                          {prompt}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+            {/* Step Rail */}
+            <nav
+              aria-label="Pasos del asistente"
+              data-testid="assistant-step-rail"
+              className="flex min-h-10 items-center justify-between gap-2 border-b border-[var(--divider)] px-4 py-2"
+            >
+              {viewModel.showBackButton ? (
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  data-testid="assistant-back-button"
+                  className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Volver</span>
+                </button>
               ) : (
-                <>
-                  {messages.map((msg) => {
-                    const isUser = msg.role === 'user';
-                    const showSuggested =
-                      !isUser &&
-                      msg.id === latestAssistantId &&
-                      !isSending &&
-                      msg.suggestedPrompts &&
-                      msg.suggestedPrompts.length > 0;
+                <span aria-hidden="true" className="w-1" />
+              )}
 
-                    return (
-                      <div key={msg.id} className="space-y-2">
-                        <div
-                          className={`flex ${
-                            isUser ? 'justify-end' : 'justify-start'
-                          }`}
-                        >
-                          <div
-                            className={`max-w-[86%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed ${
-                              isUser
-                                ? 'rounded-br-md bg-[var(--accent-fill)] text-[var(--on-accent)]'
-                                : 'rounded-bl-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-primary)]'
-                            }`}
-                          >
-                            {msg.text}
-                          </div>
+              <ol
+                className={`flex items-center gap-2 ${
+                  viewModel.showBackButton ? 'justify-end' : 'mx-auto justify-center'
+                }`}
+              >
+                {viewModel.rail.map((item, idx) => (
+                  <li key={item.label} className="inline-flex items-center gap-2">
+                    {idx > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="h-px w-4 bg-[var(--divider)]"
+                      />
+                    )}
+                    <span
+                      aria-current={item.active ? 'step' : undefined}
+                      className={`inline-flex items-center gap-1.5 text-[11px] tabular-nums transition-colors ${
+                        item.active
+                          ? 'font-semibold text-[var(--text-primary)]'
+                          : item.completed
+                            ? 'font-medium text-[var(--text-muted)]'
+                            : 'font-medium text-[var(--text-muted)] opacity-55'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          item.active
+                            ? 'bg-[var(--accent-fill)]'
+                            : item.completed
+                              ? 'bg-[var(--accent-text)]/60'
+                              : 'bg-[var(--border-control)]'
+                        }`}
+                      />
+                      <span>
+                        {item.number} {item.label}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+
+              {!viewModel.showBackButton && <span aria-hidden="true" className="w-1" />}
+            </nav>
+
+            {/* Scene Body */}
+            <AnimatePresence mode="wait" initial={false}>
+              {activePath === 'topic' && (
+                <motion.div
+                  key="step-topic"
+                  data-testid="assistant-step-topic"
+                  initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                  transition={stepTransition}
+                  className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--accent-text)]/30 bg-[var(--accent-fill)]/12 text-[var(--accent-text)]"
+                  >
+                    <Sparkles className="h-5 w-5" />
+                  </span>
+
+                  <h3 className="mt-5 text-[18px] font-semibold leading-[1.3] tracking-[-0.015em] text-[var(--text-primary)]">
+                    ¿Sobre qué querés hablar?
+                  </h3>
+                  <p className="mt-1.5 max-w-[260px] text-[13px] leading-relaxed text-[var(--text-muted)]">
+                    Elegí un camino para seguir paso a paso en este mismo lugar.
+                  </p>
+
+                  <div className="mt-6 flex w-full flex-col items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleChooseTasks}
+                      data-testid="assistant-pill-tasks"
+                      className="inline-flex min-h-12 min-w-[248px] max-w-full cursor-pointer items-center justify-center gap-2.5 rounded-full border border-[var(--accent-fill)]/50 bg-[var(--surface-inset)] px-5 py-3 text-[13.5px] font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-fill)] hover:bg-[var(--surface-card)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                    >
+                      <ListChecks
+                        className="h-4 w-4 shrink-0 text-[var(--accent-text)]"
+                        aria-hidden="true"
+                      />
+                      <span>Consultar sobre tareas</span>
+                      {activeTasksCount > 0 && (
+                        <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--accent-fill)]/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--accent-text)]">
+                          {activeTasksCount}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleChooseGeneral}
+                      data-testid="assistant-pill-general"
+                      className="inline-flex min-h-12 min-w-[248px] max-w-full cursor-pointer items-center justify-center gap-2.5 rounded-full border border-[var(--border-control)] bg-[var(--surface-inset)] px-5 py-3 text-[13.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-fill)] hover:bg-[var(--surface-card)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                    >
+                      <MessageCircle
+                        className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
+                        aria-hidden="true"
+                      />
+                      <span>Consultas generales</span>
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+
+              {activePath === 'tasks' && (
+                <motion.div
+                  key="step-tasks"
+                  initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                  transition={stepTransition}
+                  className="flex min-h-0 flex-1 flex-col"
+                >
+                  <TaskRuleAssistant
+                    embedded
+                    open={isOpen}
+                    initialTarget={aiTaskRuleTarget}
+                    onTargetChange={setSelectedTaskTarget}
+                    resetSignal={taskResetSignal}
+                    onClose={handleClose}
+                  />
+                </motion.div>
+              )}
+
+              {activePath === 'general' && (
+                <motion.div
+                  key="step-general"
+                  data-testid="assistant-step-general"
+                  initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                  transition={stepTransition}
+                  className="flex min-h-0 flex-1 flex-col"
+                >
+                  {/* Messages */}
+                  <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3.5">
+                    {messages.length === 0 ? (
+                      <div className="flex min-h-full flex-col justify-center gap-5 py-2">
+                        <div className="text-center">
+                          <p className="text-[15px] font-semibold text-[var(--text-primary)]">
+                            Preguntame lo que necesites
+                          </p>
+                          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                            Veo tu avance del reto, comidas, macros, agua y entrenamientos. Escribime o mandame un audio.
+                          </p>
                         </div>
 
-                        {showSuggested && (
-                          <div className="flex flex-wrap gap-1.5 pl-1">
-                            {msg.suggestedPrompts!.map((chip) => (
-                              <button
-                                key={chip}
-                                type="button"
-                                onClick={() => void sendTextMessage(chip)}
-                                className="min-h-9 cursor-pointer rounded-full border border-[var(--border-control)] bg-[var(--surface-raised)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-fill)] hover:text-[var(--accent-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                        <div className="flex flex-col gap-2">
+                          {emptyPrompts.map((prompt) => (
+                            <button
+                              key={prompt}
+                              type="button"
+                              onClick={() => void sendTextMessage(prompt)}
+                              disabled={isSending}
+                              className="min-h-11 w-full cursor-pointer rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-2.5 text-left text-[13px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-fill)] hover:bg-[var(--surface-card)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                            >
+                              {prompt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {messages.map((msg) => {
+                          const isUser = msg.role === 'user';
+                          const showSuggested =
+                            !isUser &&
+                            msg.id === latestAssistantId &&
+                            !isSending &&
+                            msg.suggestedPrompts &&
+                            msg.suggestedPrompts.length > 0;
+
+                          return (
+                            <div key={msg.id} className="space-y-2">
+                              <div
+                                className={`flex ${
+                                  isUser ? 'justify-end' : 'justify-start'
+                                }`}
                               >
-                                {chip}
-                              </button>
-                            ))}
+                                <div
+                                  className={`max-w-[86%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed ${
+                                    isUser
+                                      ? 'rounded-br-md bg-[var(--accent-fill)] text-[var(--on-accent)]'
+                                      : 'rounded-bl-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-primary)]'
+                                  }`}
+                                >
+                                  {msg.text}
+                                </div>
+                              </div>
+
+                              {showSuggested && (
+                                <div className="flex flex-wrap gap-1.5 pl-1">
+                                  {msg.suggestedPrompts!.map((chip) => (
+                                    <button
+                                      key={chip}
+                                      type="button"
+                                      onClick={() => void sendTextMessage(chip)}
+                                      className="min-h-9 cursor-pointer rounded-full border border-[var(--border-control)] bg-[var(--surface-raised)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-fill)] hover:text-[var(--accent-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                                    >
+                                      {chip}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        {isSending && (
+                          <div className="flex justify-start">
+                            <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-xs text-[var(--text-muted)]">
+                              <Sparkles
+                                className="h-3.5 w-3.5 animate-pulse text-[var(--accent-text)]"
+                                aria-hidden="true"
+                              />
+                              <span>Analizando tu día…</span>
+                            </div>
                           </div>
                         )}
-                      </div>
-                    );
-                  })}
+                      </>
+                    )}
 
-                  {isSending && (
-                    <div className="flex justify-start">
-                      <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-xs text-[var(--text-muted)]">
-                        <Sparkles className="h-3.5 w-3.5 animate-pulse text-[var(--accent-text)]" />
-                        <span>Analizando tu día...</span>
+                    {(errorMessage || voiceErrorMessage) && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 rounded-2xl border border-[var(--status-danger)]/35 bg-[var(--status-danger)]/10 px-3 py-2.5 text-xs text-[var(--status-danger)]"
+                      >
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span className="flex-1">{errorMessage || voiceErrorMessage}</span>
                       </div>
-                    </div>
+                    )}
+
+                    <div ref={messagesEndRef} />
+                  </div>
+
+                  {/* General Chat Composer — ONLY rendered in Consultas generales */}
+                  {viewModel.showGeneralComposer && (
+                    <footer
+                      data-testid="assistant-general-composer"
+                      className="border-t border-[var(--divider)] bg-[var(--surface-raised)] px-3 py-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))]"
+                    >
+                      {isRecordingVoice ? (
+                        <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--accent-fill)]/40 bg-[var(--surface-inset)] px-2.5 py-1.5">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <VoiceOrb
+                              size="sm"
+                              isRecording
+                              isSpeaking={isSpeaking}
+                              subscribeAudioMetrics={subscribeAudioMetrics}
+                            />
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                                {voiceStatus === 'requesting-permission'
+                                  ? 'Activando micrófono…'
+                                  : isSpeaking
+                                    ? 'Escuchando…'
+                                    : 'Grabando audio'}
+                              </p>
+                              <p className="text-[11px] tabular-nums text-[var(--text-muted)]">
+                                {formatRecordingTimer(elapsedSeconds)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleCancelVoice}
+                              aria-label="Cancelar grabación"
+                              className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-[var(--border-control)] bg-[var(--surface-raised)] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                            >
+                              <X className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSendVoice()}
+                              disabled={voiceStatus === 'requesting-permission'}
+                              aria-label="Enviar audio"
+                              className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)] transition-transform active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                            >
+                              <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleStartVoice()}
+                            disabled={isSending}
+                            aria-label="Grabar pregunta por voz"
+                            className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--border-control)] bg-[var(--surface-inset)] text-[var(--text-primary)] transition-colors hover:border-[var(--accent-fill)] hover:text-[var(--accent-text)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                          >
+                            <Mic className="h-4 w-4" aria-hidden="true" />
+                          </button>
+
+                          <textarea
+                            ref={textareaRef}
+                            rows={1}
+                            value={inputText}
+                            onChange={(e) => setInputText(e.target.value)}
+                            onKeyDown={handleTextareaKeyDown}
+                            placeholder="Preguntame sobre tu día…"
+                            aria-label="Mensaje para el Coach IA"
+                            disabled={isSending}
+                            className="max-h-24 min-h-11 flex-1 resize-none rounded-2xl border border-[var(--border-control)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-fill)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-fill)] disabled:opacity-60"
+                          />
+
+                          <button
+                            type="button"
+                            onClick={() => void sendTextMessage(inputText)}
+                            disabled={isSending || !inputText.trim()}
+                            aria-label="Enviar mensaje"
+                            className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)] transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                          >
+                            <Send className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </footer>
                   )}
-                </>
+                </motion.div>
               )}
-
-              {(errorMessage || voiceErrorMessage) && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-500 dark:text-rose-300"
-                >
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span className="flex-1">{errorMessage || voiceErrorMessage}</span>
-                </div>
-              )}
-
-              <div ref={messagesEndRef} />
-            </div>
-
-            {/* Composer */}
-            <footer className="border-t border-[var(--divider)] bg-[var(--surface-raised)] px-3 py-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))]">
-              {isRecordingVoice ? (
-                <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--accent-fill)]/40 bg-[var(--surface-inset)] px-2.5 py-1.5">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <VoiceOrb
-                      size="sm"
-                      isRecording
-                      isSpeaking={isSpeaking}
-                      subscribeAudioMetrics={subscribeAudioMetrics}
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[var(--text-primary)]">
-                        {voiceStatus === 'requesting-permission'
-                          ? 'Activando micrófono...'
-                          : isSpeaking
-                          ? 'Escuchando...'
-                          : 'Grabando audio'}
-                      </p>
-                      <p className="text-[11px] tabular-nums text-[var(--text-muted)]">
-                        {formatRecordingTimer(elapsedSeconds)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleCancelVoice}
-                      aria-label="Cancelar grabación"
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-control)] bg-[var(--surface-raised)] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSendVoice()}
-                      disabled={voiceStatus === 'requesting-permission'}
-                      aria-label="Enviar audio"
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)] shadow-sm transition-transform active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                    >
-                      <Check className="h-4 w-4" strokeWidth={2.5} />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleStartVoice()}
-                    disabled={isSending}
-                    aria-label="Grabar pregunta por voz"
-                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-control)] bg-[var(--surface-inset)] text-[var(--text-primary)] transition-colors hover:border-[var(--accent-fill)] hover:text-[var(--accent-text)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                  >
-                    <Mic className="h-4 w-4" />
-                  </button>
-
-                  <textarea
-                    ref={textareaRef}
-                    rows={1}
-                    value={inputText}
-                    onChange={(e) => setInputText(e.target.value)}
-                    onKeyDown={handleTextareaKeyDown}
-                    placeholder="Preguntame sobre tu día..."
-                    aria-label="Mensaje para el Coach IA"
-                    disabled={isSending}
-                    className="max-h-24 min-h-11 flex-1 resize-none rounded-2xl border border-[var(--border-control)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-fill)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-fill)] disabled:opacity-60"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => void sendTextMessage(inputText)}
-                    disabled={isSending || !inputText.trim()}
-                    aria-label="Enviar mensaje"
-                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)] transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-            </footer>
-              </>
-            )}
+            </AnimatePresence>
           </motion.section>
         </motion.div>
       )}

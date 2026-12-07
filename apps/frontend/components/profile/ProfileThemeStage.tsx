@@ -275,7 +275,6 @@ export default function ProfileThemeStage({
             onAvatar={NOOP}
             onOpenMembership={NOOP}
             onOpenProgression={NOOP}
-            onOpenCustomize={NOOP}
             onStatClick={NOOP}
           />
         </div>

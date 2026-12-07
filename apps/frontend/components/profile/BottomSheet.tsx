@@ -19,12 +19,21 @@ interface BottomSheetProps {
   description?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  disableBodyScroll?: boolean;
 }
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export default function BottomSheet({ open, onClose, title, description, children, footer }: BottomSheetProps) {
+export default function BottomSheet({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  disableBodyScroll = false,
+}: BottomSheetProps) {
   const titleId = useId();
   const descriptionId = useId();
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -152,7 +161,15 @@ export default function BottomSheet({ open, onClose, title, description, childre
               </button>
             </div>
 
-            <div className="pv2-sheet-body">{children}</div>
+            <div
+              className={
+                disableBodyScroll
+                  ? 'pv2-sheet-body flex flex-col !overflow-hidden !pb-0'
+                  : 'pv2-sheet-body'
+              }
+            >
+              {children}
+            </div>
 
             {footer ? <div className="pv2-sheet-footer">{footer}</div> : null}
           </motion.div>

@@ -63,35 +63,35 @@ export function MealScannerAnalyzing({
   const barY = useMotionValue(80);
   const rawVelocity = useVelocity(barY);
   const smoothVelocity = useSpring(rawVelocity, {
-    stiffness: 320,
-    damping: 28,
-    mass: 0.5,
+    stiffness: 180,
+    damping: 26,
+    mass: 0.6,
   });
 
   // Trailing halftone above the bar when moving downward (positive velocity)
-  const downScaleY = useTransform(smoothVelocity, [0, 900], [0.18, 1.15], {
+  const downScaleY = useTransform(smoothVelocity, [0, 260], [0.22, 1], {
     clamp: true,
   });
-  const downOpacity = useTransform(smoothVelocity, [0, 750], [0.08, 1], {
+  const downOpacity = useTransform(smoothVelocity, [0, 220], [0.1, 0.92], {
     clamp: true,
   });
 
   // Trailing halftone below the bar when moving upward (negative velocity)
-  const upScaleY = useTransform(smoothVelocity, [0, -900], [0.18, 1.15], {
+  const upScaleY = useTransform(smoothVelocity, [0, -260], [0.22, 1], {
     clamp: true,
   });
-  const upOpacity = useTransform(smoothVelocity, [0, -750], [0.08, 1], {
+  const upOpacity = useTransform(smoothVelocity, [0, -220], [0.1, 0.92], {
     clamp: true,
   });
 
   // Dynamic halo intensity & spread driven by instantaneous bar speed
   const haloOpacity = useTransform(
     smoothVelocity,
-    (v) => 0.45 + Math.min(1, Math.abs(v) / 900) * 0.5
+    (v) => 0.45 + Math.min(1, Math.abs(v) / 260) * 0.4
   );
   const haloScaleY = useTransform(
     smoothVelocity,
-    (v) => 0.85 + Math.min(1, Math.abs(v) / 900) * 0.55
+    (v) => 0.88 + Math.min(1, Math.abs(v) / 260) * 0.35
   );
 
   useEffect(() => {
@@ -123,12 +123,8 @@ export function MealScannerAnalyzing({
       const target = direction === 'down' ? bottom : top;
 
       activeControls = animate(barY, target, {
-        type: 'spring',
-        stiffness: 105,
-        damping: 12,
-        mass: 0.95,
-        restDelta: 2,
-        restSpeed: 14,
+        duration: 2.4,
+        ease: [0.45, 0, 0.55, 1],
         onComplete: () => {
           if (!cancelled) {
             runSweep(direction === 'down' ? 'up' : 'down');

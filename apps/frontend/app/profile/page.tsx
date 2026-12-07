@@ -627,10 +627,6 @@ export default function Profile() {
             onBanner={() => setProfileEditMode('banner')}
             onOpenMembership={() => openUpgrade()}
             onOpenProgression={() => setIsProgressionSheetOpen(true)}
-            onOpenCustomize={() => {
-              setCustomizeInitialTab('avatarFrame');
-              setIsCustomizeSheetOpen(true);
-            }}
             onStatClick={(section) => setActiveDetailSheet(section)}
             loading={headerLoading}
           />

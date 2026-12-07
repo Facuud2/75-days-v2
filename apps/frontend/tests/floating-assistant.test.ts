@@ -6,6 +6,7 @@ import {
 } from '@/lib/server/services/floatingAssistantService';
 import type { GeminiClientLike } from '@/lib/server/services/geminiService';
 import { useUIStore } from '@/store/useUIStore';
+import { resolveAssistantViewModel } from '@/components/ai/FloatingAssistantSheet';
 
 const SAMPLE_CONTEXT: FloatingAssistantUserContext = {
   todayDate: '2026-12-06',
@@ -217,5 +218,79 @@ describe('useUIStore unified AI Hub state', () => {
     useUIStore.getState().toggleAiAssistant();
     expect(useUIStore.getState().isAiAssistantOpen).toBe(false);
     expect(useUIStore.getState().aiTaskRuleTarget).toBeNull();
+  });
+});
+
+describe('FloatingAssistantSheet guided 3-step view model', () => {
+  it('hides the writing composer and back button on Step 1 (Tema)', () => {
+    const vm = resolveAssistantViewModel({
+      path: 'topic',
+      hasSelectedTask: false,
+      messageCount: 3,
+    });
+
+    expect(vm.step).toBe(1);
+    expect(vm.showGeneralComposer).toBe(false);
+    expect(vm.showBackButton).toBe(false);
+    expect(vm.showResetChatButton).toBe(false);
+    expect(vm.rail.map((r) => `${r.number} ${r.label}:${r.active}`)).toEqual([
+      '1 Tema:true',
+      '2 Tarea:false',
+      '3 Ajuste:false',
+    ]);
+  });
+
+  it('shows the general writing composer ONLY on Consultas generales (Step 2 Chat)', () => {
+    const emptyChat = resolveAssistantViewModel({
+      path: 'general',
+      hasSelectedTask: false,
+      messageCount: 0,
+    });
+    expect(emptyChat.step).toBe(2);
+    expect(emptyChat.showGeneralComposer).toBe(true);
+    expect(emptyChat.showBackButton).toBe(true);
+    expect(emptyChat.showResetChatButton).toBe(false);
+    expect(emptyChat.rail.map((r) => `${r.number} ${r.label}:${r.active}`)).toEqual([
+      '1 Tema:false',
+      '2 Chat:true',
+    ]);
+
+    const activeChat = resolveAssistantViewModel({
+      path: 'general',
+      hasSelectedTask: false,
+      messageCount: 2,
+    });
+    expect(activeChat.showGeneralComposer).toBe(true);
+    expect(activeChat.showResetChatButton).toBe(true);
+  });
+
+  it('keeps general composer hidden on Tasks Step 2 (Tarea) and advances rail to Step 3 (Ajuste)', () => {
+    const picker = resolveAssistantViewModel({
+      path: 'tasks',
+      hasSelectedTask: false,
+      messageCount: 0,
+    });
+    expect(picker.step).toBe(2);
+    expect(picker.showGeneralComposer).toBe(false);
+    expect(picker.showBackButton).toBe(true);
+    expect(picker.rail.map((r) => `${r.number} ${r.label}:${r.active}`)).toEqual([
+      '1 Tema:false',
+      '2 Tarea:true',
+      '3 Ajuste:false',
+    ]);
+
+    const diagnosis = resolveAssistantViewModel({
+      path: 'tasks',
+      hasSelectedTask: true,
+      messageCount: 0,
+    });
+    expect(diagnosis.step).toBe(3);
+    expect(diagnosis.showGeneralComposer).toBe(false);
+    expect(diagnosis.showBackButton).toBe(true);
+    expect(diagnosis.rail.map((r) => `${r.number} ${r.label}:${r.active}`)).toEqual([
+      '1 Tema:false',
+      '2 Tarea:false',
+      '3 Ajuste:true',
+    ]);
   });
 });

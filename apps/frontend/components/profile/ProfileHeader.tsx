@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { Camera, Crown, Palette, Pencil, Share2, Shield, Sparkles } from 'lucide-react';
+import { Camera, Crown, Pencil, Share2, Shield, Sparkles } from 'lucide-react';
 import { getInitial } from '@/lib/utils/display';
 import type { UserProgression } from '@/lib/utils/progression';
 import {
@@ -40,7 +40,6 @@ interface ProfileHeaderProps {
   onBanner?: () => void;
   onOpenMembership?: () => void;
   onOpenProgression?: () => void;
-  onOpenCustomize?: () => void;
   onStatClick?: (section: 'retos' | 'salud') => void;
   loading?: boolean;
 }
@@ -74,7 +73,6 @@ export default function ProfileHeader({
   onBanner,
   onOpenMembership,
   onOpenProgression,
-  onOpenCustomize,
   onStatClick,
   loading = false,
 }: ProfileHeaderProps) {
@@ -185,23 +183,6 @@ export default function ProfileHeader({
 
         {/* Botones flotantes sobre la portada */}
         <div className="absolute right-3 top-3 z-20 flex items-center gap-2">
-          {onOpenCustomize ? (
-            <button
-              type="button"
-              onClick={onOpenCustomize}
-              className="flex h-10 w-10 items-center justify-center rounded-full border transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2"
-              style={{
-                backgroundColor: 'rgba(13, 14, 16, 0.72)',
-                borderColor: 'rgba(255, 255, 255, 0.2)',
-                color: '#f4f4f5',
-              }}
-              aria-label="Personalizar perfil y tienda"
-              title="Personalizar y Tienda"
-            >
-              <Palette size={17} strokeWidth={1.85} aria-hidden="true" />
-            </button>
-          ) : null}
-
           {onShare ? (
             <button
               type="button"
