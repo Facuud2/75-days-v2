@@ -18,6 +18,7 @@ import { userService } from '@/lib/api/users';
 import { clampPercent, formatInteger, formatMemberSince, formatShortDate, getInitial, pluralize } from '@/lib/utils/display';
 import { computeLevelProgress } from '@/lib/utils/progression';
 import { hasFeature } from '@/lib/plans/entitlements';
+import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
 import AvatarFrame from './AvatarFrame';
 import ProfileBannerArt from './ProfileBannerArt';
 import ProfileThemeShell, { resolveProfileThemeState } from './ProfileThemeShell';
@@ -35,6 +36,7 @@ const TIER_LABEL: Record<string, { label: string; color: string }> = {
 };
 
 export default function PublicProfileView({ profile }: PublicProfileViewProps) {
+  const appearance = useResolvedAppearance();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authUser = useAuthStore((s) => s.user);
   const profileData = useHealthStore((s) => s.profileData);
@@ -59,6 +61,7 @@ export default function PublicProfileView({ profile }: PublicProfileViewProps) {
   const { avatarOverlay } = resolveProfileThemeState(
     profile.cosmetics.profileTheme ?? 'none',
     profile.cosmetics.profileThemeConfig ?? null,
+    appearance,
   );
 
   const memberSinceLabel = formatMemberSince(profile.memberSince);

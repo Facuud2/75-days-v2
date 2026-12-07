@@ -153,19 +153,19 @@ export default function ProfileThemePreviewBar({
         <div
           className="mb-2.5 rounded-2xl border p-4 shadow-2xl backdrop-blur-md"
           style={{
-            backgroundColor: 'rgba(15, 16, 20, 0.94)',
-            borderColor: 'rgba(255, 255, 255, 0.14)',
-            color: '#f4f4f5',
+            backgroundColor: 'color-mix(in srgb, var(--surface-card) 94%, transparent)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-primary)',
           }}
         >
           <div className="mb-3 flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-zinc-100">
+            <span className="text-xs font-semibold text-[var(--text-primary)]">
               Ajustar vista previa · {displayName}
             </span>
             <button
               type="button"
               onClick={handleReset}
-              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-control)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
               Restaurar
@@ -176,10 +176,10 @@ export default function ProfileThemePreviewBar({
             {sliderFields.map(({ key, label }) => (
               <div key={key}>
                 <div className="mb-1 flex items-center justify-between text-[11px]">
-                  <label htmlFor={`preview-slider-${key}`} className="text-zinc-200">
+                  <label htmlFor={`preview-slider-${key}`} className="text-[var(--text-secondary)]">
                     {label}
                   </label>
-                  <span className="pv2-num text-zinc-400">
+                  <span className="pv2-num text-[var(--text-muted)]">
                     {preview.config[key]}%
                   </span>
                 </div>
@@ -192,14 +192,14 @@ export default function ProfileThemePreviewBar({
                   onChange={(e) =>
                     handleSliderChange(key, Number(e.target.value))
                   }
-                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/15 accent-white"
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--progress-track)] accent-[var(--accent-fill)]"
                 />
               </div>
             ))}
           </div>
 
-          <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3">
-            <span className="text-xs text-zinc-200">
+          <div className="mt-3 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
+            <span className="text-xs text-[var(--text-secondary)]">
               Ornamentos laterales y marco de avatar
             </span>
             <button
@@ -212,18 +212,18 @@ export default function ProfileThemePreviewBar({
                   ornaments: !preview.config.ornaments,
                 })
               }
-              className={`relative inline-flex h-5 w-10 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+              className={`relative inline-flex h-5 w-10 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
                 preview.config.ornaments
-                  ? 'border-white bg-white'
-                  : 'border-white/20 bg-white/10'
+                  ? 'border-[var(--accent-fill)] bg-[var(--accent-fill)]'
+                  : 'border-[var(--border-control)] bg-[var(--surface-inset)]'
               }`}
               aria-label="Alternar ornamentos de la vista previa"
             >
               <span
                 className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform ${
                   preview.config.ornaments
-                    ? 'translate-x-5 bg-zinc-950'
-                    : 'translate-x-1 bg-zinc-400'
+                    ? 'translate-x-5 bg-[var(--on-accent)]'
+                    : 'translate-x-1 bg-[var(--text-muted)]'
                 }`}
               />
             </button>
@@ -235,20 +235,20 @@ export default function ProfileThemePreviewBar({
       <div
         className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2.5 shadow-2xl backdrop-blur-md sm:flex-nowrap sm:px-4"
         style={{
-          backgroundColor: 'rgba(15, 16, 20, 0.92)',
-          borderColor: 'rgba(255, 255, 255, 0.16)',
-          color: '#f4f4f5',
+          backgroundColor: 'color-mix(in srgb, var(--surface-card) 92%, transparent)',
+          borderColor: 'var(--border-subtle)',
+          color: 'var(--text-primary)',
         }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/10 text-zinc-100">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-inset)] text-[var(--text-primary)]">
             <Eye size={16} strokeWidth={1.9} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-zinc-100 sm:text-sm">
+            <p className="truncate text-xs font-semibold text-[var(--text-primary)] sm:text-sm">
               Vista previa: {displayName}
             </p>
-            <p className="text-[11px] text-zinc-400">Solo vos podés verlo</p>
+            <p className="text-[11px] text-[var(--text-muted)]">Solo vos podés verlo</p>
           </div>
         </div>
 
@@ -256,10 +256,10 @@ export default function ProfileThemePreviewBar({
           <button
             type="button"
             onClick={() => setIsAdjustOpen((prev) => !prev)}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
               isAdjustOpen
-                ? 'border-white/40 bg-white/15 text-white'
-                : 'border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10'
+                ? 'border-[var(--border-control)] bg-[var(--surface-inset)] text-[var(--text-primary)]'
+                : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-secondary)] hover:border-[var(--border-control)] hover:text-[var(--text-primary)]'
             }`}
             aria-expanded={isAdjustOpen}
           >
@@ -272,7 +272,7 @@ export default function ProfileThemePreviewBar({
               type="button"
               disabled={busy}
               onClick={() => onEquip(preview)}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-transform active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[var(--accent-fill)] px-3 py-1.5 text-xs font-semibold text-[var(--on-accent)] transition-transform hover:bg-[var(--accent-fill-hover)] active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               <Check size={14} strokeWidth={2.25} aria-hidden="true" />
               <span>{busy ? 'Equipando...' : 'Equipar'}</span>
@@ -282,7 +282,7 @@ export default function ProfileThemePreviewBar({
               type="button"
               disabled={busy}
               onClick={() => onPurchaseAndEquip(preview)}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-transform active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[var(--accent-fill)] px-3 py-1.5 text-xs font-semibold text-[var(--on-accent)] transition-transform hover:bg-[var(--accent-fill-hover)] active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               <Coins size={13} strokeWidth={2} aria-hidden="true" />
               <span className="pv2-num">
@@ -293,7 +293,7 @@ export default function ProfileThemePreviewBar({
             <button
               type="button"
               onClick={() => onOpenUpgrade(catalogItem.requiredTier)}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-amber-300 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-300 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-transform hover:bg-amber-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               <Crown size={13} strokeWidth={2.2} aria-hidden="true" />
               <span>
@@ -301,7 +301,7 @@ export default function ProfileThemePreviewBar({
               </span>
             </button>
           ) : (
-            <span className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300">
+            <span className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
               <Lock size={12} strokeWidth={2} aria-hidden="true" />
               <span>{purchaseCheck.reason ?? 'Bloqueado'}</span>
             </span>
@@ -310,7 +310,7 @@ export default function ProfileThemePreviewBar({
           <button
             type="button"
             onClick={onOpenStore}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-control)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
           >
             <Store size={13} strokeWidth={2} aria-hidden="true" />
             <span className="hidden sm:inline">Tienda</span>
@@ -319,7 +319,7 @@ export default function ProfileThemePreviewBar({
           <button
             type="button"
             onClick={onExit}
-            className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-control)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             aria-label="Salir de la vista previa"
           >
             <X size={14} strokeWidth={2} aria-hidden="true" />

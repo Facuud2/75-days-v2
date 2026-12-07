@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from 'react';
 import { Flame, Sparkles, Trophy } from 'lucide-react';
+import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
 import ProfileHeader from '@/components/profile/ProfileHeader';
 import ProfileVisualBoard from '@/components/profile/ProfileVisualBoard';
 import type {
@@ -192,6 +193,7 @@ export default function ProfileThemeStage({
   custom,
   viewport,
 }: ProfileThemeStageProps) {
+  const appearance = useResolvedAppearance();
   const themeVars = theme ? (theme.buildCssVars(custom) as CSSProperties) : undefined;
   const stageClass = theme ? theme.className : 'ptheme-default-flat';
   const isMobile = viewport === 'mobile';
@@ -202,8 +204,8 @@ export default function ProfileThemeStage({
         isMobile ? 'mx-auto max-w-[390px] px-3 py-5' : 'w-full px-4 py-8 sm:px-8 sm:py-10'
       }`}
       style={{
-        backgroundColor: 'var(--surface-page, #0d0e10)',
-        borderColor: 'var(--border-subtle, #2a2c31)',
+        backgroundColor: 'var(--surface-page)',
+        borderColor: 'var(--border-subtle)',
         ...themeVars,
       }}
     >
@@ -213,7 +215,7 @@ export default function ProfileThemeStage({
           className="pointer-events-none absolute inset-0 overflow-hidden"
           aria-hidden="true"
         >
-          {theme.renderBackdrop(custom)}
+          {theme.renderBackdrop(custom, appearance)}
         </div>
       ) : null}
 
@@ -248,7 +250,7 @@ export default function ProfileThemeStage({
         <div className="relative">
           <div className="ptheme-avatar-wrap pointer-events-none absolute left-1/2 top-[116px] z-30 h-20 w-20 -translate-x-1/2 rounded-full sm:top-[136px]">
             {theme?.renderAvatarOverlay && custom.ornaments
-              ? theme.renderAvatarOverlay(custom)
+              ? theme.renderAvatarOverlay(custom, appearance)
               : null}
           </div>
 

@@ -45,6 +45,7 @@ import BottomSheet from '@/components/profile/BottomSheet';
 import { membershipLabel } from '@/components/profile/MembershipSheet';
 import { FeatureGate } from '@/components/plans/FeatureGate';
 import { usePlan } from '@/hooks/usePlan';
+import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
 import ProfileChallenges from '@/components/profile/ProfileChallenges';
 import ProfileHealth from '@/components/profile/ProfileHealth';
 import ProfileAchievements from '@/components/profile/ProfileAchievements';
@@ -172,6 +173,7 @@ export default function Profile() {
   const [themePreview, setThemePreview] = useState<ProfileThemePreviewState | null>(null);
   const [themePreviewBusy, setThemePreviewBusy] = useState(false);
   const { tier, openUpgrade } = usePlan();
+  const appearance = useResolvedAppearance();
 
   const refreshCosmetics = useCallback(() => {
     if (!user) return;
@@ -526,6 +528,7 @@ export default function Profile() {
   const { avatarOverlay: profileAvatarOverlay } = resolveProfileThemeState(
     activeProfileTheme,
     activeProfileThemeConfig,
+    appearance,
   );
 
   const applyCosmeticsResponse = (next: UserCosmeticsResponse) => {

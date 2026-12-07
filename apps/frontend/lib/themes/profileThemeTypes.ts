@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import type { RewardRarity } from '@/lib/utils/progression';
 import type { PlanTier } from '@/lib/plans/entitlements';
 
+export type ProfileThemeAppearance = 'light' | 'dark';
+
 export type SteamProfileThemeId =
   | 'default-flat'
   | 'synthwave-grid'
@@ -40,6 +42,12 @@ export interface ProfileThemeDefinition {
     toneShift: string;
   };
   buildCssVars: (custom: ProfileThemeCustomState) => Record<string, string>;
-  renderBackdrop: (custom: ProfileThemeCustomState) => ReactNode;
-  renderAvatarOverlay?: (custom: ProfileThemeCustomState) => ReactNode;
+  renderBackdrop: (
+    custom: ProfileThemeCustomState,
+    mode?: ProfileThemeAppearance,
+  ) => ReactNode;
+  renderAvatarOverlay?: (
+    custom: ProfileThemeCustomState,
+    mode?: ProfileThemeAppearance,
+  ) => ReactNode;
 }

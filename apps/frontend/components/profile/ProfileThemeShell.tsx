@@ -3,8 +3,10 @@
 import type { CSSProperties, ReactNode } from 'react';
 import '@/styles/profile-themes-pack-a.css';
 import '@/styles/profile-themes-pack-b.css';
+import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
 import { getProfileThemeById } from '@/lib/themes/profileThemes';
 import type {
+  ProfileThemeAppearance,
   ProfileThemeCustomState,
   ProfileThemeDefinition,
 } from '@/lib/themes/profileThemeTypes';
@@ -17,6 +19,7 @@ function clampSlider(val: unknown, fallback: number): number {
 export function resolveProfileThemeState(
   themeId?: string | null,
   config?: Partial<ProfileThemeCustomState> | null,
+  mode: ProfileThemeAppearance = 'dark',
 ): {
   theme: ProfileThemeDefinition | null;
   mergedConfig: ProfileThemeCustomState | null;
@@ -44,7 +47,7 @@ export function resolveProfileThemeState(
 
   const avatarOverlay =
     theme.renderAvatarOverlay && mergedConfig.ornaments
-      ? theme.renderAvatarOverlay(mergedConfig)
+      ? theme.renderAvatarOverlay(mergedConfig, mode)
       : null;
 
   return { theme, mergedConfig, avatarOverlay };
@@ -67,7 +70,12 @@ export default function ProfileThemeShell({
   className = '',
   children,
 }: ProfileThemeShellProps) {
-  const { theme, mergedConfig } = resolveProfileThemeState(themeId, themeConfig);
+  const mode = useResolvedAppearance();
+  const { theme, mergedConfig } = resolveProfileThemeState(
+    themeId,
+    themeConfig,
+    mode,
+  );
 
   if (!theme || !mergedConfig) {
     return <>{children}</>;
@@ -79,7 +87,7 @@ export default function ProfileThemeShell({
     <div
       className={`ptheme-stage ${theme.className} relative overflow-hidden rounded-2xl ${className}`.trim()}
       style={{
-        backgroundColor: 'var(--surface-page, #0d0e10)',
+        backgroundColor: 'var(--surface-page)',
         ...themeVars,
       }}
     >
@@ -87,7 +95,7 @@ export default function ProfileThemeShell({
         className="pointer-events-none absolute inset-0 overflow-hidden"
         aria-hidden="true"
       >
-        {theme.renderBackdrop(mergedConfig)}
+        {theme.renderBackdrop(mergedConfig, mode)}
       </div>
       <div className="relative z-10">{children}</div>
     </div>

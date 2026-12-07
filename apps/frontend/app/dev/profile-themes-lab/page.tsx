@@ -1,18 +1,22 @@
 'use client';
 
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   Check,
   Monitor,
+  Moon,
   RotateCcw,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Sun,
 } from 'lucide-react';
 import '@/styles/profile-themes-pack-a.css';
 import '@/styles/profile-themes-pack-b.css';
 import ProfileThemeStage from '@/components/profile/ProfileThemeStage';
+import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
+import { useThemeStore } from '@/store/useThemeStore';
 import {
   BASELINE_FLAT_THEME_META,
   PROFILE_THEMES,
@@ -20,40 +24,48 @@ import {
   getProfileThemeById,
 } from '@/lib/themes/profileThemes';
 import type {
+  ProfileThemeAppearance,
   ProfileThemeCustomState,
   SteamProfileThemeId,
 } from '@/lib/themes/profileThemeTypes';
 import type { RewardRarity } from '@/lib/utils/progression';
 
-const RARITY_STYLES: Record<
-  RewardRarity,
-  { label: string; bg: string; border: string; color: string }
-> = {
-  common: {
-    label: 'Común',
-    bg: 'rgba(161, 161, 170, 0.14)',
-    border: 'rgba(161, 161, 170, 0.32)',
-    color: '#d4d4d8',
-  },
-  rare: {
-    label: 'Raro',
-    bg: 'rgba(56, 189, 248, 0.14)',
-    border: 'rgba(56, 189, 248, 0.38)',
-    color: '#7dd3fc',
-  },
-  epic: {
-    label: 'Épico',
-    bg: 'rgba(192, 132, 252, 0.15)',
-    border: 'rgba(192, 132, 252, 0.4)',
-    color: '#d8b4fe',
-  },
-  legendary: {
-    label: 'Legendario',
-    bg: 'rgba(251, 191, 36, 0.15)',
-    border: 'rgba(251, 191, 36, 0.42)',
-    color: '#fde68a',
-  },
-};
+function getRarityStyle(
+  rarity: RewardRarity,
+  appearance: ProfileThemeAppearance,
+): { label: string; bg: string; border: string; color: string } {
+  const isLight = appearance === 'light';
+  switch (rarity) {
+    case 'common':
+      return {
+        label: 'Común',
+        bg: 'var(--surface-inset)',
+        border: 'var(--border-subtle)',
+        color: 'var(--text-secondary)',
+      };
+    case 'rare':
+      return {
+        label: 'Raro',
+        bg: 'color-mix(in srgb, #0284c7 14%, var(--surface-card))',
+        border: 'color-mix(in srgb, #0284c7 40%, var(--border-subtle))',
+        color: isLight ? '#0369a1' : '#7dd3fc',
+      };
+    case 'epic':
+      return {
+        label: 'Épico',
+        bg: 'color-mix(in srgb, #9333ea 14%, var(--surface-card))',
+        border: 'color-mix(in srgb, #9333ea 40%, var(--border-subtle))',
+        color: isLight ? '#7e22ce' : '#d8b4fe',
+      };
+    case 'legendary':
+      return {
+        label: 'Legendario',
+        bg: 'color-mix(in srgb, #d97706 14%, var(--surface-card))',
+        border: 'color-mix(in srgb, #d97706 42%, var(--border-subtle))',
+        color: isLight ? '#b45309' : '#fde68a',
+      };
+  }
+}
 
 function resolveThemeId(raw: string | null): SteamProfileThemeId {
   if (!raw || raw === 'default-flat') return 'default-flat';
@@ -64,7 +76,30 @@ function resolveThemeId(raw: string | null): SteamProfileThemeId {
 function ProfileThemesLabContent() {
   const searchParams = useSearchParams();
   const queryTheme = searchParams.get('theme');
+  const queryAppearance = searchParams.get('appearance');
   const isCleanMode = searchParams.get('clean') === '1';
+  const appearance = useResolvedAppearance();
+
+  useEffect(() => {
+    if (queryAppearance === 'light' || queryAppearance === 'dark') {
+      useThemeStore.getState().setAppearance(queryAppearance);
+      document.documentElement.setAttribute('data-appearance', queryAppearance);
+      document.documentElement.classList.toggle('dark', queryAppearance === 'dark');
+    }
+  }, [queryAppearance]);
+
+  const applyAppearance = (next: ProfileThemeAppearance) => {
+    useThemeStore.getState().setAppearance(next);
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-appearance', next);
+      document.documentElement.classList.toggle('dark', next === 'dark');
+    }
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('appearance', next);
+      window.history.replaceState({}, '', url.toString());
+    }
+  };
 
   const [selectedId, setSelectedId] = useState<SteamProfileThemeId>(() =>
     resolveThemeId(queryTheme),
@@ -138,7 +173,7 @@ function ProfileThemesLabContent() {
 
   if (isCleanMode) {
     return (
-      <main className="min-h-screen bg-[#09090b] p-4 sm:p-6">
+      <main className="min-h-screen bg-[var(--surface-page)] p-4 sm:p-6">
         <div className="mx-auto max-w-5xl">
           <ProfileThemeStage
             theme={activeTheme}
@@ -162,51 +197,87 @@ function ProfileThemesLabContent() {
   ];
 
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100">
+    <main className="min-h-screen bg-[var(--surface-page)] text-[var(--text-primary)]">
       <div className="mx-auto max-w-[1360px] px-4 py-6 sm:px-6 lg:px-8">
         {/* Cabecera del laboratorio */}
-        <header className="flex flex-col gap-4 border-b border-zinc-800/80 pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <header className="flex flex-col gap-4 border-b border-[var(--border-subtle)] pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-zinc-50 sm:text-3xl">
+            <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
               Laboratorio de Temas de Perfil
             </h1>
-            <p className="mt-1.5 max-w-[68ch] text-sm text-zinc-400">
+            <p className="mt-1.5 max-w-[68ch] text-sm text-[var(--text-muted)]">
               Evaluación visual de 6 temas estilo Steam frente al baseline plano actual.
               Cada tema combina atmósfera de fondo, gradientes internos en tarjetas y marcos
               ornamentales.
             </p>
           </div>
 
-          {/* Toggle de viewport */}
-          <div
-            className="inline-flex shrink-0 items-center rounded-xl border border-zinc-800 bg-zinc-900/80 p-1"
-            role="group"
-            aria-label="Modo de vista previa"
-          >
-            <button
-              type="button"
-              onClick={() => setViewport('desktop')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 ${
-                viewport === 'desktop'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Toggle Light / Dark */}
+            <div
+              className="inline-flex shrink-0 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1"
+              role="group"
+              aria-label="Apariencia"
             >
-              <Monitor size={14} strokeWidth={1.8} aria-hidden="true" />
-              Desktop Showcase
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewport('mobile')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 ${
-                viewport === 'mobile'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
+              <button
+                type="button"
+                onClick={() => applyAppearance('light')}
+                aria-pressed={appearance === 'light'}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                  appearance === 'light'
+                    ? 'bg-[var(--accent-fill)] text-[var(--on-accent)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Sun size={14} strokeWidth={1.8} aria-hidden="true" />
+                Light
+              </button>
+              <button
+                type="button"
+                onClick={() => applyAppearance('dark')}
+                aria-pressed={appearance === 'dark'}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                  appearance === 'dark'
+                    ? 'bg-[var(--accent-fill)] text-[var(--on-accent)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Moon size={14} strokeWidth={1.8} aria-hidden="true" />
+                Dark
+              </button>
+            </div>
+
+            {/* Toggle de viewport */}
+            <div
+              className="inline-flex shrink-0 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1"
+              role="group"
+              aria-label="Modo de vista previa"
             >
-              <Smartphone size={14} strokeWidth={1.8} aria-hidden="true" />
-              Mobile 390px
-            </button>
+              <button
+                type="button"
+                onClick={() => setViewport('desktop')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                  viewport === 'desktop'
+                    ? 'bg-[var(--accent-fill)] text-[var(--on-accent)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Monitor size={14} strokeWidth={1.8} aria-hidden="true" />
+                Desktop Showcase
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewport('mobile')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                  viewport === 'mobile'
+                    ? 'bg-[var(--accent-fill)] text-[var(--on-accent)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Smartphone size={14} strokeWidth={1.8} aria-hidden="true" />
+                Mobile 390px
+              </button>
+            </div>
           </div>
         </header>
 
@@ -215,16 +286,16 @@ function ProfileThemesLabContent() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
             {allOptions.map((item) => {
               const isSelected = selectedId === item.id;
-              const rarity = RARITY_STYLES[item.rarity];
+              const rarity = getRarityStyle(item.rarity, appearance);
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectTheme(item.id)}
-                  className={`group flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 ${
+                  className={`group flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
                     isSelected
-                      ? 'border-zinc-200 bg-zinc-900 shadow-lg shadow-black/40'
-                      : 'border-zinc-800 bg-zinc-950/80 hover:border-zinc-700 hover:bg-zinc-900/50'
+                      ? 'border-[var(--border-control)] bg-[var(--surface-inset)] shadow-lg'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-control)] hover:bg-[var(--surface-inset)]'
                   }`}
                 >
                   <div>
@@ -233,28 +304,28 @@ function ProfileThemesLabContent() {
                         {item.previewSwatches.slice(0, 3).map((hex, idx) => (
                           <span
                             key={`${item.id}-swatch-${idx}`}
-                            className="h-3.5 w-3.5 rounded-full border border-white/20"
+                            className="h-3.5 w-3.5 rounded-full border border-[var(--border-subtle)]"
                             style={{ backgroundColor: hex }}
                             aria-hidden="true"
                           />
                         ))}
                       </div>
                       {isSelected ? (
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-zinc-100 text-zinc-950">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)]">
                           <Check size={12} strokeWidth={2.5} aria-hidden="true" />
                         </span>
                       ) : null}
                     </div>
 
-                    <p className="mt-2.5 text-sm font-semibold leading-snug text-zinc-100">
+                    <p className="mt-2.5 text-sm font-semibold leading-snug text-[var(--text-primary)]">
                       {item.name}
                     </p>
-                    <p className="mt-0.5 text-[11px] leading-snug text-zinc-400">
+                    <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-muted)]">
                       {item.inspoLabel}
                     </p>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-zinc-800/80 pt-2.5">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
                     <span
                       className="rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
                       style={{
@@ -265,7 +336,7 @@ function ProfileThemesLabContent() {
                     >
                       {rarity.label}
                     </span>
-                    <span className="pv2-num text-[11px] font-medium text-zinc-300">
+                    <span className="pv2-num text-[11px] font-medium text-[var(--text-secondary)]">
                       {item.price === 0 ? 'Gratis' : `${item.price} pts`} · Nv.{item.requiredLevel}
                     </span>
                   </div>
@@ -289,23 +360,23 @@ function ProfileThemesLabContent() {
           {/* Panel lateral: Customizer + Breakdown */}
           <aside className="flex flex-col gap-5">
             {/* Live Customizer */}
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-5">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
                   <SlidersHorizontal size={15} strokeWidth={1.8} aria-hidden="true" />
                   Personalización en vivo
                 </h2>
                 <button
                   type="button"
                   onClick={resetActiveCustom}
-                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-control)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                 >
                   <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
                   Reset
                 </button>
               </div>
 
-              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+              <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
                 {activeMeta.description}
               </p>
 
@@ -318,11 +389,15 @@ function ProfileThemesLabContent() {
                       <div className="mb-1.5 flex items-center justify-between text-xs">
                         <label
                           htmlFor={`slider-${key}`}
-                          className={disabled ? 'text-zinc-500' : 'font-medium text-zinc-200'}
+                          className={
+                            disabled
+                              ? 'text-[var(--text-muted)]'
+                              : 'font-medium text-[var(--text-primary)]'
+                          }
                         >
                           {label}
                         </label>
-                        <span className="pv2-num text-zinc-400">{val}%</span>
+                        <span className="pv2-num text-[var(--text-muted)]">{val}%</span>
                       </div>
                       <input
                         id={`slider-${key}`}
@@ -332,18 +407,18 @@ function ProfileThemesLabContent() {
                         value={val}
                         disabled={disabled}
                         onChange={(e) => updateSlider(key, Number(e.target.value))}
-                        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-zinc-800 accent-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--progress-track)] accent-[var(--accent-fill)] disabled:cursor-not-allowed disabled:opacity-40"
                       />
                     </div>
                   );
                 })}
 
-                <div className="flex items-center justify-between border-t border-zinc-800/80 pt-4">
+                <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
                   <div>
-                    <p className="text-xs font-medium text-zinc-200">
+                    <p className="text-xs font-medium text-[var(--text-primary)]">
                       Ornamentos y marco
                     </p>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="text-[11px] text-[var(--text-muted)]">
                       Activa el marco SVG sobre el avatar
                     </p>
                   </div>
@@ -353,18 +428,18 @@ function ProfileThemesLabContent() {
                     aria-checked={activeCustom.ornaments}
                     disabled={selectedId === 'default-flat'}
                     onClick={toggleOrnaments}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:cursor-not-allowed disabled:opacity-40 ${
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-40 ${
                       activeCustom.ornaments
-                        ? 'border-zinc-200 bg-zinc-100'
-                        : 'border-zinc-700 bg-zinc-900'
+                        ? 'border-[var(--accent-fill)] bg-[var(--accent-fill)]'
+                        : 'border-[var(--border-control)] bg-[var(--surface-inset)]'
                     }`}
                     aria-label="Alternar ornamentos y marco de avatar"
                   >
                     <span
                       className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
                         activeCustom.ornaments
-                          ? 'translate-x-6 bg-zinc-950'
-                          : 'translate-x-1 bg-zinc-400'
+                          ? 'translate-x-6 bg-[var(--on-accent)]'
+                          : 'translate-x-1 bg-[var(--text-muted)]'
                       }`}
                     />
                   </button>
@@ -373,19 +448,19 @@ function ProfileThemesLabContent() {
             </div>
 
             {/* Breakdown: Por qué va más allá de un color plano */}
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-5">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
                 <Sparkles size={15} strokeWidth={1.8} aria-hidden="true" />
                 Por qué va más allá de un color plano
               </h2>
-              <p className="mt-1 text-xs text-zinc-400">
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
                 {activeMeta.name} · {activeMeta.subtitle}
               </p>
-              <ul className="mt-3.5 space-y-2.5 text-xs leading-relaxed text-zinc-300">
+              <ul className="mt-3.5 space-y-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
                 {activeMeta.whyBeyondFlatColor.map((point, index) => (
                   <li key={index} className="flex items-start gap-2">
                     <span
-                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-400"
+                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]"
                       aria-hidden="true"
                     />
                     <span>{point}</span>
@@ -408,7 +483,7 @@ export default function ProfileThemesLabPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-sm text-zinc-400">
+        <div className="flex min-h-screen items-center justify-center bg-[var(--surface-page)] text-sm text-[var(--text-muted)]">
           Cargando laboratorio de temas...
         </div>
       }

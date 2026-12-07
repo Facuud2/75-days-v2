@@ -45,6 +45,7 @@ import {
 import { getInitial } from '@/lib/utils/display';
 import { isTierAtLeast } from '@/lib/plans/entitlements';
 import { usePlan } from '@/hooks/usePlan';
+import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
 import { useThemeStore } from '@/store/useThemeStore';
 import type { ProfileThemePreviewState } from './ProfileThemePreviewBar';
 import '@/styles/profile-themes-pack-a.css';
@@ -97,6 +98,7 @@ export default function CustomizeProfileSheet({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const { openUpgrade } = usePlan();
+  const appearance = useResolvedAppearance();
   const setColorPalette = useThemeStore((s) => s.setColorPalette);
 
   const equipped = useMemo<EquippedCosmeticsState>(
@@ -418,7 +420,7 @@ export default function CustomizeProfileSheet({
           }}
         >
           {previewThemeDef && previewThemeConfig
-            ? previewThemeDef.renderBackdrop(previewThemeConfig)
+            ? previewThemeDef.renderBackdrop(previewThemeConfig, appearance)
             : null}
           <div className="relative z-10 h-20 w-full overflow-hidden">
             {previewEquipped.banner !== 'none' ? (
@@ -448,7 +450,7 @@ export default function CustomizeProfileSheet({
           >
             <div className="ptheme-avatar-wrap relative -mt-4">
               {previewThemeDef && previewThemeConfig
-                ? previewThemeDef.renderAvatarOverlay?.(previewThemeConfig)
+                ? previewThemeDef.renderAvatarOverlay?.(previewThemeConfig, appearance)
                 : null}
               <AvatarFrame frame={previewEquipped.avatarFrame} size="md">
                 {avatarUrl && failedAvatarUrl !== avatarUrl ? (
@@ -769,7 +771,7 @@ export default function CustomizeProfileSheet({
                                 {item.previewColors.slice(0, 4).map((hex, i) => (
                                   <span
                                     key={i}
-                                    className="h-2.5 w-2.5 rounded-full border border-white/15"
+                                    className="h-2.5 w-2.5 rounded-full border border-[var(--border-subtle)]"
                                     style={{ backgroundColor: hex }}
                                   />
                                 ))}

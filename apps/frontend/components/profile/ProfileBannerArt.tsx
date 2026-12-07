@@ -1,6 +1,7 @@
 'use client';
 
 import type { ProfileBannerId } from '@/lib/utils/cosmeticsCatalog';
+import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
 
 interface ProfileBannerArtProps {
   banner: ProfileBannerId;
@@ -15,6 +16,8 @@ export default function ProfileBannerArt({
   banner,
   className = '',
 }: ProfileBannerArtProps) {
+  const appearance = useResolvedAppearance();
+
   if (banner === 'topo-mesh') {
     return (
       <div
@@ -106,12 +109,14 @@ export default function ProfileBannerArt({
   }
 
   if (banner === 'elite-obsidian') {
+    const isLight = appearance === 'light';
     return (
       <div
         className={`relative h-full w-full overflow-hidden ${className}`}
         style={{
-          background:
-            'linear-gradient(135deg, rgba(24, 24, 27, 0.92) 0%, rgba(120, 53, 15, 0.42) 55%, rgba(245, 158, 11, 0.25) 100%)',
+          background: isLight
+            ? 'linear-gradient(135deg, #fbf8f1 0%, #f3ead3 55%, rgba(217, 119, 6, 0.24) 100%)'
+            : 'linear-gradient(135deg, rgba(24, 24, 27, 0.92) 0%, rgba(120, 53, 15, 0.42) 55%, rgba(245, 158, 11, 0.25) 100%)',
         }}
         aria-hidden="true"
       >
@@ -122,14 +127,14 @@ export default function ProfileBannerArt({
         >
           <polygon
             points="0,180 140,40 280,140 400,20 400,180"
-            fill="rgba(245, 158, 11, 0.16)"
+            fill={isLight ? 'rgba(180, 83, 9, 0.14)' : 'rgba(245, 158, 11, 0.16)'}
           />
           <line
             x1="0"
             y1="140"
             x2="400"
             y2="35"
-            stroke="#fbbf24"
+            stroke={isLight ? '#b45309' : '#fbbf24'}
             strokeWidth="1.25"
           />
         </svg>
