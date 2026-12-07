@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   getCorePrisma,
@@ -11,6 +11,9 @@ import {
 
 function loadEnvLocal(): Record<string, string> {
   const envPath = resolve(__dirname, '../.env.local');
+  if (!existsSync(envPath)) {
+    return {};
+  }
   const raw = readFileSync(envPath, 'utf-8');
   const parsed: Record<string, string> = {};
   for (const line of raw.split('\n')) {
@@ -31,6 +34,12 @@ function loadEnvLocal(): Record<string, string> {
   return parsed;
 }
 
+const envLocal = loadEnvLocal();
+const hasLiveDb = Boolean(
+  (envLocal.DATABASE_URL || process.env.DATABASE_URL) &&
+    (envLocal.HEALTH_DATABASE_URL || process.env.HEALTH_DATABASE_URL)
+);
+
 describe('Phase 1 — Neon Serverless Driver + Dual Prisma Clients', () => {
   it('correctly identifies Neon connection strings and resolves Core / Health URLs (including stripping quotes and channel_binding)', () => {
     const neonDefault =
@@ -48,10 +57,15 @@ describe('Phase 1 — Neon Serverless Driver + Dual Prisma Clients', () => {
     expect(healthUrl).not.toContain('channel_binding');
   });
 
-  it('connects to both Neon databases (75days & 75days_health) via @neondatabase/serverless', async () => {
-    const envLocal = loadEnvLocal();
-    process.env.DATABASE_URL = envLocal.DATABASE_URL;
-    process.env.HEALTH_DATABASE_URL = envLocal.HEALTH_DATABASE_URL;
+  it.skipIf(!hasLiveDb)(
+    'connects to both Neon databases (75days & 75days_health) via @neondatabase/serverless',
+    async () => {
+      if (!process.env.DATABASE_URL && envLocal.DATABASE_URL) {
+        process.env.DATABASE_URL = envLocal.DATABASE_URL;
+      }
+      if (!process.env.HEALTH_DATABASE_URL && envLocal.HEALTH_DATABASE_URL) {
+        process.env.HEALTH_DATABASE_URL = envLocal.HEALTH_DATABASE_URL;
+      }
 
     const corePrisma = getCorePrisma();
     const healthPrisma = getHealthPrisma();
@@ -61,7 +75,9 @@ describe('Phase 1 — Neon Serverless Driver + Dual Prisma Clients', () => {
       healthPrisma.ingredient.count(),
     ]);
 
-    expect(questTemplateCount).toBeGreaterThanOrEqual(3);
-    expect(ingredientCount).toBeGreaterThanOrEqual(50);
-  }, 15_000);
+      expect(questTemplateCount).toBeGreaterThanOrEqual(3);
+      expect(ingredientCount).toBeGreaterThanOrEqual(50);
+    },
+    15_000
+  );
 });
