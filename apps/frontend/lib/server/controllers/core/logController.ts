@@ -4,7 +4,7 @@ import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { logWarn, reportServerError } from '../../logger';
 import { notifySquadUpdate } from '../../utils/squadRealtime';
-import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
+import { localChallengeDate, parseTimezoneOffset, resolveUserTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
 import {
   computeNextGoalProgress,
@@ -32,12 +32,14 @@ import {
 } from '../../../utils/progression';
 import { safeAwardXpEvent, safeRevokeXpEvent } from '../../utils/xpEngine';
 
-function getTodayStrFromRequest(req: ControllerRequest): string {
+async function getTodayStrFromRequest(req: ControllerRequest): Promise<string> {
   const rawTz =
     (req.body as any)?.timezoneOffset ??
     req.query?.timezoneOffset ??
     req.headers?.['x-timezone-offset'];
-  const tzOffset = parseTimezoneOffset(rawTz);
+  const tzOffset = req.user?.id
+    ? await resolveUserTimezoneOffset(req.user.id, rawTz)
+    : parseTimezoneOffset(rawTz);
   return localChallengeDate(tzOffset);
 }
 
@@ -221,7 +223,7 @@ export const updateGoalStatus = async (
     }
     const payload = goalUpdateSchema.parse(req.body);
     const userId = req.user!.id;
-    const todayStr = getTodayStrFromRequest(req);
+    const todayStr = await getTodayStrFromRequest(req);
 
     if (date > todayStr) {
       return res.status(400).json({ error: 'Cannot modify goals for future dates' });
@@ -604,7 +606,7 @@ export const updatePeriodGoalProgress = async (
       return res.status(404).json({ error: 'Period goal not found' });
     }
 
-    const todayStr = getTodayStrFromRequest(req);
+    const todayStr = await getTodayStrFromRequest(req);
 
     const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(hashtext(${periodGoalId}))) AS lock`;
@@ -773,7 +775,7 @@ export const updateMetrics = async (
     }
     const { weight, photoUrl, notes } = metricsSchema.parse(req.body);
     const userId = req.user!.id;
-    const todayStr = getTodayStrFromRequest(req);
+    const todayStr = await getTodayStrFromRequest(req);
 
     if (date > todayStr) {
       return res.status(400).json({ error: 'Cannot log metrics for future dates' });
@@ -878,17 +880,28 @@ export const checkDailyReset = async (
 ) => {
   try {
     const userId = req.user!.id;
-    const challenge = await reconcileAndGetActiveChallenge(
-      userId,
-      (req.body || {}).timezoneOffset
-    );
+    const rawTz = (req.body || {}).timezoneOffset;
+    const [tzOffset, challenge] = await Promise.all([
+      resolveUserTimezoneOffset(userId, rawTz),
+      reconcileAndGetActiveChallenge(userId, rawTz),
+    ]);
+    const now = new Date();
+    const serverToday = localChallengeDate(tzOffset, now);
 
     if (!challenge) {
-      return res.json({ message: 'No active challenge' });
+      return res.json({
+        message: 'No active challenge',
+        serverNow: now.toISOString(),
+        serverToday,
+        timezoneOffset: tzOffset,
+      });
     }
 
     return res.json({
       message: 'Checked',
+      serverNow: now.toISOString(),
+      serverToday,
+      timezoneOffset: tzOffset,
       streak: challenge.streak,
       currentDay: challenge.currentDay,
       logs: challenge.dailyLogs,

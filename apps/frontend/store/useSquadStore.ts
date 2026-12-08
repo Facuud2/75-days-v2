@@ -5,6 +5,7 @@ import {
   type SquadPrivacyPatch,
 } from '@/lib/api/squad';
 import type { SquadMetric } from '@/lib/utils/squadScoring';
+import { useChallengeStore } from './useChallengeStore';
 
 export type SquadLiveStatus = 'idle' | 'connecting' | 'live' | 'polling' | 'offline';
 
@@ -32,6 +33,7 @@ let latestFetchSeq = 0;
 interface SquadState {
   squad: SquadPayload | null;
   selectedDate: string | null;
+  manualDate: string | null;
   activeMetric: SquadMetric;
   isLoading: boolean;
   isMutating: boolean;
@@ -59,6 +61,7 @@ interface SquadState {
 export const useSquadStore = create<SquadState>((set, get) => ({
   squad: null,
   selectedDate: null,
+  manualDate: null,
   activeMetric: 'score',
   isLoading: false,
   isMutating: false,
@@ -69,7 +72,7 @@ export const useSquadStore = create<SquadState>((set, get) => ({
   fetchSquad: async (date, metric, options) => {
     const seq = ++latestFetchSeq;
     const silent = Boolean(options?.silent);
-    const targetDate = date ?? get().selectedDate ?? undefined;
+    const targetDate = date ?? get().manualDate ?? undefined;
     const targetMetric = metric ?? get().activeMetric;
     if (!silent) {
       set({ isLoading: true, error: null });
@@ -80,9 +83,20 @@ export const useSquadStore = create<SquadState>((set, get) => ({
         metric: targetMetric,
       });
       if (seq !== latestFetchSeq) return;
+      if (res.squad?.serverNow || typeof res.squad?.timezoneOffset === 'number') {
+        useChallengeStore.getState().setServerTimeAnchor({
+          serverNow: res.squad.serverNow,
+          timezoneOffset: res.squad.timezoneOffset,
+        });
+      }
+      const nextManualDate =
+        get().manualDate && res.squad?.today && get().manualDate! >= res.squad.today
+          ? null
+          : get().manualDate;
       set({
         squad: res.squad,
         selectedDate: res.squad?.selectedDate ?? targetDate ?? null,
+        manualDate: nextManualDate,
         activeMetric: res.squad?.metric ?? targetMetric,
         lastSyncedAt: Date.now(),
         ...(silent ? {} : { isLoading: false }),
@@ -211,7 +225,11 @@ export const useSquadStore = create<SquadState>((set, get) => ({
   },
 
   setSelectedDate: async (date) => {
-    set({ selectedDate: date });
+    const squadToday = get().squad?.today;
+    set({
+      selectedDate: date,
+      manualDate: squadToday && date >= squadToday ? null : date,
+    });
     await get().fetchSquad(date, get().activeMetric);
   },
 
@@ -228,6 +246,7 @@ export const useSquadStore = create<SquadState>((set, get) => ({
     set({
       squad: null,
       selectedDate: null,
+      manualDate: null,
       activeMetric: 'score',
       isLoading: false,
       isMutating: false,

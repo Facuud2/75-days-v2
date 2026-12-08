@@ -3,6 +3,8 @@
 import { useEffect, useRef } from 'react';
 import { squadService, type SquadRevisionPayload } from '@/lib/api/squad';
 import { SQUAD_SYNC_CHANNEL, useSquadStore } from '@/store/useSquadStore';
+import { useChallengeStore } from '@/store/useChallengeStore';
+import { getAuthoritativeDateString } from '@/lib/utils/date';
 
 export interface UseSquadRealtimeOptions {
   enabled: boolean;
@@ -299,7 +301,19 @@ export function useSquadRealtime({
       if (document.visibilityState !== 'visible') return;
 
       const now = Date.now();
-      if (now - lastResumeCheckAt >= RESUME_CHECK_THROTTLE_MS) {
+      const { serverTimezoneOffset, serverClockSkewMs } = useChallengeStore.getState();
+      const currentToday = getAuthoritativeDateString(
+        serverTimezoneOffset,
+        serverClockSkewMs,
+        now
+      );
+      const squadToday = useSquadStore.getState().squad?.today;
+      const dayRolledOver = Boolean(squadToday && squadToday !== currentToday);
+
+      if (dayRolledOver) {
+        lastResumeCheckAt = now;
+        scheduleSilentRefresh(true);
+      } else if (now - lastResumeCheckAt >= RESUME_CHECK_THROTTLE_MS) {
         lastResumeCheckAt = now;
         void checkRevisionAndRefresh();
       }

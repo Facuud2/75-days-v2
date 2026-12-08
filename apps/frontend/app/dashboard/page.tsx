@@ -61,6 +61,7 @@ import { computeFastingClock, formatDurationShort } from '@/lib/utils/fasting';
 import { useRouter } from 'next/navigation';
 import { usePlan } from '@/hooks/usePlan';
 import { useSquadRealtime } from '@/hooks/useSquadRealtime';
+import { useDayRolloverSync } from '@/hooks/useDayRolloverSync';
 import { PLAN_LABELS } from '@/lib/plans/entitlements';
 import { DEFAULT_GOALS } from '@/lib/constants/plans';
 import { syncCoreStores } from '@/lib/api/sync';
@@ -171,7 +172,18 @@ export default function Dashboard() {
 
   const router = useRouter();
 
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const handleDayRollover = useCallback(() => {
+    if (!userId) return;
+    void syncCoreStores({ includeProfile: false, force: true });
+    if (useSquadStore.getState().squad) {
+      void fetchSquad(undefined, undefined, { silent: true });
+    }
+  }, [userId, fetchSquad]);
+
+  const todayStr = useDayRolloverSync({
+    enabled: Boolean(userId),
+    onDayRollover: handleDayRollover,
+  });
   const todayStats = dailyStatsByDate[todayStr];
   const todayWorkouts = useMemo(
     () => (recentWorkouts || []).filter((w) => w.date === todayStr),

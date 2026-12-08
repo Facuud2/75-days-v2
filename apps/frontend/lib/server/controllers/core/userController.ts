@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { notifySquadUpdate } from '../../utils/squadRealtime';
-import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
+import {
+  localChallengeDate,
+  resolveUserTimezoneOffset,
+  updateUserTimezoneOffset,
+} from '../../utils/challengeDate';
 import { safeImageUrlSchema } from '../../utils/validation';
 import {
   buildUserProgression,
@@ -270,7 +274,8 @@ export const getProfile = async (
 ) => {
   try {
     const userId = req.user!.id;
-    const tzOffset = parseTimezoneOffset(
+    const tzOffset = await resolveUserTimezoneOffset(
+      userId,
       req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset']
     );
     const todayStr = localChallengeDate(tzOffset);
@@ -363,7 +368,8 @@ export const claimProgressionRewardHandler = async (
   try {
     const userId = req.user!.id;
     const parsed = claimProgressionSchema.parse(req.body ?? {});
-    const tzOffset = parseTimezoneOffset(
+    const tzOffset = await resolveUserTimezoneOffset(
+      userId,
       req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset']
     );
     const serverDateStr = localChallengeDate(tzOffset);
@@ -808,6 +814,42 @@ export const deleteAccount = async (
     return res.json({ message: 'Cuenta eliminada y desvinculada correctamente.' });
   } catch (error) {
     console.error('[userController.deleteAccount]', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+const updateTimezoneSchema = z
+  .object({
+    timezoneOffset: z.number().int().min(-840).max(720),
+  })
+  .strict();
+
+export const updateTimezone = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const userId = req.user!.id;
+    const { timezoneOffset } = updateTimezoneSchema.parse(req.body ?? {});
+    const result = await updateUserTimezoneOffset(userId, timezoneOffset);
+
+    if (!result.updated && result.cooldownRemainingMs > 0) {
+      return res.status(429).json({
+        error: 'Solo podés cambiar tu huso horario una vez cada 24 horas.',
+        ...result,
+      });
+    }
+
+    return res.json({
+      ...result,
+      serverNow: new Date().toISOString(),
+      serverToday: localChallengeDate(result.timezoneOffset),
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'timezoneOffset inválido' });
+    }
+    console.error('[userController.updateTimezone]', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

@@ -2,7 +2,7 @@ import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { reportServerError } from '../../logger';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
-import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
+import { localChallengeDate, resolveUserTimezoneOffset } from '../../utils/challengeDate';
 import {
   deduplicateSerializedQuests,
   fetchCachedAvailableQuestTemplates,
@@ -19,13 +19,15 @@ export const getCoreSync = async (
     const prisma = getCorePrisma();
     const userId = req.user!.id;
     const includeProfile = String(req.query?.includeProfile) === 'true';
-    const tzOffset = parseTimezoneOffset(
+    const tzOffset = await resolveUserTimezoneOffset(
+      userId,
       req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset']
     );
-    const todayStr = localChallengeDate(tzOffset);
+    const now = new Date();
+    const todayStr = localChallengeDate(tzOffset, now);
 
     const [challenge, rawQuests, availableQuests, profile] = await Promise.all([
-      reconcileAndGetActiveChallenge(userId, req.query?.timezoneOffset),
+      reconcileAndGetActiveChallenge(userId, tzOffset),
       prisma.sideQuest.findMany({
         where: { userId },
         orderBy: { startedAt: 'desc' },
@@ -37,9 +39,12 @@ export const getCoreSync = async (
 
     return res.json({
       syncVersion: 1,
+      serverNow: now.toISOString(),
+      serverToday: todayStr,
+      timezoneOffset: tzOffset,
       challenge,
       quests: deduplicateSerializedQuests(
-        rawQuests.map((q) => serializeQuest(q, req.query?.timezoneOffset))
+        rawQuests.map((q) => serializeQuest(q, tzOffset))
       ),
       availableQuests,
       profile,

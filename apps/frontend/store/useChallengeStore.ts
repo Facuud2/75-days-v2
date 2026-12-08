@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { differenceInCalendarDays, format } from 'date-fns';
 import toast from 'react-hot-toast';
-import { parseLocalDate } from '@/lib/utils/date';
+import { getAuthoritativeDateString, parseLocalDate } from '@/lib/utils/date';
 import type { XpAwardFeedback } from '@/lib/utils/progression';
 import type { DynamicMetricSource } from '@/lib/utils/goalInference';
 import type { GoalBinding } from '@/lib/utils/goalBinding';
@@ -108,8 +108,14 @@ export interface ChallengeState {
   isLoading: boolean;
   isValidating: boolean;
   error: string | null;
+  serverTimezoneOffset: number | null;
+  serverClockSkewMs: number;
 
   // Actions
+  setServerTimeAnchor: (anchor: {
+    serverNow?: string | null;
+    timezoneOffset?: number | null;
+  }) => void;
   fetchCurrentChallenge: () => Promise<void>;
   startChallenge: (
     difficulty: Difficulty,
@@ -318,6 +324,8 @@ const INITIAL_CHALLENGE_STATE = {
   isLoading: false,
   isValidating: false,
   error: null as string | null,
+  serverTimezoneOffset: null as number | null,
+  serverClockSkewMs: 0,
 };
 
 /** Normaliza las fechas ISO de Prisma ("2026-03-03T00:00:00.000Z") a "YYYY-MM-DD". */
@@ -349,6 +357,30 @@ export const useChallengeStore = create<ChallengeState>()(
   persist(
     (set, get) => ({
       ...INITIAL_CHALLENGE_STATE,
+
+      setServerTimeAnchor: (anchor) => {
+        const nextOffset =
+          typeof anchor.timezoneOffset === 'number' &&
+          Number.isFinite(anchor.timezoneOffset)
+            ? anchor.timezoneOffset
+            : get().serverTimezoneOffset;
+        let nextSkew = get().serverClockSkewMs;
+        if (anchor.serverNow) {
+          const parsedMs = Date.parse(anchor.serverNow);
+          if (Number.isFinite(parsedMs)) {
+            nextSkew = parsedMs - Date.now();
+          }
+        }
+        if (
+          nextOffset !== get().serverTimezoneOffset ||
+          nextSkew !== get().serverClockSkewMs
+        ) {
+          set({
+            serverTimezoneOffset: nextOffset,
+            serverClockSkewMs: nextSkew,
+          });
+        }
+      },
 
       fetchCurrentChallenge: async () => {
         if (inFlightChallengePromise) {
@@ -934,7 +966,10 @@ export const useChallengeStore = create<ChallengeState>()(
         if (inFlightChallengePromise) {
           await inFlightChallengePromise;
         }
-        const todayKey = format(new Date(), 'yyyy-MM-dd');
+        const todayKey = getAuthoritativeDateString(
+          get().serverTimezoneOffset,
+          get().serverClockSkewMs
+        );
         if (lastReconciledDate === todayKey && Boolean(get().logs[todayKey])) {
           return;
         }
@@ -950,17 +985,27 @@ export const useChallengeStore = create<ChallengeState>()(
           const timezoneOffset = new Date().getTimezoneOffset();
           const response = await logService.checkDailyReset(timezoneOffset);
           if (seq !== challengeSyncSeq) return;
+          get().setServerTimeAnchor({
+            serverNow: response.serverNow,
+            timezoneOffset: response.timezoneOffset,
+          });
           if (!Array.isArray(response.logs)) {
             set({ isActive: false, isLoading: false, isValidating: false });
             return;
           }
 
+          const resolvedTodayKey =
+            response.serverToday ??
+            getAuthoritativeDateString(
+              get().serverTimezoneOffset,
+              get().serverClockSkewMs
+            );
           const logsRecord = normalizeLogs(
             response.logs,
             get().customGoalsTemplate
           );
-          if (logsRecord[todayKey]) {
-            lastReconciledDate = todayKey;
+          if (logsRecord[resolvedTodayKey]) {
+            lastReconciledDate = resolvedTodayKey;
           }
           set((state) => ({
             streak: response.streak ?? state.streak,
@@ -1008,7 +1053,10 @@ export const useChallengeStore = create<ChallengeState>()(
         const safeCurrentDay = restData.startDate
           ? calculateCurrentDay(restData.startDate)
           : restData.currentDay ?? 1;
-        const todayKey = format(new Date(), 'yyyy-MM-dd');
+        const todayKey = getAuthoritativeDateString(
+          get().serverTimezoneOffset,
+          get().serverClockSkewMs
+        );
         if (parsedLogs[todayKey]) {
           lastReconciledDate = todayKey;
         }

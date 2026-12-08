@@ -135,14 +135,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     isDark ? root.classList.add('dark') : root.classList.remove('dark');
     root.setAttribute('data-appearance', isDark ? 'dark' : 'light');
     root.style.colorScheme = isDark ? 'dark' : 'light';
-    let themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][data-runtime-theme]');
-    if (!themeColor) {
-      themeColor = document.createElement('meta');
-      themeColor.name = 'theme-color';
-      themeColor.dataset.runtimeTheme = 'true';
+    const themeColorValue = isDark ? '#09090b' : '#f6f5f3';
+    const themeMetas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeMetas.length > 0) {
+      // Keep every theme-color meta (including the media-scoped ones declared in
+      // app/layout.tsx) in sync with the in-app appearance, so the OS never
+      // reads a stale colour after the user toggles light/dark.
+      themeMetas.forEach((meta) => meta.setAttribute('content', themeColorValue));
+    } else {
+      const meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      meta.setAttribute('content', themeColorValue);
+      document.head.appendChild(meta);
     }
-    themeColor.setAttribute('content', isDark ? '#09090b' : '#f6f5f3');
-    if (!themeColor.isConnected) document.head.appendChild(themeColor);
   }, []);
 
   // Apply appearance on store changes (covers page load & system changes)
@@ -396,7 +401,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Main Content */}
-      <main id="main-content" className={`app-main flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 pt-2.5 md:p-6 ${isAuthenticated && onboardingCompleted ? (hasMinimizedWorkout ? 'pb-36 lg:pb-24' : 'pb-20 md:pb-6') : 'app-main--no-nav pb-3 md:pb-6'} ${!isAuthenticated ? 'flex items-center justify-center' : ''}`}>
+      <main id="main-content" className={`app-main flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 pt-2.5 md:p-6 ${isAuthenticated && onboardingCompleted ? (hasMinimizedWorkout ? 'pb-[calc(9rem+env(safe-area-inset-bottom,0px))] lg:pb-24' : 'pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-6') : 'app-main--no-nav pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:pb-6'} ${!isAuthenticated ? 'flex items-center justify-center' : ''}`}>
         <motion.div
           key={activeHref}
           initial={contentInitial}

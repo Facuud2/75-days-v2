@@ -29,5 +29,9 @@ Los documentos históricos reconstruidos declaran su nivel de confianza:
 | [coverage.md](coverage.md) | Cobertura de la documentación reconstruida |
 | [unknowns.md](unknowns.md) | Lo que no se pudo determinar en la auditoría inicial |
 | [PLAN.md](PLAN.md) | Plan de recuperación (fases 2–6) |
+| [design/squad-mobile-redesign.md](design/squad-mobile-redesign.md) | `/squad`: auditoría anti-slop + mobile-native, dirección aprobada y plan por fases |
+| [cambios-squad-redesign-mobile.md](cambios-squad-redesign-mobile.md) | Registro de implementación del rediseño mobile-first de `/squad` (archivo por archivo) |
+| [design/profile-redesign-proposals.md](design/profile-redesign-proposals.md) | Perfil: tres direcciones de diseño |
+| [../design-system/75-days-challenge/](../design-system/75-days-challenge/) | `MASTER.md` + overrides por página (`pages/`) |
 | [adr/](adr/) | Decisiones de arquitectura registradas |
 | [../GLOSSARY.md](../GLOSSARY.md) | Glosario del dominio |

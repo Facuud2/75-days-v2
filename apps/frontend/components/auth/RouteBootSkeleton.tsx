@@ -6,6 +6,7 @@ import SettingsLoading from '@/app/settings/loading';
 import NutritionSkeleton from '@/components/nutrition/NutritionSkeleton';
 import FitnessSkeleton from '@/components/fitness/FitnessSkeleton';
 import ProfileSkeleton from '@/components/profile/ProfileSkeleton';
+import SquadSkeleton from '@/components/squad/SquadSkeleton';
 
 function OnboardingBootSkeleton() {
   return (
@@ -75,6 +76,9 @@ export function RouteContentSkeleton({ pathname }: { pathname: string }) {
   }
   if (pathname.startsWith('/settings')) {
     return <SettingsLoading />;
+  }
+  if (pathname.startsWith('/squad')) {
+    return <SquadSkeleton />;
   }
   if (pathname.startsWith('/onboarding')) {
     return <OnboardingBootSkeleton />;

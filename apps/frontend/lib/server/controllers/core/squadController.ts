@@ -1,4 +1,4 @@
-import { format, parseISO, subDays } from 'date-fns';
+import { differenceInCalendarDays, format, parseISO, subDays } from 'date-fns';
 import { z } from 'zod';
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
@@ -117,8 +117,10 @@ async function buildMembersSnapshotForDate(params: {
   targetDate: string;
   today: string;
   metric: SquadMetric;
+  squadStartDate: string;
 }): Promise<MemberDayPayload[]> {
-  const { prisma, members, viewerUserId, targetDate, today, metric } = params;
+  const { prisma, members, viewerUserId, targetDate, today, metric, squadStartDate } = params;
+  const squadDay = Math.max(0, Math.min(75, differenceInCalendarDays(parseISO(targetDate), parseISO(squadStartDate)) + 1));
   const memberIds = members.map((m) => m.userId);
   const isPastDate = targetDate < today;
 
@@ -239,7 +241,7 @@ async function buildMembersSnapshotForDate(params: {
       joinedAt: m.joinedAt.toISOString(),
       isSelf,
       hasActiveChallenge: Boolean(challenge),
-      challengeDay: challenge ? challenge.currentDay : 0,
+      challengeDay: challenge ? squadDay : 0,
       difficulty: challenge ? challenge.difficulty : 'Sin reto',
       streak: challenge?.streak ?? 0,
       status,
@@ -321,6 +323,7 @@ async function settleYesterdayIfNeeded(params: {
     targetDate: yesterday,
     today,
     metric: 'score',
+    squadStartDate: squadCreatedDate,
   });
 
   await Promise.all(
@@ -435,6 +438,7 @@ export const getCurrentSquad = async (
       targetDate: selectedDate,
       today,
       metric,
+      squadStartDate: localChallengeDate(tzOffset, squad.createdAt),
     });
 
     // 3. Build 14-day comparative calendar strip (aligned by calendar date)
@@ -595,16 +599,6 @@ export const joinSquad = async (
     const { inviteCode } = joinSquadSchema.parse(req.body ?? {});
     const normalizedCode = inviteCode.trim().toUpperCase();
 
-    const existingMembership = await prisma.squadMember.findFirst({
-      where: { userId, squad: { status: 'active' } },
-      select: { id: true },
-    });
-    if (existingMembership) {
-      return res.status(409).json({
-        error: 'Ya pertenecés a un duelo activo. Salí del actual para unirte a otro.',
-      });
-    }
-
     const result = await prisma.$transaction(async (tx) => {
       const squad = await tx.squad.findFirst({
         where: { inviteCode: normalizedCode, status: 'active' },
@@ -630,6 +624,22 @@ export const joinSquad = async (
 
       if (currentMembers.some((m) => m.userId === userId)) {
         return { error: 'Ya sos parte de este duelo', status: 409 as const };
+      }
+
+      // Check if user has any other active membership (different squad)
+      const otherMembership = await tx.squadMember.findFirst({
+        where: {
+          userId,
+          squad: { status: 'active' },
+          NOT: { squadId: squad.id },
+        },
+        select: { id: true },
+      });
+      if (otherMembership) {
+        return {
+          error: 'Ya pertenés a un duelo activo. Salí del actual para unirte a otro.',
+          status: 409 as const,
+        };
       }
 
       if (currentMembers.length >= squad.maxMembers) {

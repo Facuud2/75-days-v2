@@ -459,7 +459,7 @@ describe('squadController lifecycle, privacy, settlement & historyDays', () => {
   });
 
   it('joinSquad returns 404 for unknown code and normalizes valid uppercase inviteCode', async () => {
-    mockCorePrisma.squadMember.findFirst.mockResolvedValueOnce(null);
+    // New flow: squad.findFirst called first; if not found, returns 404 without calling squadMember.findFirst
     mockCorePrisma.squad.findFirst.mockResolvedValueOnce(null);
 
     const res404 = makeRes();
@@ -469,7 +469,7 @@ describe('squadController lifecycle, privacy, settlement & historyDays', () => {
     );
     expect(res404.statusCode).toBe(404);
 
-    mockCorePrisma.squadMember.findFirst.mockResolvedValueOnce(null);
+    // 200 case: squad.findFirst returns squad, then squadMember.findFirst returns null, then create/findUnique
     mockCorePrisma.squad.findFirst.mockResolvedValueOnce({
       id: 'sq-1',
       inviteCode: 'K7M9P2XQ',
@@ -477,6 +477,7 @@ describe('squadController lifecycle, privacy, settlement & historyDays', () => {
       status: 'active',
       members: [{ userId: 'u1' }],
     });
+    mockCorePrisma.squadMember.findFirst.mockResolvedValueOnce(null);
     mockCorePrisma.squadMember.create.mockResolvedValueOnce({ id: 'mem-2' });
     mockCorePrisma.squad.findUnique.mockResolvedValueOnce({ id: 'sq-1', members: [{ userId: 'u1' }, { userId: 'u2' }] });
 

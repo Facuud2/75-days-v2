@@ -314,7 +314,7 @@ export const completeChallenge = async (
     }
 
     const { targetDate } = getLocalNow(rawTz);
-    const startDate75 = subDays(new Date(), 74);
+    const startDate75 = subDays(targetDate, 74);
 
     await prisma.$transaction(async (tx) => {
       const logIds = challenge.dailyLogs.map((l) => l.id);
@@ -323,23 +323,32 @@ export const completeChallenge = async (
         await tx.dailyLog.deleteMany({ where: { id: { in: logIds } } });
       }
 
-      for (let i = 74; i >= 0; i--) {
-        const dateStr = format(subDays(targetDate, i), 'yyyy-MM-dd');
-        await tx.dailyLog.create({
-          data: {
-            challengeId: challenge.id,
-            date: dateStr,
-            status: 'success',
-            goals: {
-              create: challenge.customGoalsTemplate.map((g) => ({
-                title: g.title,
-                description: g.description,
-                icon: g.icon,
-                completed: true,
-              })),
-            },
-          },
-        });
+      const completedDates = Array.from({ length: 75 }, (_, index) =>
+        format(subDays(targetDate, 74 - index), 'yyyy-MM-dd')
+      );
+      await tx.dailyLog.createMany({
+        data: completedDates.map((date) => ({
+          challengeId: challenge.id,
+          date,
+          status: 'success',
+        })),
+      });
+
+      const completedLogs = await tx.dailyLog.findMany({
+        where: { challengeId: challenge.id, date: { in: completedDates } },
+        select: { id: true, date: true },
+      });
+      const goals = completedLogs.flatMap((log) =>
+        challenge.customGoalsTemplate.map((template) => ({
+          dailyLogId: log.id,
+          title: template.title,
+          description: template.description,
+          icon: template.icon,
+          completed: true,
+        }))
+      );
+      if (goals.length > 0) {
+        await tx.dailyGoal.createMany({ data: goals });
       }
 
       await tx.challenge.update({
@@ -352,7 +361,21 @@ export const completeChallenge = async (
           challengesCompleted: Math.max(challenge.challengesCompleted, 1),
         },
       });
-    });
+
+      const squadMembership = await tx.squadMember.findFirst({
+        where: { userId, squad: { status: 'active' } },
+        include: { squad: { select: { id: true } } },
+      });
+      if (squadMembership?.squad) {
+        await tx.squad.update({
+          where: { id: squadMembership.squad.id },
+          data: { createdAt: startDate75 },
+        });
+        await tx.squadDailySnapshot.deleteMany({
+          where: { squadId: squadMembership.squad.id },
+        });
+      }
+    }, { timeout: 30_000 });
 
     const updated = await reconcileAndGetActiveChallenge(userId, rawTz);
     await notifySquadUpdate(userId, 'dev_updated');
@@ -366,7 +389,12 @@ export const completeChallenge = async (
       requestId: req.headers?.['x-request-id'],
       userId: req.user?.id,
     });
-    return res.status(500).json({ error: 'Internal server error' });
+    return res.status(500).json({
+      error: 'Internal server error',
+      ...(process.env.NODE_ENV !== 'production'
+        ? { details: error instanceof Error ? error.message : String(error) }
+        : {}),
+    });
   }
 };
 
@@ -400,6 +428,20 @@ export const resetAccount = async (
 
         await tx.goalTemplate.deleteMany({ where: { challengeId: { in: challengeIds } } });
         await tx.challenge.deleteMany({ where: { id: { in: challengeIds } } });
+      }
+
+      const activeMemberships = await tx.squadMember.findMany({
+        where: { userId, squad: { status: 'active' } },
+        select: { id: true, squadId: true },
+      });
+      if (activeMemberships.length > 0) {
+        const squadIds = activeMemberships.map((membership) => membership.squadId);
+        await tx.squadMember.deleteMany({ where: { id: { in: activeMemberships.map((membership) => membership.id) } } });
+        await tx.squadDailySnapshot.deleteMany({ where: { squadId: { in: squadIds }, userId } });
+        await tx.squad.updateMany({
+          where: { id: { in: squadIds }, status: 'active' },
+          data: { status: 'archived' },
+        });
       }
 
       await tx.sideQuest.deleteMany({ where: { userId } });

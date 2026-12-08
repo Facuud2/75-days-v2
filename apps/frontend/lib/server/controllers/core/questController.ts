@@ -3,7 +3,11 @@ import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { logWarn, reportServerError } from '../../logger';
 import { notifySquadUpdate } from '../../utils/squadRealtime';
-import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
+import {
+  localChallengeDate,
+  parseTimezoneOffset,
+  resolveUserTimezoneOffset,
+} from '../../utils/challengeDate';
 import {
   evaluateSideQuestRun,
   getRunCurrentWeekAndDay,
@@ -164,7 +168,10 @@ export const questInclude = {
 export const getQuests = async (req: ControllerRequest, res: ControllerResponse) => {
   try {
     const prisma = getCorePrisma();
-    const tzOffset = req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset'];
+    const tzOffset = await resolveUserTimezoneOffset(
+      req.user!.id,
+      req.query?.timezoneOffset ?? req.headers?.['x-timezone-offset']
+    );
     const quests = await prisma.sideQuest.findMany({
       where: { userId: req.user!.id },
       orderBy: { startedAt: 'desc' },
@@ -485,7 +492,7 @@ export const toggleQuestTask = async (
       parsedBody.timezoneOffset ??
       req.query?.timezoneOffset ??
       req.headers?.['x-timezone-offset'];
-    const tzOffset = parseTimezoneOffset(rawTzOffset);
+    const tzOffset = await resolveUserTimezoneOffset(req.user!.id, rawTzOffset);
     const todayStr = localChallengeDate(tzOffset);
     const targetDateStr = parsedBody.date ?? todayStr;
 

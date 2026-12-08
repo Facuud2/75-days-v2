@@ -133,6 +133,7 @@ html[data-palette="fitness"] {
   --accent-text: var(--color-rose-400);
   --accent-fill: var(--color-rose-600);
   --accent-fill-hover: var(--color-rose-500);
+  --accent-soft: color-mix(in srgb, var(--accent-fill) 16%, transparent);
   --on-accent: #ffffff;
   --focus-ring: var(--color-rose-400);
   --status-success: #34d399;
@@ -247,6 +248,7 @@ html[data-appearance="light"] {
   --accent-text: color-mix(in srgb, var(--color-rose-600) 62%, #000);
   --accent-fill: color-mix(in srgb, var(--color-rose-600) 62%, #000);
   --accent-fill-hover: color-mix(in srgb, var(--color-rose-600) 78%, #000);
+  --accent-soft: color-mix(in srgb, var(--accent-fill) 16%, transparent);
   --on-accent: #ffffff;
   --focus-ring: var(--color-rose-600);
   --status-success: #047857;
@@ -1222,8 +1224,10 @@ a,
   border-color: var(--app-border);
 }
 
-.app-main {
-  padding-bottom: 1.5rem;
+@layer components {
+  .app-main {
+    padding-bottom: 1.5rem;
+  }
 }
 
 .mobile-bottom-nav {
@@ -1263,14 +1267,6 @@ a,
   .app-header {
     padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
     padding-bottom: 0.5rem;
-  }
-
-  .app-main {
-    padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
-  }
-
-  .app-main--no-nav {
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
   }
 
   .dashboard-calendar-card {
@@ -1379,14 +1375,6 @@ textarea,
 select {
   font-family: inherit;
   touch-action: manipulation;
-}
-
-@media (pointer: coarse) {
-  input,
-  textarea,
-  select {
-    font-size: 16px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

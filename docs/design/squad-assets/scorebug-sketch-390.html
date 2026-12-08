@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390, initial-scale=1">
+<title>Broadcast Scorebug + Lista Editorial</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 390px; height: 844px; overflow: hidden;
+    background: #09090b; color: #f4f4f5;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; height: 844px; }
+  .header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+  .title-wrap { display: flex; align-items: center; gap: 8px; }
+  h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+  .live-dot { width: 8px; height: 8px; border-radius: 999px; background: #22c55e; }
+  .header-actions { display: flex; gap: 6px; }
+  .icon-btn {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: #141417; color: #a1a1aa;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 600;
+  }
+  .hero-card {
+    background: #141417; border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px; padding: 16px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .hero-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #a1a1aa; }
+  .hero-date { font-weight: 600; color: #e4e4e7; }
+  .duel-grid { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 8px; }
+  .player { display: flex; flex-direction: column; gap: 6px; }
+  .player.right { align-items: flex-end; text-align: right; }
+  .avatar-row { display: flex; align-items: center; gap: 8px; }
+  .player.right .avatar-row { flex-direction: row-reverse; }
+  .avatar {
+    width: 36px; height: 36px; border-radius: 999px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 700;
+  }
+  .avatar.me { background: rgba(244,63,94,0.2); color: #fb7185; border: 1.5px solid #f43f5e; }
+  .avatar.rival { background: #27272a; color: #d4d4d8; }
+  .pname { font-size: 14px; font-weight: 700; }
+  .pstreak { font-size: 12px; color: #a1a1aa; }
+  .score { font-size: 32px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+  .score.lead { color: #f43f5e; }
+  .score-sub { font-size: 12px; color: #a1a1aa; font-variant-numeric: tabular-nums; }
+  .vs-mid { font-size: 12px; font-weight: 800; color: #71717a; padding-bottom: 18px; }
+  .tug-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .tug-bar { height: 8px; border-radius: 999px; background: #27272a; overflow: hidden; display: flex; }
+  .tug-left { width: 56%; background: #f43f5e; }
+  .tug-right { width: 44%; background: #52525b; }
+  .tug-meta { display: flex; justify-content: space-between; font-size: 12px; color: #a1a1aa; font-variant-numeric: tabular-nums; }
+  .tabs { display: flex; gap: 20px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  .tab { padding: 10px 2px; font-size: 14px; font-weight: 600; color: #71717a; min-height: 44px; display: flex; align-items: center; }
+  .tab.active { color: #f4f4f5; border-bottom: 2px solid #f43f5e; margin-bottom: -1px; }
+  .metrics-strip {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid rgba(255,255,255,0.08);
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    padding: 12px 0;
+  }
+  .metric { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
+  .metric:not(:first-child) { border-left: 1px solid rgba(255,255,255,0.08); }
+  .m-label { font-size: 12px; color: #a1a1aa; }
+  .m-val { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .list-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .list-title { font-size: 15px; font-weight: 700; }
+  .list-meta { font-size: 12px; color: #22c55e; font-weight: 600; }
+  .goal-list { display: flex; flex-direction: column; }
+  .goal-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.07);
+    font-size: 14px;
+  }
+  .goal-left { display: flex; align-items: center; gap: 10px; }
+  .dot-ok { width: 18px; height: 18px; border-radius: 999px; background: rgba(34,197,94,0.18); color: #22c55e; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; }
+  .dot-todo { width: 18px; height: 18px; border-radius: 999px; border: 1.5px solid #52525b; }
+  .goal-pts { font-size: 12px; color: #a1a1aa; font-variant-numeric: tabular-nums; }
+  .collapse-foot {
+    margin-top: auto; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.08);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 13px; font-weight: 600; color: #a1a1aa; min-height: 44px;
+  }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <header class="header">
+      <div class="title-wrap">
+        <h1>Squad</h1>
+        <span class="live-dot" aria-label="En vivo"></span>
+      </div>
+      <div class="header-actions">
+        <div class="icon-btn">↗</div>
+        <div class="icon-btn">⚙</div>
+      </div>
+    </header>
+
+    <section class="hero-card">
+      <div class="hero-top">
+        <span class="hero-date">Hoy · Día 34/75</span>
+        <span>+140 pts arriba</span>
+      </div>
+      <div class="duel-grid">
+        <div class="player">
+          <div class="avatar-row">
+            <div class="avatar me">F</div>
+            <div>
+              <div class="pname">Facu (Vos)</div>
+              <div class="pstreak">12d racha</div>
+            </div>
+          </div>
+          <div class="score lead">620</div>
+          <div class="score-sub">5/6 metas</div>
+        </div>
+        <div class="vs-mid">VS</div>
+        <div class="player right">
+          <div class="avatar-row">
+            <div class="avatar rival">N</div>
+            <div>
+              <div class="pname">Nico</div>
+              <div class="pstreak">9d racha</div>
+            </div>
+          </div>
+          <div class="score">480</div>
+          <div class="score-sub">4/6 metas</div>
+        </div>
+      </div>
+      <div class="tug-wrap">
+        <div class="tug-bar"><div class="tug-left"></div><div class="tug-right"></div></div>
+        <div class="tug-meta"><span>56% dominio</span><span>44%</span></div>
+      </div>
+    </section>
+
+    <nav class="tabs">
+      <div class="tab active">Tu día</div>
+      <div class="tab">Nico</div>
+    </nav>
+
+    <div class="metrics-strip">
+      <div class="metric"><span class="m-label">Pasos</span><span class="m-val">8.420</span></div>
+      <div class="metric"><span class="m-label">Entreno</span><span class="m-val">52 min</span></div>
+      <div class="metric"><span class="m-label">Dieta</span><span class="m-val">Cumplida</span></div>
+    </div>
+
+    <div class="list-head">
+      <span class="list-title">Metas de hoy</span>
+      <span class="list-meta">5 de 6 listas</span>
+    </div>
+
+    <div class="goal-list">
+      <div class="goal-row">
+        <div class="goal-left"><span class="dot-ok">✓</span><span>Entreno 45+ min</span></div>
+        <span class="goal-pts">+150 pts</span>
+      </div>
+      <div class="goal-row">
+        <div class="goal-left"><span class="dot-ok">✓</span><span>3L de agua</span></div>
+        <span class="goal-pts">+100 pts</span>
+      </div>
+      <div class="goal-row">
+        <div class="goal-left"><span class="dot-ok">✓</span><span>10 páginas lectura</span></div>
+        <span class="goal-pts">+100 pts</span>
+      </div>
+      <div class="goal-row">
+        <div class="goal-left"><span class="dot-todo"></span><span>Foto de progreso</span></div>
+        <span class="goal-pts">+100 pts</span>
+      </div>
+    </div>
+
+    <div class="collapse-foot">
+      <span>Historial de 14 días · Racha 12d</span>
+      <span>Ver ›</span>
+    </div>
+  </div>
+</body>
+</html>

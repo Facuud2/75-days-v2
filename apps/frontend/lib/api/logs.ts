@@ -63,6 +63,9 @@ export const logService = {
   checkDailyReset: (timezoneOffset: number) => {
     return apiClient<{
       message: string;
+      serverNow?: string;
+      serverToday?: string;
+      timezoneOffset?: number;
       streak: number;
       currentDay: number;
       logs: DailyLog[];

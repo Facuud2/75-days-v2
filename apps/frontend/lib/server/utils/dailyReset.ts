@@ -1,6 +1,6 @@
 import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { getCorePrisma } from '../db';
-import { localChallengeDate, parseTimezoneOffset } from './challengeDate';
+import { localChallengeDate, resolveUserTimezoneOffset } from './challengeDate';
 import {
   getChallengeDayNumber,
   getPeriodWindow,
@@ -14,7 +14,7 @@ export async function reconcileAndGetActiveChallenge(
   rawTimezoneOffset?: unknown
 ) {
   const prisma = getCorePrisma();
-  const timezoneOffset = parseTimezoneOffset(rawTimezoneOffset) ?? 0;
+  const timezoneOffset = await resolveUserTimezoneOffset(userId, rawTimezoneOffset);
   const now = new Date();
   const today = localChallengeDate(timezoneOffset, now);
   const yesterday = localChallengeDate(

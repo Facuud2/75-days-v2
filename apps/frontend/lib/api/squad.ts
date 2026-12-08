@@ -73,6 +73,8 @@ export interface SquadPayload {
   createdById: string;
   createdAt: string;
   today: string;
+  serverNow?: string;
+  timezoneOffset?: number;
   selectedDate: string;
   metric: SquadMetric;
   myRole: string;

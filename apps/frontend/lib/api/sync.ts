@@ -10,6 +10,9 @@ import { useHealthStore } from '@/store/useHealthStore';
 
 export interface CoreSyncBundle {
   syncVersion?: number;
+  serverNow?: string;
+  serverToday?: string;
+  timezoneOffset?: number;
   challenge: any | null;
   quests: SideQuest[];
   availableQuests: SideQuestTemplate[];
@@ -69,6 +72,10 @@ export async function syncCoreStores(options?: {
     try {
       const bundle = await syncService.getCoreSync(includeProfile);
       if (bundle && bundle.syncVersion === 1) {
+        useChallengeStore.getState().setServerTimeAnchor({
+          serverNow: bundle.serverNow,
+          timezoneOffset: bundle.timezoneOffset,
+        });
         useChallengeStore
           .getState()
           .hydrateFromSync(bundle.challenge, syncStartSeq);

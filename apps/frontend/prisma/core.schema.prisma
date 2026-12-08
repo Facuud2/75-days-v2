@@ -41,6 +41,8 @@ model User {
   publicHandle           String?  @unique
   isPublicProfile        Boolean  @default(false)
   publicShowChallenge    Boolean  @default(true)
+  timezoneOffset         Int?
+  timezoneUpdatedAt      DateTime?
 
   challenges       Challenge[]
   sideQuests       SideQuest[]
