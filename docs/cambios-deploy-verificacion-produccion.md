@@ -25,3 +25,8 @@ Se preparó el staging para los controladores `devController`, `logController`, 
 
 ### Documentación y artefactos de diseño
 Se preparó el staging para la documentación de QA, ADR, rediseño Squad, design system, assets de diseño, surface review y actualización del índice documental. Se excluyó deliberadamente `apps/frontend/tsconfig.tsbuildinfo`, que es generado.
+
+### Commit local
+- Commit creado: `dae3db9 feat(squad): ship mobile redesign and realtime fixes`.
+- El commit contiene 51 archivos y excluye el artefacto `tsconfig.tsbuildinfo`.
+- Validaciones previas al commit: `git diff --cached --check` y `npx tsc --noEmit` sin errores.
