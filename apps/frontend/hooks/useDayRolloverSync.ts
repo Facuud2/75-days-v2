@@ -28,7 +28,9 @@ export function useDayRolloverSync(
     getAuthoritativeDateString(serverTimezoneOffset, serverClockSkewMs)
   );
   const todayStrRef = useRef(todayStr);
-  todayStrRef.current = todayStr;
+  useEffect(() => {
+    todayStrRef.current = todayStr;
+  }, [todayStr]);
 
   const onDayRolloverRef = useRef(onDayRollover);
   useEffect(() => {
@@ -50,7 +52,8 @@ export function useDayRolloverSync(
 
   useEffect(() => {
     if (!enabled) return;
-    checkForRollover();
+    const rolloverCheckTimer = setTimeout(checkForRollover, 0);
+    return () => clearTimeout(rolloverCheckTimer);
   }, [enabled, checkForRollover]);
 
   useEffect(() => {

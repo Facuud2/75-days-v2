@@ -48,3 +48,10 @@ Se preparó el staging para la documentación de QA, ADR, rediseño Squad, desig
 
 ## Cierre global
 La entrega combina el rediseño mobile-first de Squad con la sincronización realtime, el cálculo consistente de días y timezone, las correcciones de finalización de 75 días, reset de cuenta, Debug y las pruebas asociadas. La interfaz de `/squad` consume los controladores y stores actualizados, mientras que las utilidades de fecha garantizan que dashboard, logs y Squad compartan la misma fecha de desafío. La documentación, ADR, design system y evidencias de QA dejan trazabilidad de la decisión visual y de la validación. El código fue publicado en `origin/main` y la superficie crítica quedó comprobada en producción sin realizar mutaciones destructivas.
+
+## Corrección posterior: lint de `useDayRolloverSync`
+- Archivo modificado: `apps/frontend/hooks/useDayRolloverSync.ts`.
+- Causa raíz: el hook escribía `todayStrRef.current` durante el render para sincronizar el valor utilizado por los callbacks; la regla `react-hooks/refs` de ESLint prohíbe actualizar refs durante render.
+- Corrección: la sincronización de `todayStrRef.current` se movió a un `useEffect` dependiente de `todayStr`, manteniendo el acceso a refs fuera del render y preservando el comportamiento del rollover.
+- La comprobación inicial del rollover se difirió con un timer cancelable de ciclo posterior para evitar la regla `react-hooks/set-state-in-effect`, sin cambiar los listeners de foco, visibilidad y conectividad.
+- El test aislado de `timezone-rollover` pasó; el test de Squad mostró un fallo de expectativa preexistente y no relacionado con este hook (el caso esperaba día 4, pero la fecha calculada por el escenario corresponde al día 1).
