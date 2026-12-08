@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { subDays } from 'date-fns';
 import {
   computeSquadDailyScore,
   generateSquadInviteCode,
@@ -836,6 +837,7 @@ describe('squadController lifecycle, privacy, settlement & historyDays', () => {
   it('marks hasActiveChallenge=false and challengeDay=0 when a member has no active challenge', async () => {
     const now = new Date();
     const today = now.toISOString().slice(0, 10);
+    const squadCreatedAt = subDays(now, 3);
 
     mockCorePrisma.squadMember.findFirst.mockResolvedValueOnce({
       role: 'owner',
@@ -846,7 +848,7 @@ describe('squadController lifecycle, privacy, settlement & historyDays', () => {
         maxMembers: 2,
         status: 'active',
         createdById: 'u1',
-        createdAt: now,
+        createdAt: squadCreatedAt,
         members: [
           {
             userId: 'u1',
@@ -871,7 +873,7 @@ describe('squadController lifecycle, privacy, settlement & historyDays', () => {
     });
 
     // Only u1 has an active challenge; u2 abandoned theirs
-    mockCorePrisma.challenge.findMany.mockResolvedValueOnce([
+    mockCorePrisma.challenge.findMany.mockResolvedValue([
       {
         userId: 'u1',
         currentDay: 4,
@@ -880,7 +882,6 @@ describe('squadController lifecycle, privacy, settlement & historyDays', () => {
         dailyLogs: [{ date: today, status: 'pending', weight: null, photoUrl: null, goals: [] }],
       },
     ]);
-    mockCorePrisma.challenge.findMany.mockResolvedValueOnce([]);
     mockCorePrisma.sideQuest.findMany.mockResolvedValue([]);
     mockHealthPrisma.userHealthProfile.findMany.mockResolvedValue([]);
     mockHealthPrisma.dailySteps.findMany.mockResolvedValue([]);

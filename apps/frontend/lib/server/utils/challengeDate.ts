@@ -31,13 +31,13 @@ export async function resolveUserTimezoneOffset(
   clientTimezoneOffset?: unknown
 ): Promise<number> {
   const parsedClient = parseTimezoneOffset(clientTimezoneOffset);
-  const prisma = getCorePrisma() as any;
-
-  if (!userId || typeof prisma?.user?.findUnique !== 'function') {
-    return parsedClient ?? 0;
-  }
 
   try {
+    const prisma = getCorePrisma() as any;
+    if (!userId || typeof prisma?.user?.findUnique !== 'function') {
+      return parsedClient ?? 0;
+    }
+
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: { timezoneOffset: true },

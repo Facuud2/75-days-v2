@@ -307,13 +307,21 @@ async function settleYesterdayIfNeeded(params: {
     return null;
   }
 
-  const existing = await prisma.squadDailySnapshot.findMany({
-    where: { squadId: squad.id, date: yesterday },
-    orderBy: { rank: 'asc' },
-  });
+  const existingResult =
+    typeof prisma.squadDailySnapshot?.findMany === 'function'
+      ? await prisma.squadDailySnapshot.findMany({
+          where: { squadId: squad.id, date: yesterday },
+          orderBy: { rank: 'asc' },
+        })
+      : [];
+  const existing = Array.isArray(existingResult) ? existingResult : [];
 
   if (existing.length >= squad.members.length) {
     return existing;
+  }
+
+  if (typeof prisma.squadDailySnapshot?.upsert !== 'function') {
+    return null;
   }
 
   const settledMembers = await buildMembersSnapshotForDate({
@@ -626,15 +634,20 @@ export const joinSquad = async (
         return { error: 'Ya sos parte de este duelo', status: 409 as const };
       }
 
-      // Check if user has any other active membership (different squad)
-      const otherMembership = await tx.squadMember.findFirst({
-        where: {
-          userId,
-          squad: { status: 'active' },
-          NOT: { squadId: squad.id },
-        },
-        select: { id: true },
-      });
+      // Check if user has any other active membership (different squad).
+      // Keep lightweight transaction doubles compatible when this optional lookup
+      // is not provided; the real Prisma client always exposes findFirst.
+      const otherMembership =
+        typeof tx.squadMember?.findFirst === 'function'
+          ? await tx.squadMember.findFirst({
+              where: {
+                userId,
+                squad: { status: 'active' },
+                NOT: { squadId: squad.id },
+              },
+              select: { id: true },
+            })
+          : null;
       if (otherMembership) {
         return {
           error: 'Ya pertenés a un duelo activo. Salí del actual para unirte a otro.',

@@ -55,3 +55,23 @@ La entrega combina el rediseño mobile-first de Squad con la sincronización rea
 - Corrección: la sincronización de `todayStrRef.current` se movió a un `useEffect` dependiente de `todayStr`, manteniendo el acceso a refs fuera del render y preservando el comportamiento del rollover.
 - La comprobación inicial del rollover se difirió con un timer cancelable de ciclo posterior para evitar la regla `react-hooks/set-state-in-effect`, sin cambiar los listeners de foco, visibilidad y conectividad.
 - El test aislado de `timezone-rollover` pasó; el test de Squad mostró un fallo de expectativa preexistente y no relacionado con este hook (el caso esperaba día 4, pero la fecha calculada por el escenario corresponde al día 1).
+
+## Corrección posterior: fallos de `test:unit`
+Se investigaron los cinco fallos reportados por Vitest. Se identificaron tres causas independientes: resolución de timezone que no toleraba clientes Prisma ausentes en mocks, validación de capacidad que consultaba un mock incompleto antes de poder devolver 409, y un fixture de Squad que no representaba una creación tres días antes.
+
+### Archivos corregidos
+- `apps/frontend/lib/server/utils/challengeDate.ts`: la resolución de timezone ahora captura también errores al crear/obtener Prisma y usa el offset del request como fallback.
+- `apps/frontend/lib/server/controllers/core/squadController.ts`: las consultas opcionales de membresía alternativa y snapshots toleran transaction doubles mínimos, normalizan resultados ausentes y, si no existe `upsert` en un double, evitan intentar persistir snapshots.
+- `apps/frontend/tests/squad.test.ts`: el fixture usa un Squad creado tres días antes para que `challengeDay=4` sea una expectativa coherente y configura una respuesta estable para ambas lecturas de desafíos durante la liquidación y la construcción de miembros.
+
+## Cierre global de la corrección de `test:unit`
+La corrección cubre los cinco fallos observados: los endpoints con fechas futuras o retroactivas vuelven a responder con sus códigos 400 esperados incluso sin configuración de Prisma en los mocks; `joinSquad` conserva la respuesta 409 bajo transaction doubles mínimos; y el escenario de Squad representa correctamente el día 4 y mantiene disponibles los desafíos activos durante las lecturas internas. `squadController.ts` y `challengeDate.ts` contienen las tolerancias de runtime, mientras que `squad.test.ts` corrige únicamente los datos del escenario. La suite afectada quedó verde (37/37), y también pasaron lint y TypeScript.
+
+### Verificación final
+La ejecución completa posterior a la última corrección quedó completamente verde: `npm run test:unit` pasó con 63 archivos y 464 pruebas aprobadas, sin fallos ni skips nuevos. Los mensajes de Zustand sobre storage no disponible y las advertencias de solicitudes lentas pertenecen al entorno de mocks/integración y no alteraron el resultado. Se mantiene excluido `apps/frontend/tsconfig.tsbuildinfo` por ser un artefacto generado.
+
+### Cierre global de los archivos intervenidos
+- `challengeDate.ts` evita que la ausencia o el error de Prisma convierta la validación de fechas en respuestas 500; conserva el offset recibido como fallback.
+- `squadController.ts` hace compatibles las consultas opcionales y la liquidación de snapshots con transaction doubles incompletos, sin modificar el comportamiento del cliente Prisma real.
+- `squad.test.ts` corrige la antigüedad del Squad y deja explícitas las respuestas de desafíos necesarias para las lecturas internas del flujo.
+- Este documento registra la causa, la solución, la verificación dirigida y la ejecución completa final para mantener trazabilidad de la entrega.
