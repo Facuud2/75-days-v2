@@ -30,3 +30,21 @@ Se preparó el staging para la documentación de QA, ADR, rediseño Squad, desig
 - Commit creado: `dae3db9 feat(squad): ship mobile redesign and realtime fixes`.
 - El commit contiene 51 archivos y excluye el artefacto `tsconfig.tsbuildinfo`.
 - Validaciones previas al commit: `git diff --cached --check` y `npx tsc --noEmit` sin errores.
+
+### Publicación remota
+- Se creó además `5de00af docs: record deployment preparation` para registrar esta verificación incremental.
+- `git push origin main` completó correctamente.
+- `git ls-remote origin refs/heads/main` confirmó `5de00af8c1a92e9180062b6249e1c2448d1b48da`.
+
+### Verificación de producción
+- URL: `https://75-days-v2.vercel.app/`.
+- La página cargó correctamente y redirigió al dashboard autenticado disponible en la sesión del navegador.
+- El dashboard mostró el estado de desafío y el acceso a `Mi Duelo 75`.
+- `/squad` cargó la interfaz mobile-first con estado `COMPETENCIA 1V1`, código de invitación, tabs de fecha/métricas, detalle de metas e historial.
+- Las peticiones de producción observadas devolvieron HTTP 200 para `/api/auth/me`, `/api/users/plan` y `/api/squad?metric=score&timezoneOffset=180`.
+- No se detectó overflow horizontal en el viewport probado: `scrollWidth=919`, `innerWidth=934`.
+- No se ejecutaron acciones destructivas en producción; la sesión ya existente era de QA.
+- La primera llamada de captura visual usó un helper inexistente (`screenshot`); browser-use indicó `capture_screenshot`, sin impacto en la aplicación.
+
+## Cierre global
+La entrega combina el rediseño mobile-first de Squad con la sincronización realtime, el cálculo consistente de días y timezone, las correcciones de finalización de 75 días, reset de cuenta, Debug y las pruebas asociadas. La interfaz de `/squad` consume los controladores y stores actualizados, mientras que las utilidades de fecha garantizan que dashboard, logs y Squad compartan la misma fecha de desafío. La documentación, ADR, design system y evidencias de QA dejan trazabilidad de la decisión visual y de la validación. El código fue publicado en `origin/main` y la superficie crítica quedó comprobada en producción sin realizar mutaciones destructivas.
