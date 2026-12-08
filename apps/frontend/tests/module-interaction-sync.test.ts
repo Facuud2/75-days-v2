@@ -1078,4 +1078,266 @@ describe('module-interaction-sync — cross-module fitness, nutrition, quests & 
     await useHealthStore.getState().syncStepGoalFromPlan(12000);
     expect(useHealthStore.getState().dailyStatsByDate['2026-12-02'].stepGoal).toBe(12000);
   });
+
+  it('useChallengeStore.logDailyGoalProgress & useQuestStore.toggleTask reactively update HealthStore steps (optimistic + stepsSync + rollback)', async () => {
+    const { logService } = await import('@/lib/api/logs');
+    const { apiClient } = await import('@/lib/api/client');
+
+    useHealthStore.setState({
+      dailyStatsByDate: {
+        '2026-12-07': {
+          date: '2026-12-07',
+          consumed: 1500,
+          burned: 200,
+          netBalance: 1300,
+          dailyGoal: 2000,
+          remainingToGoal: 500,
+          macros: { proteinG: 80, carbG: 150, fatG: 50, goals: { proteinG: 150, carbG: 200, fatG: 65 } },
+          workoutsCount: 1,
+          totalWorkoutMin: 30,
+          steps: 0,
+          manualSteps: 0,
+          workoutSteps: 0,
+          stepGoal: 10000,
+          stepCalories: 0,
+          workoutCalories: 200,
+          meals: [],
+        },
+      },
+    } as any);
+
+    useChallengeStore.setState({
+      isActive: true,
+      streak: 0,
+      points: 0,
+      customGoalsTemplate: [],
+      logs: {
+        '2026-12-07': {
+          date: '2026-12-07',
+          status: 'pending',
+          goals: [
+            {
+              id: 'g-pasos',
+              title: '10.000 pasos diarios',
+              description: 'Alcanzar al menos 10.000 pasos en el día',
+              cadence: 'daily',
+              measurementType: 'numeric',
+              targetValue: 10000,
+              targetUnit: 'pasos',
+              completed: false,
+              currentValue: 0,
+            },
+          ],
+        },
+      },
+    } as any);
+
+    let resolveGoalReq!: (v: any) => void;
+    vi.spyOn(logService, 'updateGoalStatus').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveGoalReq = resolve;
+        }) as any
+    );
+
+    const pendingGoalPromise = useChallengeStore
+      .getState()
+      .logDailyGoalProgress('2026-12-07', 'g-pasos', { completed: true });
+
+    // Frame 0 optimistic update on HealthStore before server responds
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-07'].steps).toBe(10000);
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-07'].manualSteps).toBe(10000);
+
+    resolveGoalReq({
+      date: '2026-12-07',
+      status: 'success',
+      goals: [
+        {
+          id: 'g-pasos',
+          title: '10.000 pasos diarios',
+          completed: true,
+          currentValue: 10000,
+        },
+      ],
+      challengeStreak: 1,
+      challengePoints: 10,
+      stepsSync: {
+        date: '2026-12-07',
+        stepGoal: 10000,
+        manualSteps: 10000,
+        workoutSteps: 0,
+        effectiveSteps: 10000,
+        extraStepCalories: 400,
+      },
+    });
+    await pendingGoalPromise;
+
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-07'].steps).toBe(10000);
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-07'].stepCalories).toBe(400);
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-07'].burned).toBe(600);
+
+    // Error rollback: reverting failed toggle restores previous HealthStore steps
+    vi.spyOn(logService, 'updateGoalStatus').mockRejectedValueOnce(new Error('network fail'));
+    await expect(
+      useChallengeStore
+        .getState()
+        .logDailyGoalProgress('2026-12-07', 'g-pasos', { completed: false })
+    ).rejects.toThrow('network fail');
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-07'].steps).toBe(10000);
+
+    // SideQuest daily steps task -> HealthStore reactive sync
+    useQuestStore.setState({
+      quests: [
+        {
+          id: 'q-daily-steps',
+          userId: 'u-1',
+          title: 'Pasos diarios',
+          description: null,
+          difficulty: 'Easy',
+          durationDays: 7,
+          icon: null,
+          startedAt: '2026-12-07T00:00:00.000Z',
+          progress: 0,
+          completed: false,
+          completionCount: 0,
+          currentRun: {
+            id: 'r-1',
+            runNumber: 1,
+            startedAt: '2026-12-07T00:00:00.000Z',
+            completedAt: null,
+            completed: false,
+            tasks: [
+              {
+                id: 't-daily-steps',
+                title: '10.000 pasos diarios',
+                description: null,
+                icon: null,
+                order: 0,
+                frequency: 'daily',
+                measurementType: 'numeric',
+                targetValue: 10000,
+                targetUnit: 'pasos',
+                completed: false,
+                completedAt: null,
+                currentValue: 0,
+              },
+            ],
+          },
+        },
+      ],
+    } as any);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: 'q-daily-steps',
+        userId: 'u-1',
+        title: 'Pasos diarios',
+        description: null,
+        difficulty: 'Easy',
+        durationDays: 7,
+        icon: null,
+        startedAt: '2026-12-07T00:00:00.000Z',
+        progress: 0,
+        completed: false,
+        completionCount: 0,
+        currentRun: null,
+        stepsSync: {
+          date: '2026-12-07',
+          stepGoal: 10000,
+          manualSteps: 5000,
+          workoutSteps: 0,
+          effectiveSteps: 5000,
+          extraStepCalories: 200,
+        },
+      }),
+    } as any);
+
+    await useQuestStore
+      .getState()
+      .toggleTask('q-daily-steps', 't-daily-steps', 'set', { value: 5000, date: '2026-12-07' });
+
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-07'].steps).toBe(5000);
+    expect(useHealthStore.getState().dailyStatsByDate['2026-12-07'].stepCalories).toBe(200);
+    fetchSpy.mockRestore();
+  });
+
+  it('useHealthStore.logStepsOptimistic updates ChallengeStore & QuestStore optimistically at Frame 0', async () => {
+    useHealthStore.setState({
+      dailyStatsByDate: {
+        '2026-12-07': {
+          date: '2026-12-07',
+          consumed: 0,
+          burned: 0,
+          netBalance: 0,
+          dailyGoal: 2000,
+          remainingToGoal: 2000,
+          macros: { proteinG: 0, carbG: 0, fatG: 0, goals: { proteinG: 150, carbG: 200, fatG: 65 } },
+          workoutsCount: 0,
+          totalWorkoutMin: 0,
+          steps: 0,
+          manualSteps: 0,
+          workoutSteps: 0,
+          stepGoal: 10000,
+          stepCalories: 0,
+          workoutCalories: 0,
+          meals: [],
+        },
+      },
+    } as any);
+
+    useChallengeStore.setState({
+      isActive: true,
+      logs: {
+        '2026-12-07': {
+          date: '2026-12-07',
+          status: 'pending',
+          goals: [
+            {
+              id: 'g-pasos',
+              title: '10.000 pasos diarios',
+              cadence: 'daily',
+              measurementType: 'numeric',
+              targetValue: 10000,
+              targetUnit: 'pasos',
+              completed: false,
+              currentValue: 0,
+            },
+          ],
+        },
+      },
+    } as any);
+
+    let resolveSteps!: (v: any) => void;
+    vi.spyOn(healthService, 'logSteps').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSteps = resolve;
+        }) as any
+    );
+
+    const pending = useHealthStore.getState().logStepsOptimistic({
+      date: '2026-12-07',
+      steps: 1000,
+      mode: 'add',
+    });
+
+    // Frame 0 optimistic update in ChallengeStore before API resolves
+    expect(useChallengeStore.getState().logs['2026-12-07'].goals[0].currentValue).toBe(1000);
+    expect(useChallengeStore.getState().logs['2026-12-07'].goals[0].completed).toBe(false);
+
+    resolveSteps({
+      date: '2026-12-07',
+      stepGoal: 10000,
+      source: 'manual',
+      manualSteps: 1000,
+      workoutSteps: 0,
+      effectiveSteps: 1000,
+      extraSteps: 1000,
+      extraStepCalories: 40,
+      goalSync: null,
+    });
+    await pending;
+  });
 });

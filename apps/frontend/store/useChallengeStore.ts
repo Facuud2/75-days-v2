@@ -6,6 +6,12 @@ import { parseLocalDate } from '@/lib/utils/date';
 import type { XpAwardFeedback } from '@/lib/utils/progression';
 import type { DynamicMetricSource } from '@/lib/utils/goalInference';
 import type { GoalBinding } from '@/lib/utils/goalBinding';
+import { isUniversalStepsGoalLike } from '@/lib/utils/steps';
+import {
+  applyHealthStepsOptimisticFromGoal,
+  applyHealthStepsSyncFromServer,
+} from './healthStepsBridge';
+import { broadcastSquadLocalChange } from './useSquadStore';
 
 function notifyXpAward(xpAward?: XpAwardFeedback | null) {
   if (!xpAward?.awarded) return;
@@ -165,6 +171,7 @@ interface GoalSyncEntry {
   baselineCurrentValue: number;
   seq: number;
   waiters: Array<{ resolve: () => void; reject: (err: unknown) => void }>;
+  rollbackSteps?: () => void;
 }
 
 const goalSyncQueue = new Map<string, GoalSyncEntry>();
@@ -449,6 +456,7 @@ export const useChallengeStore = create<ChallengeState>()(
             isLoading: false,
             isValidating: false,
           });
+          broadcastSquadLocalChange('challenge_updated');
         } catch (error: any) {
           if (seq === challengeSyncSeq) {
             set({
@@ -467,6 +475,7 @@ export const useChallengeStore = create<ChallengeState>()(
         try {
           await challengeService.abandonChallenge();
           set({ ...INITIAL_CHALLENGE_STATE });
+          broadcastSquadLocalChange('challenge_updated');
         } catch (error: any) {
           set({
             error: error.message || 'Failed to abandon challenge',
@@ -507,6 +516,7 @@ export const useChallengeStore = create<ChallengeState>()(
             isLoading: false,
             isValidating: false,
           });
+          broadcastSquadLocalChange('challenge_updated');
         } catch (error: any) {
           if (seq === challengeSyncSeq) {
             set({
@@ -602,6 +612,11 @@ export const useChallengeStore = create<ChallengeState>()(
           };
         });
 
+        const isStepsGoal = isUniversalStepsGoalLike(existingGoal);
+        const rollbackSteps = isStepsGoal
+          ? applyHealthStepsOptimisticFromGoal(date, nextOptimistic.currentValue)
+          : undefined;
+
         const existingEntry = goalSyncQueue.get(syncKey);
         if (existingEntry) {
           existingEntry.latestPayload = normalizedPayload;
@@ -618,6 +633,7 @@ export const useChallengeStore = create<ChallengeState>()(
           baselineCurrentValue: currentVal,
           seq: ++goalSyncSeqCounter,
           waiters: [],
+          rollbackSteps,
         };
         latestDateMutationSeq.set(date, entry.seq);
         goalSyncQueue.set(syncKey, entry);
@@ -722,7 +738,11 @@ export const useChallengeStore = create<ChallengeState>()(
                   : state.points,
               };
             });
+            if ((response as any)?.stepsSync && entry.seq === targetSeq) {
+              applyHealthStepsSyncFromServer((response as any).stepsSync);
+            }
             notifyXpAward((response as any)?.xpAward);
+            broadcastSquadLocalChange('goal_updated');
             break;
           }
 
@@ -731,6 +751,7 @@ export const useChallengeStore = create<ChallengeState>()(
             waiter.resolve();
           }
         } catch (error: any) {
+          entry.rollbackSteps?.();
           set((state) => {
             const log = state.logs[date];
             if (!log || !Array.isArray(log.goals)) {
@@ -826,6 +847,7 @@ export const useChallengeStore = create<ChallengeState>()(
             streak: response.challengeStreak ?? state.streak,
           }));
           notifyXpAward((response as any)?.xpAward);
+          broadcastSquadLocalChange('goal_updated');
         } catch (error: any) {
           set({
             periodGoals: previousPeriodGoals,
@@ -897,6 +919,7 @@ export const useChallengeStore = create<ChallengeState>()(
               bestWeight,
             };
           });
+          broadcastSquadLocalChange('goal_updated');
         } catch (error: any) {
           set({
             logs: previousLogs,
@@ -1076,6 +1099,7 @@ export const useChallengeStore = create<ChallengeState>()(
 
         try {
           await logService.updateGoalPrivacy(goalId, isPrivate);
+          broadcastSquadLocalChange('privacy_updated');
           toast.success(
             isPrivate
               ? 'Meta marcada como privada en tu duelo'

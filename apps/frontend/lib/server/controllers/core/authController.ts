@@ -304,9 +304,19 @@ function signSessionToken(
 }
 
 const registerSchema = z.object({
-  name: z.string().trim().min(2).max(100),
-  email: z.string().email().max(254),
-  password: z.string().min(8).max(128),
+  name: z
+    .string()
+    .trim()
+    .min(2, 'El nombre debe tener al menos 2 caracteres.')
+    .max(100, 'El nombre no puede superar los 100 caracteres.'),
+  email: z
+    .string()
+    .email('Ingresá un correo electrónico válido.')
+    .max(254, 'El correo electrónico es demasiado largo.'),
+  password: z
+    .string()
+    .min(6, 'La contraseña debe tener al menos 6 caracteres.')
+    .max(128, 'La contraseña no puede superar los 128 caracteres.'),
   difficulty: z.enum(['Soft', 'Medium', 'Hard', 'Custom']).default('Medium'),
   timezoneOffset: z.number().optional(),
   acceptTerms: z.literal(true).optional(),
@@ -442,7 +452,9 @@ export const register = async (req: ControllerRequest, res: ControllerResponse) 
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: 'Validation failed', details: error.issues });
+      return res.status(400).json({
+        error: error.issues[0]?.message || 'Revisá los datos ingresados.',
+      });
     }
     console.error('[authController.register]', error);
     return res.status(500).json({ error: 'Internal server error' });

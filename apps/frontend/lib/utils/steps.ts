@@ -1,4 +1,5 @@
 import { detectMetricSource } from './goalInference';
+import { goalBindingSchema } from './goalBinding';
 import { classifyExerciseGoal, estimateWorkoutStepsForSync } from './workoutGoalMatcher';
 
 export const DEFAULT_DAILY_STEP_GOAL = 8000;
@@ -312,4 +313,50 @@ export function syncStepTargetIntoGoalTemplates<T extends StepGoalTemplateLike>(
   });
 
   return { updated, templates: nextTemplates };
+}
+
+export interface UniversalStepsGoalCandidate {
+  title: string;
+  description?: string | null;
+  cadence?: string | null;
+  frequency?: string | null;
+  measurementType?: string | null;
+  targetValue?: number | null;
+  targetUnit?: string | null;
+  binding?: unknown;
+  metricSource?: string | null;
+  sportFilter?: string | null;
+}
+
+/**
+ * Returns true when a daily goal or daily side-quest task tracks universal daily steps
+ * (i.e. `workout_steps` without a specific sport filter, and non-boolean measurement).
+ */
+export function isUniversalStepsGoalLike(
+  item: UniversalStepsGoalCandidate | null | undefined
+): boolean {
+  if (!item) return false;
+  if (item.cadence && item.cadence !== 'daily') return false;
+  if (item.frequency && item.frequency !== 'daily') return false;
+  if ((item.measurementType || 'boolean') === 'boolean') return false;
+
+  const inferred = detectMetricSource(item.title, item.description, item.targetUnit);
+  const parsedBinding = item.binding ? goalBindingSchema.safeParse(item.binding) : null;
+
+  const metricSource = parsedBinding?.success
+    ? parsedBinding.data.kind === 'metric'
+      ? parsedBinding.data.source
+      : null
+    : item.metricSource === 'manual'
+      ? null
+      : item.metricSource ?? inferred.metricSource;
+
+  const sportFilter =
+    parsedBinding?.success && parsedBinding.data.kind === 'metric'
+      ? parsedBinding.data.filters?.sport ?? null
+      : item.metricSource
+        ? item.sportFilter
+        : inferred.sportFilter;
+
+  return metricSource === 'workout_steps' && !sportFilter;
 }

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { logWarn } from '../../logger';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { HEALTH_NUTRITION_XP } from '../../../utils/progression';
 import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { syncHealthMetricsToGoals } from '../../utils/dynamicGoalSync';
@@ -25,7 +26,7 @@ const MealEntrySchema = z.object({
     .refine(isValidCalendarDate, 'Invalid calendar date'),
   mealType: z.enum(['breakfast', 'lunch', 'dinner', 'snack']),
   name: z.string().trim().min(1).max(200),
-  calories: z.number().positive().max(25000),
+  calories: z.number().min(0).max(25000),
   proteinG: z.number().min(0).max(2000).default(0),
   carbG: z.number().min(0).max(2000).default(0),
   fatG: z.number().min(0).max(2000).default(0),
@@ -77,7 +78,11 @@ export const logMeal = async (req: ControllerRequest, res: ControllerResponse) =
   const parsed = MealEntrySchema.safeParse(req.body);
 
   if (!parsed.success) {
-    return res.status(400).json({ error: parsed.error.flatten() });
+    return res.status(400).json({
+      error: 'Datos inválidos para guardar la comida. Revisá los campos e intentá de nuevo.',
+      message: 'Datos inválidos para guardar la comida. Revisá los campos e intentá de nuevo.',
+      details: parsed.error.flatten(),
+    });
   }
 
   const { createdAt, foodItems, ...mealFields } = parsed.data;
@@ -103,29 +108,52 @@ export const logMeal = async (req: ControllerRequest, res: ControllerResponse) =
     include: { foodItems: true },
   });
 
-  let goalSync = null;
-  try {
-    goalSync = await syncHealthMetricsToGoals({
+  const [goalSyncRes, xpAwardRes, squadNotifyRes] = await Promise.allSettled([
+    syncHealthMetricsToGoals({
       userId,
       date: meal.date,
       timezoneOffset: req.headers?.['x-timezone-offset'] ?? req.query?.timezoneOffset,
       sources: ['nutrition'],
-    });
-  } catch (err) {
+    }),
+    safeAwardXpEvent({
+      userId,
+      source: 'health_nutrition',
+      sourceKey: `health_nutrition:${meal.date}`,
+      baseAmount: HEALTH_NUTRITION_XP,
+      allowCrit: true,
+    }),
+    notifySquadUpdate(userId, 'nutrition_updated'),
+  ]);
+
+  let goalSync = null;
+  if (goalSyncRes.status === 'fulfilled') {
+    goalSync = goalSyncRes.value;
+  } else {
     logWarn('nutritionController.logMeal.dynamicSync_skipped', {
       requestId: req.headers?.['x-request-id'],
       userId,
-      error: err,
+      error: goalSyncRes.reason,
     });
   }
 
-  const xpAward = await safeAwardXpEvent({
-    userId,
-    source: 'health_nutrition',
-    sourceKey: `health_nutrition:${meal.date}`,
-    baseAmount: HEALTH_NUTRITION_XP,
-    allowCrit: true,
-  });
+  let xpAward = null;
+  if (xpAwardRes.status === 'fulfilled') {
+    xpAward = xpAwardRes.value;
+  } else {
+    logWarn('nutritionController.logMeal.xpAward_skipped', {
+      requestId: req.headers?.['x-request-id'],
+      userId,
+      error: xpAwardRes.reason,
+    });
+  }
+
+  if (squadNotifyRes.status === 'rejected') {
+    logWarn('nutritionController.logMeal.squadNotify_skipped', {
+      requestId: req.headers?.['x-request-id'],
+      userId,
+      error: squadNotifyRes.reason,
+    });
+  }
 
   return res.status(201).json({
     ...meal,
@@ -203,6 +231,8 @@ export const deleteMeal = async (
     });
   }
 
+  await notifySquadUpdate(userId, 'nutrition_updated');
+
   return res.json({ message: 'Meal deleted successfully', goalSync });
 };
 
@@ -213,7 +243,11 @@ export const editMeal = async (req: ControllerRequest, res: ControllerResponse) 
   const parsed = MealEntrySchema.safeParse(req.body);
 
   if (!parsed.success) {
-    return res.status(400).json({ error: parsed.error.flatten() });
+    return res.status(400).json({
+      error: 'Datos inválidos para actualizar la comida. Revisá los campos e intentá de nuevo.',
+      message: 'Datos inválidos para actualizar la comida. Revisá los campos e intentá de nuevo.',
+      details: parsed.error.flatten(),
+    });
   }
 
   const meal = await prisma.mealEntry.findUnique({ where: { id } });
@@ -261,6 +295,8 @@ export const editMeal = async (req: ControllerRequest, res: ControllerResponse) 
     });
   }
 
+  await notifySquadUpdate(userId, 'nutrition_updated');
+
   return res.json({ ...updated, goalSync });
 };
 
@@ -282,6 +318,8 @@ export const upsertGoals = async (
     create: { userId, ...parsed.data },
     select: PUBLIC_HEALTH_PROFILE_SELECT,
   });
+
+  await notifySquadUpdate(userId, 'nutrition_updated');
 
   return res.json(profile);
 };

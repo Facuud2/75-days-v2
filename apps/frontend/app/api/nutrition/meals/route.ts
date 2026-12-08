@@ -1,6 +1,8 @@
 import { handleRoute } from '@/lib/server/http';
 import { logMeal } from '@/lib/server/controllers/health/nutritionController';
 
+export const maxDuration = 60;
+
 export async function POST(req: Request, context: any) {
   try {
     return await handleRoute(req, context, logMeal, {

@@ -3,7 +3,13 @@ import { persist } from 'zustand/middleware';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import toast from 'react-hot-toast';
 import { apiClient } from '@/lib/api/client';
+import { isUniversalStepsGoalLike } from '@/lib/utils/steps';
+import {
+  applyHealthStepsOptimisticFromGoal,
+  applyHealthStepsSyncFromServer,
+} from './healthStepsBridge';
 import { useChallengeStore } from './useChallengeStore';
+import { broadcastSquadLocalChange } from './useSquadStore';
 import type { XpAwardFeedback } from '@/lib/utils/progression';
 
 export interface SideQuest {
@@ -114,6 +120,7 @@ interface QuestTaskSyncEntry {
   latestBody: Record<string, unknown>;
   seq: number;
   waiters: Array<{ resolve: () => void; reject: (err: unknown) => void }>;
+  rollbackSteps?: () => void;
 }
 let questTaskSeqCounter = 0;
 const questTaskSyncQueue = new Map<string, QuestTaskSyncEntry>();
@@ -440,6 +447,7 @@ export const useQuestStore = create<QuestStore>()(
             ),
             isLoading: false,
           }));
+          broadcastSquadLocalChange('quest_updated');
           return true;
         } catch (error: any) {
           set({
@@ -521,6 +529,7 @@ export const useQuestStore = create<QuestStore>()(
             ),
             isLoading: false,
           }));
+          broadcastSquadLocalChange('quest_updated');
           return true;
         } catch (error: any) {
           set({
@@ -560,6 +569,7 @@ export const useQuestStore = create<QuestStore>()(
           if (goalSync?.synced) {
             useChallengeStore.getState().applyWorkoutGoalSync(goalSync);
           }
+          broadcastSquadLocalChange('quest_updated');
         } catch (error: any) {
           set({ quests: previousQuests, error: error.message || 'Failed to update quest progress' });
         }
@@ -575,6 +585,7 @@ export const useQuestStore = create<QuestStore>()(
         const step = options?.delta ?? 1;
 
         let computedTargetValue = typeof options?.value === 'number' ? options.value : 0;
+        let isStepsTask = false;
 
         // Optimistic update completo en Frame 0 (0ms): tarea, logs por periodo, progreso por días, estado completado y contador
         set({
@@ -590,6 +601,8 @@ export const useQuestStore = create<QuestStore>()(
 
             const updatedTasks = prevTasks.map((task) => {
               if (task.id !== taskId) return task;
+              isStepsTask =
+                (task.frequency ?? 'daily') === 'daily' && isUniversalStepsGoalLike(task);
               const periodTarget = getTaskPeriodTargetClient(task);
               const targetPeriodKey = getTaskPeriodKeyForDate(
                 task.frequency,
@@ -743,6 +756,10 @@ export const useQuestStore = create<QuestStore>()(
           timezoneOffset: tzOffset,
         };
 
+        const rollbackSteps = isStepsTask
+          ? applyHealthStepsOptimisticFromGoal(targetDateStr, computedTargetValue)
+          : undefined;
+
         const existingEntry = questTaskSyncQueue.get(taskSyncKey);
         if (existingEntry) {
           existingEntry.latestBody = coalescedBody;
@@ -756,6 +773,7 @@ export const useQuestStore = create<QuestStore>()(
           latestBody: initialBody,
           seq: ++questTaskSeqCounter,
           waiters: [],
+          rollbackSteps,
         };
         questTaskSyncQueue.set(taskSyncKey, entry);
 
@@ -778,10 +796,13 @@ export const useQuestStore = create<QuestStore>()(
             }
           }
 
-          const { goalSync, xpAward, ...cleanQuest } = lastResponse ?? {};
+          const { goalSync, stepsSync, xpAward, ...cleanQuest } = lastResponse ?? {};
           set({ quests: (get().quests || []).map((q) => (q.id === questId ? cleanQuest : q)) });
           if (goalSync?.synced) {
             useChallengeStore.getState().applyWorkoutGoalSync(goalSync);
+          }
+          if (stepsSync) {
+            applyHealthStepsSyncFromServer(stepsSync);
           }
           if (xpAward?.awarded) {
             const award = xpAward as XpAwardFeedback;
@@ -791,8 +812,10 @@ export const useQuestStore = create<QuestStore>()(
               toast.success(`¡Crítico ×2! +${award.amount} XP`);
             }
           }
+          broadcastSquadLocalChange('quest_updated');
           for (const w of entry.waiters) w.resolve();
         } catch (error: any) {
+          entry.rollbackSteps?.();
           set({ quests: previousQuests, error: error.message || 'No se pudo actualizar la tarea' });
           for (const w of entry.waiters) w.reject(error);
         } finally {
@@ -840,6 +863,7 @@ export const useQuestStore = create<QuestStore>()(
             method: 'POST',
           });
           set({ quests: (get().quests || []).map((q) => (q.id === id ? response : q)) });
+          broadcastSquadLocalChange('quest_updated');
         } catch (error: any) {
           set({ quests: previousQuests, error: error.message || 'No se pudo reiniciar la misión' });
         }

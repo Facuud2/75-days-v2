@@ -12,7 +12,7 @@ import {
   wrapUntrustedUserBlock,
 } from '../utils/aiSecurity';
 
-const GEMINI_TIMEOUT_MS = 28_000;
+const GEMINI_TIMEOUT_MS = 40_000;
 
 export const ALLOWED_ICONS = [
   'utensils',
@@ -50,9 +50,8 @@ const boundedString = (max: number) =>
 const optionalBoundedString = (max: number) =>
   z
     .string()
-    .optional()
-    .default('')
-    .transform((s) => s.trim().slice(0, max));
+    .nullish()
+    .transform((s) => (typeof s === 'string' ? s.trim().slice(0, max) : ''));
 
 const boundedStringList = (maxItemLen: number, maxItems: number) =>
   z
@@ -1212,10 +1211,18 @@ export const ALLOWED_MEAL_IMAGE_MIMES = [
 export const aiMealItemSchema = z.object({
   id: z
     .string()
-    .optional()
+    .nullish()
     .transform((v) => (v && v.trim() ? v.trim().slice(0, 64) : '')),
   name: boundedString(100),
-  category: z.enum(GOAL_FOOD_CATEGORIES).optional().default('other'),
+  category: z
+    .string()
+    .nullish()
+    .transform((v): (typeof GOAL_FOOD_CATEGORIES)[number] =>
+      typeof v === 'string' &&
+      (GOAL_FOOD_CATEGORIES as readonly string[]).includes(v)
+        ? (v as (typeof GOAL_FOOD_CATEGORIES)[number])
+        : 'other'
+    ),
   servingLabel: optionalBoundedString(80),
   /** Preserves unrounded floating-point values internally; UI & totals round at boundary. */
   estimatedGrams: z
@@ -1257,17 +1264,19 @@ export const aiMealRawResponseSchema = z.object({
   rejectionReason: optionalBoundedString(300),
   dishName: optionalBoundedString(120),
   coachComment: optionalBoundedString(140),
-  confidence: z.enum(['high', 'medium', 'low']).optional().default('medium'),
+  confidence: z
+    .enum(['high', 'medium', 'low'])
+    .nullish()
+    .transform((v) => v ?? 'medium'),
   assumptions: optionalBoundedString(320),
   suggestedMealType: z
     .enum(['breakfast', 'lunch', 'dinner', 'snack'])
-    .optional()
-    .default('lunch'),
+    .nullish()
+    .transform((v) => v ?? 'lunch'),
   items: z
     .array(aiMealItemSchema)
-    .optional()
-    .default([])
-    .transform((arr) => arr.slice(0, 20)),
+    .nullish()
+    .transform((arr) => (arr ?? []).slice(0, 20)),
 });
 
 export type AiMealDetectedItem = z.infer<typeof aiMealItemSchema> & { id: string };
@@ -1596,7 +1605,12 @@ export async function analyzeMealInput(
     throw new Error('Gemini devolvió un análisis nutricional vacío.');
   }
 
-  const parsed = aiMealRawResponseSchema.parse(JSON.parse(rawText));
+  const cleanedJsonText = rawText
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  const parsed = aiMealRawResponseSchema.parse(JSON.parse(cleanedJsonText));
 
   if (!parsed.isFood || parsed.items.length === 0) {
     return {

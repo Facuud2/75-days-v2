@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { HEALTH_FASTING_XP } from '../../../utils/progression';
 import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { isValidCalendarDate } from '../../utils/validation';
@@ -215,6 +216,7 @@ export const startFasting = async (req: ControllerRequest, res: ControllerRespon
   });
 
   const overview = await buildOverviewPayload(userId, todayDate, autoCappedSession);
+  await notifySquadUpdate(userId, 'fasting_updated');
   res.status(201).json({
     session: serializeFastingSession(created),
     ...overview,
@@ -273,6 +275,7 @@ export const updateActiveFasting = async (req: ControllerRequest, res: Controlle
     },
   });
 
+  await notifySquadUpdate(userId, 'fasting_updated');
   res.json({ session: serializeFastingSession(updated) });
 };
 
@@ -297,6 +300,7 @@ export const endFasting = async (req: ControllerRequest, res: ControllerResponse
   if (!active) {
     if (autoCappedSession) {
       const overview = await buildOverviewPayload(userId, todayDate, autoCappedSession);
+      await notifySquadUpdate(userId, 'fasting_updated');
       res.json({ session: autoCappedSession, goalSync: null, ...overview });
       return;
     }
@@ -349,6 +353,7 @@ export const endFasting = async (req: ControllerRequest, res: ControllerResponse
 
   const overview = await buildOverviewPayload(userId, todayDate, null);
 
+  await notifySquadUpdate(userId, 'fasting_updated');
   res.json({
     session: serializeFastingSession(updated),
     goalSync,

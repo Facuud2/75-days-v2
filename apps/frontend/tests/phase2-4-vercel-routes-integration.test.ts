@@ -218,7 +218,7 @@ describe.skipIf(!hasLiveDb)(
     expect(toggleBody.progress).toBe(1);
     expect(toggleBody.todayCompleted).toBe(true);
     expect(toggleBody.completed).toBe(false);
-  }, 15_000);
+  }, 30_000);
 
   it('Health routes: Meals, Workouts, CustomFoods & /api/sync/[date]', async () => {
     const authHeaders = {

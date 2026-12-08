@@ -157,13 +157,49 @@ export async function baseRequest<T>(
         }
       }
 
-      const errorBody = await response.json().catch(() => ({}));
-      let errorMessage =
-        errorBody.message ||
-        errorBody.error ||
-        `API request failed with status ${response.status}`;
+      const errorBody = await response.json().catch(() => null);
+      let errorMessage = '';
 
-      if (errorBody.details && Array.isArray(errorBody.details)) {
+      if (errorBody && typeof errorBody === 'object') {
+        if (typeof errorBody.message === 'string' && errorBody.message.trim()) {
+          errorMessage = errorBody.message.trim();
+        } else if (typeof errorBody.error === 'string' && errorBody.error.trim()) {
+          errorMessage = errorBody.error.trim();
+        } else if (errorBody.error && typeof errorBody.error === 'object') {
+          const formErrors = Array.isArray(errorBody.error.formErrors)
+            ? errorBody.error.formErrors.filter((m: unknown): m is string => typeof m === 'string' && m.trim().length > 0)
+            : [];
+          const fieldErrorsObj =
+            errorBody.error.fieldErrors && typeof errorBody.error.fieldErrors === 'object'
+              ? (errorBody.error.fieldErrors as Record<string, unknown>)
+              : null;
+          let firstFieldMsg = '';
+          if (fieldErrorsObj) {
+            for (const [field, msgs] of Object.entries(fieldErrorsObj)) {
+              if (Array.isArray(msgs)) {
+                const first = msgs.find((m): m is string => typeof m === 'string' && m.trim().length > 0);
+                if (first) {
+                  firstFieldMsg = `${field}: ${first}`;
+                  break;
+                }
+              }
+            }
+          }
+          errorMessage = formErrors[0] || firstFieldMsg || '';
+        }
+      }
+
+      if (!errorMessage) {
+        if (response.status === 413) {
+          errorMessage = 'El archivo o la imagen es demasiado grande. Probá con una foto más liviana.';
+        } else if (response.status === 502 || response.status === 503 || response.status === 504) {
+          errorMessage = 'El servidor tardó demasiado en responder. Intentá de nuevo en unos segundos.';
+        } else {
+          errorMessage = `No se pudo completar la solicitud (error ${response.status}). Intentá de nuevo.`;
+        }
+      }
+
+      if (errorBody?.details && Array.isArray(errorBody.details)) {
         errorMessage +=
           ': ' +
           errorBody.details
@@ -181,12 +217,12 @@ export async function baseRequest<T>(
         limit?: number;
       };
       error.status = response.status;
-      if (typeof errorBody.code === 'string') error.code = errorBody.code;
-      if (typeof errorBody.feature === 'string') error.feature = errorBody.feature;
-      if (typeof errorBody.requiredTier === 'string') error.requiredTier = errorBody.requiredTier;
-      if (typeof errorBody.currentTier === 'string') error.currentTier = errorBody.currentTier;
-      if (typeof errorBody.used === 'number') error.used = errorBody.used;
-      if (typeof errorBody.limit === 'number') error.limit = errorBody.limit;
+      if (typeof errorBody?.code === 'string') error.code = errorBody.code;
+      if (typeof errorBody?.feature === 'string') error.feature = errorBody.feature;
+      if (typeof errorBody?.requiredTier === 'string') error.requiredTier = errorBody.requiredTier;
+      if (typeof errorBody?.currentTier === 'string') error.currentTier = errorBody.currentTier;
+      if (typeof errorBody?.used === 'number') error.used = errorBody.used;
+      if (typeof errorBody?.limit === 'number') error.limit = errorBody.limit;
       throw error;
     }
 

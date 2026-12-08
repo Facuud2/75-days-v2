@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { logWarn, reportServerError } from '../../logger';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
 import {
@@ -15,7 +16,12 @@ import { isSafeImageUrl } from '../../utils/validation';
 import { MAX_DAILY_PROGRESS_PHOTOS } from '../../../utils/progressPhotos';
 import { detectMetricSource } from '../../../utils/goalInference';
 import { goalBindingSchema } from '../../../utils/goalBinding';
-import { estimateCaloriesFromSteps, MAX_DAILY_STEPS } from '../../../utils/steps';
+import {
+  computeEffectiveDaySteps,
+  DEFAULT_DAILY_STEP_GOAL,
+  estimateCaloriesFromSteps,
+  MAX_DAILY_STEPS,
+} from '../../../utils/steps';
 import {
   calculateDailySuccessXp,
   calculatePeriodGoalXp,
@@ -460,6 +466,14 @@ export const updateGoalStatus = async (
     }
 
     // Bidirectional sync: if the user edited a numeric steps DailyGoal directly, mirror to universal DailySteps
+    let stepsSync: {
+      date: string;
+      stepGoal: number;
+      manualSteps: number;
+      workoutSteps: number;
+      effectiveSteps: number;
+      extraStepCalories: number;
+    } | null = null;
     try {
       if (result.targetGoal && (result.targetGoal.measurementType || 'boolean') !== 'boolean') {
         const inferredMetric = detectMetricSource(
@@ -487,10 +501,18 @@ export const updateGoalStatus = async (
           const healthPrisma = getHealthPrisma();
           if (healthPrisma.dailySteps?.upsert) {
             const clampedSteps = Math.max(0, Math.min(MAX_DAILY_STEPS, Math.round(result.nextCurrentValue)));
-            const profile = await healthPrisma.userHealthProfile.findUnique({
-              where: { userId },
-              select: { weightKg: true, heightCm: true },
-            });
+            const [profile, dayWorkouts] = await Promise.all([
+              healthPrisma.userHealthProfile.findUnique({
+                where: { userId },
+                select: { dailyStepGoal: true, weightKg: true, heightCm: true },
+              }),
+              healthPrisma.workoutEntry?.findMany
+                ? healthPrisma.workoutEntry.findMany({
+                    where: { userId, date },
+                    select: { sport: true, durationMin: true, distanceKm: true },
+                  })
+                : Promise.resolve([]),
+            ]);
             const caloriesBurned = estimateCaloriesFromSteps(
               clampedSteps,
               profile?.weightKg ?? 70,
@@ -501,6 +523,20 @@ export const updateGoalStatus = async (
               update: { steps: clampedSteps, source: 'manual', caloriesBurned },
               create: { userId, date, steps: clampedSteps, source: 'manual', caloriesBurned },
             });
+            const summary = computeEffectiveDaySteps({
+              manualSteps: clampedSteps,
+              workouts: dayWorkouts,
+              weightKg: profile?.weightKg,
+              heightCm: profile?.heightCm,
+            });
+            stepsSync = {
+              date,
+              stepGoal: profile?.dailyStepGoal ?? DEFAULT_DAILY_STEP_GOAL,
+              manualSteps: summary.manualSteps,
+              workoutSteps: summary.workoutSteps,
+              effectiveSteps: summary.effectiveSteps,
+              extraStepCalories: summary.extraStepCalories,
+            };
           }
         }
       }
@@ -512,10 +548,13 @@ export const updateGoalStatus = async (
       });
     }
 
+    await notifySquadUpdate(userId, 'goal_updated');
+
     return res.json({
       ...result.updatedLog,
       challengeStreak: result.streak,
       challengePoints: result.points,
+      ...(stepsSync ? { stepsSync } : {}),
       ...(xpAward?.awarded ? { xpAward } : {}),
     });
   } catch (error) {
@@ -655,6 +694,8 @@ export const updatePeriodGoalProgress = async (
         sourceKey: `period_goal:${periodGoalId}`,
       });
     }
+
+    await notifySquadUpdate(userId, 'goal_updated');
 
     return res.json({
       ...result.updatedGoal,
@@ -813,6 +854,8 @@ export const updateMetrics = async (
       }
     }
 
+    await notifySquadUpdate(userId, 'goal_updated');
+
     return res.json(updatedLog);
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -905,6 +948,8 @@ export const updateGoalPrivacy = async (
 
       return nextGoal;
     });
+
+    await notifySquadUpdate(userId, 'goal_updated');
 
     return res.json({ goal: updated });
   } catch (error) {

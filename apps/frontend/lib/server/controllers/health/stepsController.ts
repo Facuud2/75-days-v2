@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { logWarn } from '../../logger';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { HEALTH_STEPS_XP } from '../../../utils/progression';
 import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { syncStepsToGoals } from '../../utils/stepsGoalSync';
@@ -233,6 +234,8 @@ export const upsertDailySteps = async (
     });
   }
 
+  await notifySquadUpdate(userId, 'steps_updated');
+
   return res.json({
     date,
     stepGoal,
@@ -262,6 +265,8 @@ export const updateStepGoal = async (
     create: { userId, dailyStepGoal },
     select: { dailyStepGoal: true },
   });
+
+  await notifySquadUpdate(userId, 'steps_updated');
 
   return res.json({ dailyStepGoal: updated.dailyStepGoal });
 };

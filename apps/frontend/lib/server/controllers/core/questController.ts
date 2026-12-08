@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { logWarn, reportServerError } from '../../logger';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import {
   evaluateSideQuestRun,
@@ -12,7 +13,12 @@ import {
   isDynamicSideQuestTask,
 } from '../../utils/sideQuestRules';
 import { detectMetricSource, inferGoalMeasurement, roundDynamicValue } from '../../../utils/goalInference';
-import { estimateCaloriesFromSteps, MAX_DAILY_STEPS } from '../../../utils/steps';
+import {
+  computeEffectiveDaySteps,
+  DEFAULT_DAILY_STEP_GOAL,
+  estimateCaloriesFromSteps,
+  MAX_DAILY_STEPS,
+} from '../../../utils/steps';
 import {
   SIDE_QUEST_DAY_BONUS_POINTS,
   SIDE_QUEST_RUN_BONUS_POINTS,
@@ -415,6 +421,7 @@ export const addQuest = async (req: ControllerRequest, res: ControllerResponse) 
       });
       return { quest: hydrated, created: true };
     });
+    await notifySquadUpdate(req.user!.id, 'quest_updated');
     return res.status(created ? 201 : 200).json(serializeQuest(quest));
   } catch (error: any) {
     if (error?.status === 403 && error?.payload) {
@@ -571,6 +578,7 @@ export const toggleQuestTask = async (
       }
 
       const refreshed = await getOwnedQuest(quest.id, req.user!.id);
+      await notifySquadUpdate(req.user!.id, 'quest_updated');
       return res.json(serializeQuest(refreshed, rawTzOffset));
     }
 
@@ -789,8 +797,16 @@ export const toggleQuestTask = async (
     }
 
     // Bidirectional sync: if a daily steps side quest task was updated, mirror to universal DailySteps
+    let stepsSync: {
+      date: string;
+      stepGoal: number;
+      manualSteps: number;
+      workoutSteps: number;
+      effectiveSteps: number;
+      extraStepCalories: number;
+    } | null = null;
     try {
-      if ((task.frequency ?? 'daily') === 'daily') {
+      if ((task.frequency ?? 'daily') === 'daily' && getTaskMeasurementType(task) !== 'boolean') {
         const inferredMetric = detectMetricSource(task.title, task.description, task.targetUnit);
         const parsedBinding = task.binding ? goalBindingSchema.safeParse(task.binding) : null;
         const metricSource = parsedBinding?.success
@@ -806,10 +822,18 @@ export const toggleQuestTask = async (
           const healthPrisma = getHealthPrisma();
           if (healthPrisma.dailySteps?.upsert) {
             const clampedSteps = Math.max(0, Math.min(MAX_DAILY_STEPS, Math.round(nextValue)));
-            const profile = await healthPrisma.userHealthProfile.findUnique({
-              where: { userId: req.user!.id },
-              select: { weightKg: true, heightCm: true },
-            });
+            const [profile, dayWorkouts] = await Promise.all([
+              healthPrisma.userHealthProfile.findUnique({
+                where: { userId: req.user!.id },
+                select: { dailyStepGoal: true, weightKg: true, heightCm: true },
+              }),
+              healthPrisma.workoutEntry?.findMany
+                ? healthPrisma.workoutEntry.findMany({
+                    where: { userId: req.user!.id, date: targetDateStr },
+                    select: { sport: true, durationMin: true, distanceKm: true },
+                  })
+                : Promise.resolve([]),
+            ]);
             const caloriesBurned = estimateCaloriesFromSteps(
               clampedSteps,
               profile?.weightKg ?? 70,
@@ -826,6 +850,20 @@ export const toggleQuestTask = async (
                 caloriesBurned,
               },
             });
+            const summary = computeEffectiveDaySteps({
+              manualSteps: clampedSteps,
+              workouts: dayWorkouts,
+              weightKg: profile?.weightKg,
+              heightCm: profile?.heightCm,
+            });
+            stepsSync = {
+              date: targetDateStr,
+              stepGoal: profile?.dailyStepGoal ?? DEFAULT_DAILY_STEP_GOAL,
+              manualSteps: summary.manualSteps,
+              workoutSteps: summary.workoutSteps,
+              effectiveSteps: summary.effectiveSteps,
+              extraStepCalories: summary.extraStepCalories,
+            };
           }
         }
       }
@@ -851,9 +889,11 @@ export const toggleQuestTask = async (
         },
       ],
     };
+    await notifySquadUpdate(req.user!.id, 'quest_updated');
     return res.json({
       ...serializeQuest(updatedQuest, tzOffset),
       goalSync,
+      ...(stepsSync ? { stepsSync } : {}),
       ...(xpAward?.awarded ? { xpAward } : {}),
     });
   } catch (error) {
@@ -900,6 +940,7 @@ export const restartQuest = async (
         include: questInclude,
       });
     });
+    await notifySquadUpdate(req.user!.id, 'quest_updated');
     return res.json(serializeQuest(updated));
   } catch (error) {
     reportServerError(error, {
@@ -950,6 +991,7 @@ export const updateQuestPrivacy = async (
       include: questInclude,
     });
 
+    await notifySquadUpdate(userId, 'quest_updated');
     return res.json(serializeQuest(updated));
   } catch (error) {
     if (error instanceof z.ZodError) {

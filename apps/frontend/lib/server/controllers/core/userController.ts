@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { getCorePrisma, getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { safeImageUrlSchema } from '../../utils/validation';
 import {
@@ -458,6 +459,8 @@ export const updateProfile = async (
       },
     });
 
+    await notifySquadUpdate(userId, 'profile_updated');
+
     return res.json({
       user: {
         id: user.id,
@@ -486,8 +489,11 @@ export const updateProfile = async (
 };
 
 const updatePasswordSchema = z.object({
-  currentPassword: z.string().min(1),
-  newPassword: z.string().min(8).max(128),
+  currentPassword: z.string().min(1, 'Ingresá tu contraseña actual.'),
+  newPassword: z
+    .string()
+    .min(6, 'La nueva contraseña debe tener al menos 6 caracteres.')
+    .max(128, 'La nueva contraseña no puede superar los 128 caracteres.'),
 }).strict();
 
 export const updatePassword = async (
@@ -525,7 +531,9 @@ export const updatePassword = async (
     return res.json({ message: 'Contraseña actualizada correctamente.' });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: 'Datos inválidos', details: error.issues });
+      return res.status(400).json({
+        error: error.issues[0]?.message || 'Revisá los datos ingresados.',
+      });
     }
     console.error('[userController.updatePassword]', error);
     return res.status(500).json({ error: 'Internal server error' });

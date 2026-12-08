@@ -1,4 +1,4 @@
-import { baseRequest, HEALTH_API_BASE_URL } from './base';
+import { baseRequest, HEALTH_API_BASE_URL, type RequestOptions } from './base';
 import type { FastingMode, FastingStats, FastingStatus } from '@/lib/utils/fasting';
 
 export type { FastingMode, FastingStats, FastingStatus };
@@ -44,7 +44,7 @@ export interface UpdateFastingPayload {
 
 export async function healthClient<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestOptions = {}
 ): Promise<T> {
   return baseRequest<T>(endpoint, { baseUrl: HEALTH_API_BASE_URL, ...options });
 }
@@ -440,12 +440,14 @@ export const healthService = {
       method: 'POST',
       headers: tzHeaders(),
       body: JSON.stringify(payload),
+      timeoutMs: 30_000,
     }),
   updateLoggedMeal: (id: string, payload: LogMealPayload) =>
     healthClient<{ id: string; goalSync?: any }>(`/nutrition/meals/${id}`, {
       method: 'PUT',
       headers: tzHeaders(),
       body: JSON.stringify(payload),
+      timeoutMs: 30_000,
     }),
   deleteLoggedMeal: (id: string) =>
     healthClient<{ message?: string; goalSync?: any } | void>(`/nutrition/meals/${id}`, {

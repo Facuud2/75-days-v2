@@ -147,7 +147,7 @@ export default function ProfileHeader({
   return (
     <section className={`pv2-card overflow-hidden ${finishClass}`} aria-labelledby="profile-heading">
       {/* Portada inmersiva */}
-      <div className="relative z-20 isolate h-[184px] w-full overflow-hidden sm:h-[204px]">
+      <div className="relative z-0 isolate h-[184px] w-full overflow-hidden sm:h-[204px]">
         {onBanner ? (
           <button
             type="button"

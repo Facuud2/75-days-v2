@@ -224,10 +224,13 @@ export default function MealPhotoAnalyzer({
 
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => {});
+          await videoRef.current.play();
         }
-        setCameraStatus('ready');
+        if (!cancelled) {
+          setCameraStatus('ready');
+        }
       } catch {
+        stopCameraTracks();
         if (!cancelled) {
           setCameraStatus('fallback');
         }
@@ -558,7 +561,7 @@ export default function MealPhotoAnalyzer({
     const cleanName = draft.name.trim();
     if (!cleanName) return false;
 
-    const grams = Math.max(0, Number(draft.grams) || 0);
+    const grams = Math.max(0, Math.min(5000, Number(draft.grams) || 0));
     localItemSeqRef.current += 1;
     const newItem: ScannedMealItem = attachBaseDensity({
       id: `manual-${localItemSeqRef.current}`,
@@ -619,6 +622,13 @@ export default function MealPhotoAnalyzer({
         .join(' con ') ||
       'Comida';
 
+    const rawPhotoUrl = thumbnailUrl ?? capturedImage?.previewUrl;
+    const safePhotoUrl =
+      rawPhotoUrl &&
+      !(rawPhotoUrl.startsWith('data:') && rawPhotoUrl.length > 400_000)
+        ? rawPhotoUrl
+        : undefined;
+
     return {
       name: finalName,
       calories: totals.calories,
@@ -629,18 +639,19 @@ export default function MealPhotoAnalyzer({
       sugarG: totals.sugarG,
       mealType,
       foodItems: items.map((item) => ({
-        name: item.name,
+        name: item.name.trim().slice(0, 120) || 'Alimento',
         category: (item.category ?? 'other') as any,
-        weightGrams: item.estimatedGrams,
+        weightGrams: Math.max(
+          0,
+          Math.min(5000, Number.isFinite(item.estimatedGrams) ? item.estimatedGrams : 0)
+        ),
         source: item.id.startsWith('manual-')
           ? 'manual'
           : item.id.startsWith('ing-')
             ? 'catalog'
             : 'ai',
       })),
-      ...(thumbnailUrl || capturedImage?.previewUrl
-        ? { photoUrl: thumbnailUrl ?? capturedImage?.previewUrl }
-        : {}),
+      ...(safePhotoUrl ? { photoUrl: safePhotoUrl } : {}),
       ...(savedMealId ? { existingMealId: savedMealId } : {}),
     };
   };

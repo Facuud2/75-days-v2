@@ -302,7 +302,7 @@ export const aiService = {
       method: 'POST',
       body: JSON.stringify(payload),
       signal,
-      timeoutMs: 45_000,
+      timeoutMs: 55_000,
     });
   },
   assistTaskRule: (payload: AiTaskAssistantRequest, signal?: AbortSignal) => {

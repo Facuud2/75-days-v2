@@ -60,6 +60,7 @@ import {
 import { computeFastingClock, formatDurationShort } from '@/lib/utils/fasting';
 import { useRouter } from 'next/navigation';
 import { usePlan } from '@/hooks/usePlan';
+import { useSquadRealtime } from '@/hooks/useSquadRealtime';
 import { PLAN_LABELS } from '@/lib/plans/entitlements';
 import { DEFAULT_GOALS } from '@/lib/constants/plans';
 import { syncCoreStores } from '@/lib/api/sync';
@@ -180,6 +181,12 @@ export default function Dashboard() {
   useEffect(() => {
     fetchSquad();
   }, [fetchSquad]);
+
+  useSquadRealtime({
+    enabled: Boolean(squad?.id),
+    squadId: squad?.id ?? null,
+    selfUserId: userId ?? null,
+  });
 
   useEffect(() => {
     if (!userId || !isActive) return;

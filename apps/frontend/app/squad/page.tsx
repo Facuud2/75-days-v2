@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { getInitial, pluralize } from '@/lib/utils/display';
 import { addDays, format, parseISO, subDays } from 'date-fns';
@@ -32,7 +32,8 @@ import {
 } from 'lucide-react';
 import AuthGuard from '@/components/AuthGuard';
 import { useSquadStore } from '@/store/useSquadStore';
-import type { SquadMemberView } from '@/lib/api/squad';
+import { useSquadRealtime } from '@/hooks/useSquadRealtime';
+import type { SquadMemberView, SquadRevisionPayload } from '@/lib/api/squad';
 import type { SquadMetric } from '@/lib/utils/squadScoring';
 
 const DevTimePanel =
@@ -103,6 +104,7 @@ export default function SquadPage() {
     isLoading,
     isMutating,
     error,
+    liveStatus,
     fetchSquad,
     createSquad,
     joinSquad,
@@ -121,10 +123,19 @@ export default function SquadPage() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [showScoringHelp, setShowScoringHelp] = useState(false);
   const [showInvitePanel, setShowInvitePanel] = useState(false);
+  const [isManualSyncing, setIsManualSyncing] = useState(false);
+  const [recentlyUpdatedAt, setRecentlyUpdatedAt] = useState<number | null>(null);
+  const lastRemoteToastAtRef = useRef<number>(0);
 
   useEffect(() => {
-    fetchSquad();
+    fetchSquad(undefined, undefined, { silent: Boolean(useSquadStore.getState().squad) });
   }, [fetchSquad]);
+
+  useEffect(() => {
+    if (!recentlyUpdatedAt) return;
+    const timer = setTimeout(() => setRecentlyUpdatedAt(null), 1500);
+    return () => clearTimeout(timer);
+  }, [recentlyUpdatedAt]);
 
   useEffect(() => {
     if (error) {
@@ -149,6 +160,45 @@ export default function SquadPage() {
     () => squad?.members.find((m) => m.isSelf) ?? null,
     [squad]
   );
+
+  const handleRemoteUpdate = useCallback(
+    (payload: SquadRevisionPayload) => {
+      setRecentlyUpdatedAt(Date.now());
+      const now = Date.now();
+      if (now - lastRemoteToastAtRef.current < 8000) return;
+      lastRemoteToastAtRef.current = now;
+
+      const actorName =
+        squad?.members.find((m) => m.userId === payload.actorUserId)?.name || 'Tu rival';
+
+      let message = `${actorName} actualizó su progreso`;
+      if (payload.reason === 'member_joined') {
+        message = `${actorName} se sumó al duelo`;
+      } else if (payload.reason === 'member_left') {
+        message = 'Un integrante salió del duelo';
+      }
+
+      toast(message, { duration: 3000 });
+    },
+    [squad?.members]
+  );
+
+  useSquadRealtime({
+    enabled: true,
+    squadId: squad?.id ?? null,
+    selfUserId: selfMember?.userId ?? null,
+    onRemoteUpdate: handleRemoteUpdate,
+  });
+
+  const handleManualSync = useCallback(async () => {
+    if (isManualSyncing) return;
+    setIsManualSyncing(true);
+    try {
+      await fetchSquad(undefined, undefined, { silent: true });
+    } finally {
+      setIsManualSyncing(false);
+    }
+  }, [fetchSquad, isManualSyncing]);
 
   const orderedDetailMembers = useMemo(() => {
     if (!squad) return [];
@@ -253,7 +303,57 @@ export default function SquadPage() {
           </div>
 
           {squad && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Live sync status pill */}
+              <div
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-muted)]"
+                title={
+                  liveStatus === 'live'
+                    ? 'Sincronización en vivo activa'
+                    : liveStatus === 'offline'
+                    ? 'Sin conexión a internet'
+                    : 'Reconectando sincronización en vivo'
+                }
+              >
+                {liveStatus === 'live' ? (
+                  <span className="relative flex h-2 w-2" aria-hidden="true">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                  </span>
+                ) : (
+                  <span
+                    className={`inline-flex h-2 w-2 rounded-full ${
+                      liveStatus === 'offline' ? 'bg-slate-400' : 'bg-amber-500'
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>
+                  {liveStatus === 'live'
+                    ? 'En vivo'
+                    : liveStatus === 'offline'
+                    ? 'Offline'
+                    : liveStatus === 'polling'
+                    ? 'Sincronizando'
+                    : 'Conectando'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleManualSync}
+                disabled={isManualSyncing}
+                aria-label="Sincronizar ahora"
+                title="Sincronizar ahora"
+                className="hit-44 inline-flex h-9 w-9 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw
+                  size={14}
+                  className={isManualSyncing ? 'animate-spin' : ''}
+                  aria-hidden="true"
+                />
+              </button>
+
               <button
                 type="button"
                 onClick={() => setShowInvitePanel((v) => !v)}
@@ -553,7 +653,13 @@ export default function SquadPage() {
                 const rightPct = rightMember ? formatMetricBarPct(rightMember, activeMetric, maxMetricVal) : 0;
 
                 return (
-                  <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 space-y-4">
+                  <div
+                    className={`rounded-3xl border bg-[var(--surface-card)] p-4 sm:p-5 space-y-4 transition-all duration-500 ${
+                      recentlyUpdatedAt
+                        ? 'border-emerald-400/60 ring-2 ring-emerald-400/30 shadow-[0_0_24px_rgba(16,185,129,0.16)]'
+                        : 'border-[var(--border-subtle)]'
+                    }`}
+                  >
                     {/* Top micro-bar with scoring help toggle */}
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
@@ -708,7 +814,7 @@ export default function SquadPage() {
                       <div className="space-y-1">
                         <div className="h-2 w-full rounded-full bg-[var(--progress-track,rgba(148,163,184,0.2))] overflow-hidden">
                           <div
-                            className="h-full rounded-full transition-[width] duration-300"
+                            className="h-full rounded-full transition-all duration-500 ease-out"
                             style={{
                               width: `${leftPct}%`,
                               backgroundColor: leftMember?.rank === 1 ? 'var(--accent-fill)' : '#10b981',
@@ -734,7 +840,7 @@ export default function SquadPage() {
                       <div className="space-y-1">
                         <div className="h-2 w-full rounded-full bg-[var(--progress-track,rgba(148,163,184,0.2))] overflow-hidden">
                           <div
-                            className="h-full rounded-full transition-[width] duration-300 ml-auto"
+                            className="h-full rounded-full transition-all duration-500 ease-out ml-auto"
                             style={{
                               width: `${rightPct}%`,
                               backgroundColor: rightMember?.rank === 1 ? 'var(--accent-fill)' : '#10b981',
@@ -837,7 +943,7 @@ export default function SquadPage() {
                           <div className="mt-1 flex items-center gap-2">
                             <div className="h-1.5 flex-1 rounded-full bg-[var(--progress-track,rgba(148,163,184,0.2))] overflow-hidden">
                               <div
-                                className="h-full rounded-full transition-[width] duration-300"
+                                className="h-full rounded-full transition-all duration-500 ease-out"
                                 style={{
                                   width: `${barPct}%`,
                                   backgroundColor: member.rank === 1 ? 'var(--accent-fill)' : '#10b981',

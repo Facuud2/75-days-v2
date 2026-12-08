@@ -253,7 +253,7 @@ describe('Auth Session Security, Token Revocation & Password Policy', () => {
     expect(setCookie).toContain('HttpOnly');
   });
 
-  it('register password policy rejects <8 and >128 chars', async () => {
+  it('register password policy rejects <6 and >128 chars with a natural Spanish message', async () => {
     vi.spyOn(dbModule, 'getCorePrisma').mockReturnValue({
       user: { findUnique: vi.fn(async () => null) },
     } as any);
@@ -264,13 +264,16 @@ describe('Auth Session Security, Token Revocation & Password Policy', () => {
         body: JSON.stringify({
           name: 'Test User',
           email: 'short@example.com',
-          password: '1234567',
+          password: '12345',
         }),
       }),
       undefined,
       register
     );
     expect(shortRes.status).toBe(400);
+    const shortBody = await shortRes.json();
+    expect(shortBody.error).toBe('La contraseña debe tener al menos 6 caracteres.');
+    expect(shortBody.details).toBeUndefined();
 
     const longRes = await handleRoute(
       new Request('http://localhost:3000/api/auth/register', {
@@ -287,7 +290,7 @@ describe('Auth Session Security, Token Revocation & Password Policy', () => {
     expect(longRes.status).toBe(400);
   });
 
-  it('updatePassword rejects <8 and >128 chars and increments tokenVersion on success', async () => {
+  it('updatePassword rejects <6 and >128 chars and increments tokenVersion on success', async () => {
     const currentHash = await bcrypt.hash('OldPassword123', 4);
     const updateMock = vi.fn(async () => ({ id: 'user-1' }));
     vi.spyOn(dbModule, 'getCorePrisma').mockReturnValue({
@@ -312,7 +315,7 @@ describe('Auth Session Security, Token Revocation & Password Policy', () => {
         headers: { Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           currentPassword: 'OldPassword123',
-          newPassword: 'short7',
+          newPassword: 'short',
         }),
       }),
       undefined,
@@ -320,6 +323,9 @@ describe('Auth Session Security, Token Revocation & Password Policy', () => {
       { auth: true }
     );
     expect(shortRes.status).toBe(400);
+    const shortBody = await shortRes.json();
+    expect(shortBody.error).toBe('La nueva contraseña debe tener al menos 6 caracteres.');
+    expect(shortBody.details).toBeUndefined();
 
     const longRes = await handleRoute(
       new Request('http://localhost:3000/api/users/password', {

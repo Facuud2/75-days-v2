@@ -6,6 +6,29 @@ import {
 } from '@/lib/api/squad';
 import type { SquadMetric } from '@/lib/utils/squadScoring';
 
+export type SquadLiveStatus = 'idle' | 'connecting' | 'live' | 'polling' | 'offline';
+
+export const SQUAD_SYNC_CHANNEL = '75days-squad-sync';
+
+export function broadcastSquadLocalChange(reason = 'local_change'): void {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
+    return;
+  }
+  try {
+    const channel = new BroadcastChannel(SQUAD_SYNC_CHANNEL);
+    channel.postMessage({
+      type: 'squad_local_change',
+      reason,
+      timestamp: Date.now(),
+    });
+    channel.close();
+  } catch {
+    // Ignore BroadcastChannel errors in restricted contexts
+  }
+}
+
+let latestFetchSeq = 0;
+
 interface SquadState {
   squad: SquadPayload | null;
   selectedDate: string | null;
@@ -13,8 +36,14 @@ interface SquadState {
   isLoading: boolean;
   isMutating: boolean;
   error: string | null;
+  liveStatus: SquadLiveStatus;
+  lastSyncedAt: number | null;
 
-  fetchSquad: (date?: string, metric?: SquadMetric) => Promise<void>;
+  fetchSquad: (
+    date?: string,
+    metric?: SquadMetric,
+    options?: { silent?: boolean }
+  ) => Promise<void>;
   createSquad: (name?: string) => Promise<boolean>;
   joinSquad: (inviteCode: string) => Promise<boolean>;
   leaveSquad: () => Promise<boolean>;
@@ -22,6 +51,7 @@ interface SquadState {
   updatePrivacy: (patch: SquadPrivacyPatch) => Promise<boolean>;
   setSelectedDate: (date: string) => Promise<void>;
   setActiveMetric: (metric: SquadMetric) => Promise<void>;
+  setLiveStatus: (status: SquadLiveStatus) => void;
   clearError: () => void;
   reset: () => void;
 }
@@ -33,27 +63,38 @@ export const useSquadStore = create<SquadState>((set, get) => ({
   isLoading: false,
   isMutating: false,
   error: null,
+  liveStatus: 'idle',
+  lastSyncedAt: null,
 
-  fetchSquad: async (date, metric) => {
+  fetchSquad: async (date, metric, options) => {
+    const seq = ++latestFetchSeq;
+    const silent = Boolean(options?.silent);
     const targetDate = date ?? get().selectedDate ?? undefined;
     const targetMetric = metric ?? get().activeMetric;
-    set({ isLoading: true, error: null });
+    if (!silent) {
+      set({ isLoading: true, error: null });
+    }
     try {
       const res = await squadService.getCurrentSquad({
         date: targetDate,
         metric: targetMetric,
       });
+      if (seq !== latestFetchSeq) return;
       set({
         squad: res.squad,
         selectedDate: res.squad?.selectedDate ?? targetDate ?? null,
         activeMetric: res.squad?.metric ?? targetMetric,
-        isLoading: false,
+        lastSyncedAt: Date.now(),
+        ...(silent ? {} : { isLoading: false }),
       });
     } catch (err: any) {
-      set({
-        isLoading: false,
-        error: err?.message || 'No pudimos cargar tu duelo',
-      });
+      if (seq !== latestFetchSeq) return;
+      if (!silent) {
+        set({
+          isLoading: false,
+          error: err?.message || 'No pudimos cargar tu duelo',
+        });
+      }
     }
   },
 
@@ -63,6 +104,7 @@ export const useSquadStore = create<SquadState>((set, get) => ({
       await squadService.createSquad(name);
       await get().fetchSquad();
       set({ isMutating: false });
+      broadcastSquadLocalChange('squad_created');
       return true;
     } catch (err: any) {
       set({
@@ -79,6 +121,7 @@ export const useSquadStore = create<SquadState>((set, get) => ({
       await squadService.joinSquad(inviteCode);
       await get().fetchSquad();
       set({ isMutating: false });
+      broadcastSquadLocalChange('member_joined');
       return true;
     } catch (err: any) {
       set({
@@ -94,6 +137,7 @@ export const useSquadStore = create<SquadState>((set, get) => ({
     try {
       await squadService.leaveSquad();
       set({ squad: null, selectedDate: null, isMutating: false });
+      broadcastSquadLocalChange('member_left');
       return true;
     } catch (err: any) {
       set({
@@ -117,6 +161,7 @@ export const useSquadStore = create<SquadState>((set, get) => ({
       } else {
         set({ isMutating: false });
       }
+      broadcastSquadLocalChange('invite_updated');
       return res.inviteCode;
     } catch (err: any) {
       set({
@@ -154,6 +199,7 @@ export const useSquadStore = create<SquadState>((set, get) => ({
       } else {
         set({ isMutating: false });
       }
+      broadcastSquadLocalChange('privacy_updated');
       return true;
     } catch (err: any) {
       set({
@@ -174,8 +220,11 @@ export const useSquadStore = create<SquadState>((set, get) => ({
     await get().fetchSquad(get().selectedDate ?? undefined, metric);
   },
 
+  setLiveStatus: (liveStatus) => set({ liveStatus }),
+
   clearError: () => set({ error: null }),
-  reset: () =>
+  reset: () => {
+    latestFetchSeq += 1;
     set({
       squad: null,
       selectedDate: null,
@@ -183,5 +232,8 @@ export const useSquadStore = create<SquadState>((set, get) => ({
       isLoading: false,
       isMutating: false,
       error: null,
-    }),
+      liveStatus: 'idle',
+      lastSyncedAt: null,
+    });
+  },
 }));

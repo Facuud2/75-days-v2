@@ -7,6 +7,7 @@ import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDa
 import { getBatchDailyHealthStats } from '../../utils/healthSummary';
 import { isValidCalendarDate } from '../../utils/validation';
 import { safeAwardXpEvent } from '../../utils/xpEngine';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { SQUAD_DAILY_WIN_XP } from '../../../utils/progression';
 import {
   computeSquadDailyScore,
@@ -658,6 +659,8 @@ export const joinSquad = async (
       return res.status(result.status).json({ error: result.error });
     }
 
+    await notifySquadUpdate(userId, 'member_joined', result.squad?.id);
+
     return res.json({ squad: result.squad });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -706,6 +709,8 @@ export const regenerateInviteCode = async (
       select: { id: true, inviteCode: true },
     });
 
+    await notifySquadUpdate(userId, 'invite_updated', updated.id);
+
     return res.json(updated);
   } catch (error) {
     reportServerError(error, {
@@ -744,6 +749,8 @@ export const updateMemberPrivacy = async (
         sharePhotos: true,
       },
     });
+
+    await notifySquadUpdate(userId, 'privacy_updated');
 
     return res.json({ privacy: updated });
   } catch (error) {
@@ -800,6 +807,8 @@ export const leaveSquad = async (
         });
       }
     });
+
+    await notifySquadUpdate(userId, 'member_left', squad.id);
 
     return res.json({ left: true });
   } catch (error) {

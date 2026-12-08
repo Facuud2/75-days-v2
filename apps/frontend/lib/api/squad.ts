@@ -87,6 +87,14 @@ export interface SquadPrivacyPatch {
   sharePhotos?: boolean;
 }
 
+export interface SquadRevisionPayload {
+  squadId: string;
+  rev: number;
+  updatedAt: number;
+  actorUserId: string | null;
+  reason: string;
+}
+
 export const squadService = {
   getCurrentSquad: (params?: { date?: string; metric?: SquadMetric }) => {
     const query = new URLSearchParams();
@@ -137,5 +145,9 @@ export const squadService = {
     return apiClient<{ left: boolean }>('/squad/leave', {
       method: 'POST',
     });
+  },
+
+  getSquadRevision: () => {
+    return apiClient<{ revision: SquadRevisionPayload | null }>('/squad/revision');
   },
 };

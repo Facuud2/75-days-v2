@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { reportServerError } from '../../logger';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
 
@@ -276,6 +277,7 @@ export const timeTravel = async (
     });
 
     const updated = await reconcileAndGetActiveChallenge(userId, rawTz);
+    await notifySquadUpdate(userId, 'dev_updated');
     return res.json(updated);
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -353,6 +355,7 @@ export const completeChallenge = async (
     });
 
     const updated = await reconcileAndGetActiveChallenge(userId, rawTz);
+    await notifySquadUpdate(userId, 'dev_updated');
     return res.json(updated);
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -473,6 +476,7 @@ export const simulateDay = async (
         },
       });
       const current = await reconcileAndGetActiveChallenge(userId, rawTz);
+      await notifySquadUpdate(userId, 'dev_updated', membership.squad.id);
       return res.json({ ok: true, challenge: current });
     }
 
@@ -608,6 +612,7 @@ export const simulateDay = async (
     }
 
     const updated = await reconcileAndGetActiveChallenge(userId, rawTz);
+    await notifySquadUpdate(userId, 'dev_updated');
     return res.json({ ok: true, challenge: updated });
   } catch (error) {
     if (error instanceof z.ZodError) {

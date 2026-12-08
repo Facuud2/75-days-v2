@@ -8,7 +8,7 @@ const DANGEROUS_ASCII_PREFIXES = [
 
 export const AI_MAX_OUTPUT_TOKENS = {
   transcribe: 1024,
-  analyzeMeal: 2048,
+  analyzeMeal: 3072,
   customPlan: 3072,
   sideQuest: 3072,
   mealRecommendations: 4096,

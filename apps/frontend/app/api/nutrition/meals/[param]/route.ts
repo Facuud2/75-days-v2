@@ -5,6 +5,8 @@ import {
   getMealsForDay,
 } from '@/lib/server/controllers/health/nutritionController';
 
+export const maxDuration = 60;
+
 export async function GET(req: Request, context: any) {
   try {
     return await handleRoute(req, context, getMealsForDay, { auth: true });

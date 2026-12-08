@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { logWarn, reportServerError } from '../../logger';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { DEFAULT_GOALS } from '../../constants/defaultGoals';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
@@ -362,6 +363,8 @@ export const startChallenge = async (
       }));
     }
 
+    await notifySquadUpdate(userId, 'challenge_updated');
+
     return res.status(201).json(challenge);
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -409,12 +412,14 @@ export const abandonChallenge = async (
       await prisma.challenge.delete({
         where: { id: challenge.id },
       });
+      await notifySquadUpdate(userId, 'challenge_updated');
       return res.json({ message: 'Challenge deleted (active < 24h)' });
     } else {
       await prisma.challenge.update({
         where: { id: challenge.id },
         data: { isActive: false },
       });
+      await notifySquadUpdate(userId, 'challenge_updated');
       return res.json({
         message: 'Challenge marked inactive (history preserved)',
       });
@@ -896,6 +901,8 @@ export const updateCustomGoals = async (
         goals: sortDailyGoals(log.goals, finalChallenge!.customGoalsTemplate),
       }));
     }
+
+    await notifySquadUpdate(userId, 'challenge_updated');
 
     return res.json(finalChallenge);
   } catch (error) {

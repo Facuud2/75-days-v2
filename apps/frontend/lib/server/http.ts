@@ -182,6 +182,45 @@ async function verifyUserTokenVersion(userId: string, tokenTv?: number): Promise
   return true;
 }
 
+async function resolveAuthenticatedUser(
+  req: Request
+): Promise<{ user: { id: string }; hasAnyToken: boolean } | { user: null; hasAnyToken: boolean }> {
+  const authHeader = req.headers.get('authorization') ?? undefined;
+  const cookieHeader = req.headers.get('cookie') ?? undefined;
+
+  let verified = verifyBearerToken(authHeader);
+  const hasBearer = Boolean(authHeader?.startsWith('Bearer '));
+  let hasAnyToken = hasBearer;
+
+  if (!verified && !hasBearer) {
+    const cookieToken = extractAuthCookie(cookieHeader);
+    if (cookieToken) {
+      hasAnyToken = true;
+      verified = verifyJwtToken(cookieToken);
+    }
+  }
+
+  if (!verified) {
+    return { user: null, hasAnyToken };
+  }
+
+  const tokenVersionOk = await verifyUserTokenVersion(verified.id, verified.tv);
+  if (!tokenVersionOk) {
+    return { user: null, hasAnyToken: true };
+  }
+
+  return { user: { id: verified.id }, hasAnyToken };
+}
+
+export async function authenticateRequest(req: Request): Promise<{ id: string } | null> {
+  try {
+    const result = await resolveAuthenticatedUser(req);
+    return result.user;
+  } catch {
+    return null;
+  }
+}
+
 function isDevEndpointsAllowed(): boolean {
   if (process.env.NODE_ENV === 'production') return false;
   return (
@@ -233,36 +272,18 @@ export async function handleRoute(
       }
     }
 
-    const authHeader = req.headers.get('authorization') ?? undefined;
-    const cookieHeader = req.headers.get('cookie') ?? undefined;
     let user: { id: string } | undefined;
 
     if (options.auth) {
-      let verified = verifyBearerToken(authHeader);
-      const hasBearer = Boolean(authHeader?.startsWith('Bearer '));
-      let hasAnyToken = hasBearer;
-
-      if (!verified && !hasBearer) {
-        const cookieToken = extractAuthCookie(cookieHeader);
-        if (cookieToken) {
-          hasAnyToken = true;
-          verified = verifyJwtToken(cookieToken);
-        }
-      }
-
-      if (!verified) {
-        const errorMsg = hasAnyToken
+      const authResult = await resolveAuthenticatedUser(req);
+      if (!authResult.user) {
+        const errorMsg = authResult.hasAnyToken
           ? 'Unauthorized: Invalid token'
           : 'Unauthorized: No token provided';
         return withRequestId(Response.json({ error: errorMsg }, { status: 401 }));
       }
 
-      const tokenVersionOk = await verifyUserTokenVersion(verified.id, verified.tv);
-      if (!tokenVersionOk) {
-        return withRequestId(Response.json({ error: 'Unauthorized: Invalid token' }, { status: 401 }));
-      }
-
-      user = { id: verified.id };
+      user = authResult.user;
     }
 
     if (options.requiredFeature && user) {

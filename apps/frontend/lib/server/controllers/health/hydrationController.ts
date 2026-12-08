@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { isValidCalendarDate } from '../../utils/validation';
 import { syncHydrationToGoals } from '../../utils/hydrationGoalSync';
 import {
@@ -117,6 +118,8 @@ export const logHydration = async (
     syncHydrationToGoals({ userId, date }),
   ]);
 
+  await notifySquadUpdate(userId, 'hydration_updated');
+
   return res.status(201).json({
     entry: {
       id: entry.id,
@@ -158,6 +161,8 @@ export const deleteHydrationLog = async (
     syncHydrationToGoals({ userId, date: existing.date }),
   ]);
 
+  await notifySquadUpdate(userId, 'hydration_updated');
+
   return res.json({
     deletedId: id,
     summary,
@@ -184,6 +189,8 @@ export const updateHydrationGoal = async (
     create: { userId, dailyWaterGoalMl },
     select: { dailyWaterGoalMl: true },
   });
+
+  await notifySquadUpdate(userId, 'hydration_updated');
 
   return res.json({ dailyWaterGoalMl: profile.dailyWaterGoalMl });
 };

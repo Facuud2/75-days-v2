@@ -676,6 +676,7 @@ const currentMealItemInputSchema = z
   .object({
     id: z.string().max(64).optional(),
     name: z.string().trim().min(1).max(120),
+    servingLabel: z.string().max(120).nullish(),
     estimatedGrams: z.number().min(0).max(5000),
     calories: z.number().min(0).max(10000),
     proteinG: z.number().min(0).max(1000),

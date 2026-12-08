@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import {
   CreateCustomFoodPayload,
   CustomFood,
@@ -20,10 +20,16 @@ import { notifyNewlyUnlockedAchievements } from '@/lib/utils/achievementToast';
 import { useChallengeStore } from './useChallengeStore';
 import { useQuestStore } from './useQuestStore';
 import {
+  isUniversalStepsGoalLike,
   MAX_DAILY_STEP_GOAL,
+  MAX_DAILY_STEPS,
   MIN_DAILY_STEP_GOAL,
   syncStepTargetIntoGoalTemplates,
 } from '@/lib/utils/steps';
+import {
+  registerHealthStepsBridge,
+  type StepsSyncPayload,
+} from './healthStepsBridge';
 
 function applyHealthGoalSync(goalSync: any) {
   if (!goalSync || !goalSync.synced) return;
@@ -226,6 +232,66 @@ const INITIAL_HEALTH_STATE = {
   profileError: null as string | null,
   authBlocked: false,
 };
+
+const MAX_PERSISTED_DAILY_STATS_DAYS = 30;
+
+const safeHealthStorage: StateStorage = {
+  getItem: (name) => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return window.localStorage.getItem(name);
+    } catch {
+      return null;
+    }
+  },
+  setItem: (name, value) => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(name, value);
+    } catch {
+      // Ignore QuotaExceededError / Private Browsing storage errors so optimistic
+      // in-memory state updates (e.g. logMealOptimistic) never crash on mobile Safari.
+    }
+  },
+  removeItem: (name) => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.removeItem(name);
+    } catch {
+      // Ignore storage errors
+    }
+  },
+};
+
+function sanitizeDailyStatsForStorage(
+  dailyStatsByDate: Record<string, DailyStats>
+): Record<string, DailyStats> {
+  const recentDates = Object.keys(dailyStatsByDate)
+    .sort((a, b) => b.localeCompare(a))
+    .slice(0, MAX_PERSISTED_DAILY_STATS_DAYS);
+
+  const sanitized: Record<string, DailyStats> = {};
+  for (const dateKey of recentDates) {
+    const stats = dailyStatsByDate[dateKey];
+    if (!stats) continue;
+    sanitized[dateKey] = {
+      ...stats,
+      meals: Array.isArray(stats.meals)
+        ? stats.meals.map((meal) => {
+            if (
+              typeof meal.photoUrl === 'string' &&
+              meal.photoUrl.trim().toLowerCase().startsWith('data:')
+            ) {
+              const { photoUrl: _stripped, ...rest } = meal;
+              return rest;
+            }
+            return meal;
+          })
+        : [],
+    };
+  }
+  return sanitized;
+}
 
 export const useHealthStore = create<HealthStoreState>()(
   persist(
@@ -986,8 +1052,10 @@ export const useHealthStore = create<HealthStoreState>()(
         const current = prevMap[date] ?? createEmptyDailyStats(date);
         const workoutSteps = current.workoutSteps ?? 0;
         const prevEffective = current.steps ?? 0;
-        const targetManual =
-          mode === 'add' ? Math.max(0, prevEffective + steps) : Math.max(0, steps);
+        const targetManual = Math.min(
+          MAX_DAILY_STEPS,
+          mode === 'add' ? Math.max(0, prevEffective + steps) : Math.max(0, steps)
+        );
         const nextEffective = Math.max(targetManual, workoutSteps);
 
         set({
@@ -1000,6 +1068,72 @@ export const useHealthStore = create<HealthStoreState>()(
             },
           },
         });
+
+        // Optimistically mirror steps into Challenge DailyGoals & SideQuest tasks at Frame 0
+        const prevChallengeState = useChallengeStore.getState();
+        const prevChallengeLog = prevChallengeState.logs[date];
+        let didOptimisticChallengeSync = false;
+        if (prevChallengeLog && Array.isArray(prevChallengeLog.goals)) {
+          const hasStepsGoal = prevChallengeLog.goals.some((g) => isUniversalStepsGoalLike(g));
+          if (hasStepsGoal) {
+            didOptimisticChallengeSync = true;
+            const nextGoals = prevChallengeLog.goals.map((g) => {
+              if (!isUniversalStepsGoalLike(g)) return g;
+              const target = typeof g.targetValue === 'number' && g.targetValue > 0 ? g.targetValue : 1;
+              return {
+                ...g,
+                currentValue: nextEffective,
+                completed: nextEffective >= target,
+              };
+            });
+            const allDone = nextGoals.length > 0 && nextGoals.every((g) => g.completed);
+            useChallengeStore.setState((state) => ({
+              logs: {
+                ...state.logs,
+                [date]: {
+                  ...prevChallengeLog,
+                  goals: nextGoals,
+                  status: allDone ? 'success' : prevChallengeLog.status === 'success' ? 'pending' : prevChallengeLog.status,
+                },
+              },
+            }));
+          }
+        }
+
+        const prevQuests = useQuestStore.getState().quests;
+        let didOptimisticQuestSync = false;
+        if (Array.isArray(prevQuests) && prevQuests.length > 0) {
+          const hasStepsQuestTask = prevQuests.some((q) =>
+            q.currentRun?.tasks?.some((t) => isUniversalStepsGoalLike(t))
+          );
+          if (hasStepsQuestTask) {
+            didOptimisticQuestSync = true;
+            useQuestStore.setState({
+              quests: prevQuests.map((q) => {
+                if (!q.currentRun?.tasks) return q;
+                let changed = false;
+                const nextTasks = q.currentRun.tasks.map((t) => {
+                  if (!isUniversalStepsGoalLike(t)) return t;
+                  changed = true;
+                  const target =
+                    typeof t.periodTarget === 'number' && t.periodTarget > 0
+                      ? t.periodTarget
+                      : typeof t.targetValue === 'number' && t.targetValue > 0
+                        ? t.targetValue
+                        : 1;
+                  return {
+                    ...t,
+                    currentValue: nextEffective,
+                    completed: nextEffective >= target,
+                  };
+                });
+                return changed
+                  ? { ...q, currentRun: { ...q.currentRun, tasks: nextTasks } }
+                  : q;
+              }),
+            });
+          }
+        }
 
         try {
           const res = await healthService.logSteps({
@@ -1015,7 +1149,8 @@ export const useHealthStore = create<HealthStoreState>()(
           }
 
           const latest = get().dailyStatsByDate[date] ?? current;
-          const workoutCalories = latest.workoutCalories ?? latest.burned ?? 0;
+          const workoutCalories =
+            latest.workoutCalories ?? Math.max(0, (latest.burned ?? 0) - (latest.stepCalories ?? 0));
           const nextBurned = Math.round((workoutCalories + res.extraStepCalories) * 10) / 10;
           const nextNet = Math.round((latest.consumed - nextBurned) * 10) / 10;
 
@@ -1037,6 +1172,14 @@ export const useHealthStore = create<HealthStoreState>()(
           });
         } catch (err) {
           set({ dailyStatsByDate: prevMap });
+          if (didOptimisticChallengeSync && prevChallengeLog) {
+            useChallengeStore.setState((state) => ({
+              logs: { ...state.logs, [date]: prevChallengeLog },
+            }));
+          }
+          if (didOptimisticQuestSync) {
+            useQuestStore.setState({ quests: prevQuests });
+          }
           throw err;
         }
       },
@@ -1108,6 +1251,7 @@ export const useHealthStore = create<HealthStoreState>()(
     }),
     {
       name: 'health-storage',
+      storage: createJSONStorage(() => safeHealthStorage),
       partialize: (state) => ({
         profileData: state.profileData
           ? {
@@ -1127,7 +1271,7 @@ export const useHealthStore = create<HealthStoreState>()(
               },
             }
           : null,
-        dailyStatsByDate: state.dailyStatsByDate,
+        dailyStatsByDate: sanitizeDailyStatsForStorage(state.dailyStatsByDate),
         recentWorkouts: state.recentWorkouts,
         isStravaConnected: state.isStravaConnected,
         customFoods: state.customFoods,
@@ -1140,3 +1284,62 @@ export const useHealthStore = create<HealthStoreState>()(
     }
   )
 );
+
+registerHealthStepsBridge({
+  applyOptimisticManualSteps: (date, manualSteps) => {
+    const prevEntry = useHealthStore.getState().dailyStatsByDate[date];
+    const current = prevEntry ?? createEmptyDailyStats(date);
+    const clampedManual = Math.max(0, Math.min(MAX_DAILY_STEPS, Math.round(manualSteps)));
+    const workoutSteps = current.workoutSteps ?? 0;
+    const nextEffective = Math.max(clampedManual, workoutSteps);
+
+    useHealthStore.setState((state) => ({
+      dailyStatsByDate: {
+        ...state.dailyStatsByDate,
+        [date]: {
+          ...current,
+          steps: nextEffective,
+          manualSteps: clampedManual,
+        },
+      },
+    }));
+
+    return () => {
+      useHealthStore.setState((state) => {
+        const nextMap = { ...state.dailyStatsByDate };
+        if (prevEntry) {
+          nextMap[date] = prevEntry;
+        } else {
+          delete nextMap[date];
+        }
+        return { dailyStatsByDate: nextMap };
+      });
+    };
+  },
+  applyServerStepsSync: (payload: StepsSyncPayload) => {
+    useHealthStore.setState((state) => {
+      const latest = state.dailyStatsByDate[payload.date] ?? createEmptyDailyStats(payload.date);
+      const workoutCalories =
+        latest.workoutCalories ?? Math.max(0, (latest.burned ?? 0) - (latest.stepCalories ?? 0));
+      const nextBurned = Math.round((workoutCalories + payload.extraStepCalories) * 10) / 10;
+      const nextNet = Math.round((latest.consumed - nextBurned) * 10) / 10;
+
+      return {
+        dailyStatsByDate: {
+          ...state.dailyStatsByDate,
+          [payload.date]: {
+            ...latest,
+            steps: payload.effectiveSteps,
+            manualSteps: payload.manualSteps,
+            workoutSteps: payload.workoutSteps,
+            stepGoal: payload.stepGoal ?? latest.stepGoal,
+            stepCalories: payload.extraStepCalories,
+            workoutCalories,
+            burned: nextBurned,
+            netBalance: nextNet,
+          },
+        },
+      };
+    });
+  },
+});

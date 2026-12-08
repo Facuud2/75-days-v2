@@ -25,6 +25,13 @@ const KNOWN_MESSAGES: Array<[RegExp, string]> = [
     /too many (authentication )?attempts/i,
     'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
   ],
+  [
+    /validation failed.*password.*(too small|>=?\s*[68]|at least)/i,
+    'La contraseña debe tener al menos 6 caracteres.',
+  ],
+  [/validation failed.*email/i, 'Ingresá un correo electrónico válido.'],
+  [/validation failed.*name/i, 'Ingresá un nombre válido.'],
+  [/^validation failed/i, 'Revisá los datos ingresados e inténtalo de nuevo.'],
 ];
 
 export function isGoogleAccountExistsError(

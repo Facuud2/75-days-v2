@@ -361,9 +361,23 @@ export function captureVideoFrameForAI(
     throw new Error('No se pudo capturar la imagen de la cámara.');
   }
 
+  ctx.clearRect(0, 0, width, height);
   ctx.drawImage(video, 0, 0, width, height);
+
+  if (!hasPaintedPixels(ctx, width, height)) {
+    throw new Error('No se pudo capturar el frame de la cámara.');
+  }
+
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.fillStyle = '#09090b';
+  ctx.fillRect(0, 0, width, height);
+  ctx.globalCompositeOperation = 'source-over';
+
   const previewUrl = canvas.toDataURL('image/jpeg', quality);
   const base64 = stripDataUrlPrefix(previewUrl);
+  if (!base64) {
+    throw new Error('No se pudo codificar la imagen de la cámara.');
+  }
   const thumbnailUrl = createSquareThumbnailFromCanvas(canvas, 160, 0.82) ?? previewUrl;
 
   return {

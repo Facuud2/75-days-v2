@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getHealthPrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
 import { reportServerError } from '../../logger';
+import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { HEALTH_WORKOUT_XP } from '../../../utils/progression';
 import { safeAwardXpEvent } from '../../utils/xpEngine';
 import { estimateCaloriesBurned } from '../../utils/calorieCalculator';
@@ -250,6 +251,8 @@ export const logWorkout = async (
     });
   }
 
+  await notifySquadUpdate(userId, 'workout_updated');
+
   return res.status(201).json({
     ...workout,
     personalRecords,
@@ -347,6 +350,8 @@ export const deleteWorkout = async (
       userId,
     });
   }
+
+  await notifySquadUpdate(userId, 'workout_updated');
 
   return res.json({ message: 'Workout deleted successfully', goalSync });
 };
@@ -483,6 +488,8 @@ export const updateWorkout = async (
       userId,
     });
   }
+
+  await notifySquadUpdate(userId, 'workout_updated');
 
   return res.json({
     ...updatedWorkout,
