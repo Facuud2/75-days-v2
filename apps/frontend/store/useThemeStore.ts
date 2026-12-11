@@ -1,18 +1,27 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-import type { ExclusiveThemeId } from '@/lib/utils/cosmeticsCatalog';
+import type {
+  ExclusiveThemeId,
+  ProfileThemeConfig,
+  ProfileThemeId,
+} from '@/lib/utils/cosmeticsCatalog';
 
 // ─── Appearance (dark / light background) ──────────────────────────────────
 export type AppearanceMode = 'dark' | 'light' | 'system';
 
 // ─── Named colour palettes ──────────────────────────────────────────────────
-export type ColorPalette =
-  | 'pink-neon'
-  | 'fitness'
-  | 'bamboo-green'
-  | 'custom'
-  | ExclusiveThemeId;
+export type ColorPalette = 'pink-neon' | 'fitness' | 'bamboo-green' | ExclusiveThemeId;
+
+/**
+ * Cómo conviven la paleta elegida en Ajustes y el tema de perfil equipado.
+ *
+ * - `palette`: la paleta de Ajustes manda en toda la app. El tema de perfil
+ *   solo aporta efectos visuales dentro de `/profile` (y `/u/[handle]`).
+ * - `theme`: modo estricto. La paleta del tema equipado manda en toda la app
+ *   (la escena pinta el `<body>`) y las paletas base quedan bloqueadas.
+ */
+export type PaletteMode = 'palette' | 'theme';
 
 // Keep ThemeType as an alias so older imports don't break
 export type ThemeType = AppearanceMode;
@@ -24,7 +33,6 @@ export interface PaletteConfig {
   accent: string;
   gradient?: [string, string];
   preview: string[];
-  isCustom?: boolean;
   isExclusive?: boolean;
 }
 
@@ -54,6 +62,10 @@ export const PALETTES: Record<
     preview: ['#22c55e', '#15803d', '#4ade80'],
   },
 };
+
+// Paletas base ordenadas para renderizar (la default siempre primera).
+export const BASE_PALETTE_IDS = ['pink-neon', 'fitness', 'bamboo-green'] as const;
+
 
 export const EXCLUSIVE_PALETTES: Record<ExclusiveThemeId, PaletteConfig> = {
   'track-sunset': {
@@ -104,7 +116,6 @@ export const EXCLUSIVE_PALETTES: Record<ExclusiveThemeId, PaletteConfig> = {
 };
 
 export function getPaletteConfig(palette: ColorPalette): PaletteConfig | null {
-  if (palette === 'custom') return null;
   if (palette in PALETTES) {
     return PALETTES[palette as keyof typeof PALETTES];
   }
@@ -114,16 +125,44 @@ export function getPaletteConfig(palette: ColorPalette): PaletteConfig | null {
   return PALETTES['pink-neon'];
 }
 
+/**
+ * Paleta que debe pintarse realmente según el modo activo.
+ *
+ * En modo `theme` (estricto) el tema equipado manda; si no hay paleta
+ * exclusiva equipada, cae a la paleta elegida en Ajustes.
+ */
+export function getEffectivePalette(
+  colorPalette: ColorPalette,
+  paletteMode: PaletteMode,
+): ColorPalette {
+  if (paletteMode === 'theme' && colorPalette in EXCLUSIVE_PALETTES) {
+    return colorPalette;
+  }
+  return colorPalette;
+}
+
+export function isStrictThemeMode(paletteMode: PaletteMode): boolean {
+  return paletteMode === 'theme';
+}
+
 interface ThemeState {
   /** dark / light / system */
   appearance: AppearanceMode;
   /** named colour palette */
   colorPalette: ColorPalette;
-  /** custom palette user-defined colours */
-  customPalette: { primary: string; secondary: string; accent: string };
+  /** Precedencia entre la paleta elegida y el tema equipado. */
+  paletteMode: PaletteMode;
+  /** Steam-style profile scene currently equipped (drives the global design). */
+  profileTheme: ProfileThemeId;
+  /** User-tuned intensity values for the equipped profile scene. */
+  profileThemeConfig: ProfileThemeConfig | null;
   setAppearance: (mode: AppearanceMode) => void;
   setColorPalette: (palette: ColorPalette) => void;
-  setCustomPalette: (colors: Partial<{ primary: string; secondary: string; accent: string }>) => void;
+  setPaletteMode: (mode: PaletteMode) => void;
+  setProfileTheme: (
+    theme: ProfileThemeId,
+    config?: ProfileThemeConfig | null,
+  ) => void;
   resetTheme: () => void;
 
   // ── legacy compat ─────────────────────────────────────────────────────────
@@ -140,16 +179,24 @@ export const useThemeStore = create<ThemeState>()(
     (set, get) => ({
       appearance: 'dark',
       colorPalette: 'pink-neon',
-      customPalette: { primary: '#ff9500', secondary: '#d95f00', accent: '#34c759' },
+      paletteMode: 'palette',
+      profileTheme: 'none',
+      profileThemeConfig: null,
 
       setAppearance: (mode) => set({ appearance: mode, theme: mode }),
       setColorPalette: (palette) => set({ colorPalette: palette }),
-      setCustomPalette: (colors) =>
-        set((state) => ({ customPalette: { ...state.customPalette, ...colors } })),
+      setPaletteMode: (mode) => set({ paletteMode: mode }),
+      setProfileTheme: (theme, config = null) =>
+        set({
+          profileTheme: theme,
+          profileThemeConfig: theme === 'none' ? null : config,
+        }),
       resetTheme: () =>
         set({
           colorPalette: 'pink-neon',
-          customPalette: { primary: '#f43f5e', secondary: '#be123c', accent: '#fb7185' },
+          paletteMode: 'palette',
+          profileTheme: 'none',
+          profileThemeConfig: null,
           customColors: { primary: '#f43f5e', secondary: '#be123c', accent: '#fb7185' },
         }),
 
@@ -162,15 +209,29 @@ export const useThemeStore = create<ThemeState>()(
     }),
     {
       name: 'theme-storage',
-      version: 2,
+      version: 5,
       migrate: (persistedState) => {
-        const state = persistedState as ThemeState;
+        const state = persistedState as ThemeState & { customPalette?: unknown };
         // Soft Blue Neon was replaced by Fitness. Keep existing users on the
         // new palette instead of leaving them with an unsupported data attr.
         if (state.colorPalette === ('soft-blue' as ColorPalette)) {
           return { ...state, colorPalette: 'fitness' };
         }
-        return state;
+        // The free-form "custom" palette was removed; everyone falls back to
+        // the default palette so no stale `data-palette="custom"` survives.
+        if (state.colorPalette === ('custom' as ColorPalette)) {
+          return { ...state, colorPalette: 'pink-neon' };
+        }
+        // v4 adds the equipped profile scene. Older payloads simply start
+        // neutral until Layout reconciles the server copy.
+        // v5 adds `paletteMode`: default to `palette` so the equipped scene no
+        // longer overrides the user's colour choice after visiting /profile.
+        return {
+          ...state,
+          paletteMode: state.paletteMode ?? 'palette',
+          profileTheme: state.profileTheme ?? 'none',
+          profileThemeConfig: state.profileThemeConfig ?? null,
+        };
       },
     }
   )

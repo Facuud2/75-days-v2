@@ -155,7 +155,6 @@ export default function LogStepsSheet({ isOpen, date, onClose }: LogStepsSheetPr
     setSavingSteps(true);
     try {
       await logStepsOptimistic({ date: targetDate, steps: clamped, mode: 'set' });
-      toast.success(`${clamped.toLocaleString('es-AR')} pasos guardados`);
       onClose();
     } catch {
       toast.error('No se pudieron guardar los pasos');
@@ -168,7 +167,6 @@ export default function LogStepsSheet({ isOpen, date, onClose }: LogStepsSheetPr
     setSavingSteps(true);
     try {
       await logStepsOptimistic({ date: targetDate, steps: delta, mode: 'add' });
-      toast.success(`+${delta.toLocaleString('es-AR')} pasos sumados`);
     } catch {
       toast.error('No se pudieron sumar los pasos');
     } finally {

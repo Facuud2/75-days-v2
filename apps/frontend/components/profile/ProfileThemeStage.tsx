@@ -66,6 +66,7 @@ const DEMO_COSMETICS: EquippedCosmeticsState = {
   pinnedAchievementCodes: ['streak_21', 'workouts_25', 'nutrition_14'],
   profileTheme: 'none',
   profileThemeConfig: null,
+  paletteMode: 'palette',
 };
 
 const DEMO_PINNED_ACHIEVEMENTS: Array<{

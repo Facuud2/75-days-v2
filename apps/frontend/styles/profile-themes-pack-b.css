@@ -68,8 +68,11 @@
 
 /* ── 5. Vice Sunset ─────────────────────────────────────────────────────────── */
 .ptheme-vice-sunset {
-  --surface-card: rgba(44, 19, 62, 0.78);
-  --surface-inset: rgba(28, 12, 44, 0.82);
+  /* Opaque surfaces: the scene backdrop sits behind the shell, so alphas here
+     turned the cards into glass over the sunset/palms. The base is a deep
+     aubergine (not the old mid-purple) so content sits below the scene's glow. */
+  --surface-card: #1f0e2e;
+  --surface-inset: #170a24;
   --border-subtle: rgba(240, 171, 252, 0.28);
   --divider: rgba(240, 171, 252, 0.15);
   --accent-fill: #ec4899;
@@ -83,21 +86,15 @@
 .ptheme-vice-sunset .pv2-card,
 .ptheme-vice-sunset .ptheme-sheet,
 .ptheme-vice-sunset .ptheme-board-card {
-  background-color: rgba(54, 24, 72, 0.68) !important;
-  background-image:
-    radial-gradient(
-      rgba(244, 114, 182, calc(0.05 + var(--pt-card-depth, 0.75) * 0.16)) 1px,
-      transparent 1px
-    ),
-    linear-gradient(
-      165deg,
-      rgba(244, 114, 182, calc(0.06 + var(--pt-card-depth, 0.75) * 0.16)) 0%,
-      rgba(126, 34, 206, 0.08) 48%,
-      rgba(251, 146, 60, calc(0.04 + var(--pt-tone, 0.55) * 0.12)) 100%
-    );
-  background-size: 9px 9px, 100% 100%;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background-color: #241134 !important;
+  /* Opaque base + a barely-there sunset tint. The old pink→violet wash at
+     ~15% made nested cards read as lighter glass panes than the page. */
+  background-image: linear-gradient(
+    165deg,
+    rgba(244, 114, 182, calc(0.02 + var(--pt-card-depth, 0.75) * 0.04)) 0%,
+    transparent 55%,
+    rgba(251, 146, 60, calc(0.015 + var(--pt-tone, 0.55) * 0.035)) 100%
+  );
   border-color: rgba(240, 171, 252, 0.3) !important;
   box-shadow:
     inset 0 1px 0 rgba(253, 244, 255, 0.24),
@@ -106,7 +103,7 @@
 }
 
 .ptheme-vice-sunset .ptheme-stat-strip {
-  background-color: rgba(30, 12, 46, 0.76);
+  background-color: #170a24;
   background-image: linear-gradient(
     90deg,
     rgba(103, 232, 249, 0.06) 0%,
@@ -130,8 +127,8 @@
 
 /* ── 6. Chromatic Glitch ────────────────────────────────────────────────────── */
 .ptheme-chromatic-glitch {
-  --surface-card: rgba(22, 22, 26, 0.84);
-  --surface-inset: rgba(14, 14, 18, 0.88);
+  --surface-card: #16161a;
+  --surface-inset: #0e0e12;
   --border-subtle: rgba(228, 228, 231, 0.22);
   --divider: rgba(228, 228, 231, 0.12);
   --accent-fill: #22c55e;
@@ -145,23 +142,14 @@
 .ptheme-chromatic-glitch .pv2-card,
 .ptheme-chromatic-glitch .ptheme-sheet,
 .ptheme-chromatic-glitch .ptheme-board-card {
-  background-color: rgba(22, 22, 26, 0.82) !important;
-  background-image:
-    radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0),
-    radial-gradient(
-      ellipse 72% 48% at 14% 0%,
-      rgba(244, 244, 245, calc(0.03 + var(--pt-card-depth, 0.76) * 0.1)) 0%,
-      transparent 66%
-    ),
-    linear-gradient(
-      145deg,
-      rgba(34, 197, 94, calc(var(--pt-card-depth, 0.76) * 0.05)) 0%,
-      transparent 45%,
-      rgba(236, 72, 153, calc(var(--pt-card-depth, 0.76) * 0.06)) 100%
-    );
-  background-size: 6px 6px, 100% 100%, 100% 100%;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: #16161a !important;
+  /* Opaque base + a faint top-left riso wash. The dot screen and the
+     green→pink split gradient made the card look like glass. */
+  background-image: radial-gradient(
+    ellipse 72% 48% at 14% 0%,
+    rgba(244, 244, 245, calc(0.03 + var(--pt-card-depth, 0.76) * 0.08)) 0%,
+    transparent 66%
+  );
   border-color: rgba(228, 228, 231, 0.24) !important;
   box-shadow:
     -1.5px 0 0 rgba(236, 72, 153, calc(var(--pt-glow, 0.78) * 0.58)),
@@ -171,7 +159,7 @@
 }
 
 .ptheme-chromatic-glitch .ptheme-stat-strip {
-  background-color: rgba(14, 14, 18, 0.86);
+  background-color: #0e0e12;
   border-color: rgba(228, 228, 231, 0.18);
   box-shadow:
     -1px 0 0 rgba(236, 72, 153, calc(var(--pt-glow, 0.78) * 0.4)),
@@ -293,8 +281,8 @@ html[data-appearance="light"] .ptheme-candlelit-occult .ptheme-avatar-wrap {
 
 /* ── 5L. Vice Sunset (Light: Miami Golden Hour) ───────────────────────────────── */
 html[data-appearance="light"] .ptheme-vice-sunset {
-  --surface-card: rgba(255, 251, 254, 0.84);
-  --surface-inset: rgba(250, 240, 252, 0.88);
+  --surface-card: #fffbfe;
+  --surface-inset: #faf0fc;
   --border-subtle: rgba(107, 33, 168, 0.22);
   --border-control: rgba(14, 116, 144, 0.42);
   --divider: rgba(107, 33, 168, 0.14);
@@ -314,21 +302,13 @@ html[data-appearance="light"] .ptheme-vice-sunset {
 html[data-appearance="light"] .ptheme-vice-sunset .pv2-card,
 html[data-appearance="light"] .ptheme-vice-sunset .ptheme-sheet,
 html[data-appearance="light"] .ptheme-vice-sunset .ptheme-board-card {
-  background-color: rgba(255, 251, 254, 0.82) !important;
-  background-image:
-    radial-gradient(
-      rgba(219, 39, 119, calc(0.03 + var(--pt-card-depth, 0.75) * 0.08)) 1px,
-      transparent 1px
-    ),
-    linear-gradient(
-      165deg,
-      rgba(255, 255, 255, 0.55) 0%,
-      rgba(250, 232, 255, 0.36) 48%,
-      rgba(255, 237, 213, calc(0.28 + var(--pt-tone, 0.55) * 0.16)) 100%
-    );
-  background-size: 9px 9px, 100% 100%;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background-color: #fffbfe !important;
+  background-image: linear-gradient(
+    165deg,
+    rgba(250, 232, 255, 0.55) 0%,
+    transparent 52%,
+    rgba(255, 237, 213, 0.45) 100%
+  );
   border-color: rgba(107, 33, 168, 0.24) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.85),
@@ -337,7 +317,7 @@ html[data-appearance="light"] .ptheme-vice-sunset .ptheme-board-card {
 }
 
 html[data-appearance="light"] .ptheme-vice-sunset .ptheme-stat-strip {
-  background-color: rgba(252, 244, 255, 0.84);
+  background-color: #fcf4ff;
   background-image: linear-gradient(
     90deg,
     rgba(14, 116, 144, 0.06) 0%,
@@ -348,7 +328,7 @@ html[data-appearance="light"] .ptheme-vice-sunset .ptheme-stat-strip {
 
 html[data-appearance="light"] .ptheme-vice-sunset .ptheme-status-pill,
 html[data-appearance="light"] .ptheme-vice-sunset .pv2-chip {
-  background-color: rgba(207, 250, 254, 0.88);
+  background-color: #cffafe;
   border-color: rgba(14, 116, 144, 0.38);
   color: #155e75;
   box-shadow: 0 2px 10px -4px rgba(14, 116, 144, calc(var(--pt-glow, 0.72) * 0.28));
@@ -362,8 +342,8 @@ html[data-appearance="light"] .ptheme-vice-sunset .ptheme-avatar-wrap {
 
 /* ── 6L. Chromatic Glitch (Light: Editorial RGB Risograph) ────────────────────── */
 html[data-appearance="light"] .ptheme-chromatic-glitch {
-  --surface-card: rgba(255, 255, 255, 0.88);
-  --surface-inset: rgba(244, 244, 246, 0.92);
+  --surface-card: #ffffff;
+  --surface-inset: #f4f4f6;
   --border-subtle: rgba(39, 39, 42, 0.18);
   --border-control: rgba(39, 39, 42, 0.34);
   --divider: rgba(39, 39, 42, 0.12);
@@ -383,23 +363,12 @@ html[data-appearance="light"] .ptheme-chromatic-glitch {
 html[data-appearance="light"] .ptheme-chromatic-glitch .pv2-card,
 html[data-appearance="light"] .ptheme-chromatic-glitch .ptheme-sheet,
 html[data-appearance="light"] .ptheme-chromatic-glitch .ptheme-board-card {
-  background-color: rgba(255, 255, 255, 0.86) !important;
-  background-image:
-    radial-gradient(rgba(39, 39, 42, 0.045) 1px, transparent 0),
-    radial-gradient(
-      ellipse 72% 48% at 14% 0%,
-      rgba(255, 255, 255, calc(0.35 + var(--pt-card-depth, 0.76) * 0.25)) 0%,
-      transparent 66%
-    ),
-    linear-gradient(
-      145deg,
-      rgba(22, 163, 74, calc(var(--pt-card-depth, 0.76) * 0.04)) 0%,
-      transparent 45%,
-      rgba(219, 39, 119, calc(var(--pt-card-depth, 0.76) * 0.05)) 100%
-    );
-  background-size: 6px 6px, 100% 100%, 100% 100%;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: #ffffff !important;
+  background-image: radial-gradient(
+    ellipse 72% 48% at 14% 0%,
+    rgba(255, 255, 255, 0.55) 0%,
+    transparent 66%
+  );
   border-color: rgba(39, 39, 42, 0.2) !important;
   box-shadow:
     -1.5px 0 0 rgba(219, 39, 119, calc(var(--pt-glow, 0.78) * 0.45)),
@@ -409,7 +378,7 @@ html[data-appearance="light"] .ptheme-chromatic-glitch .ptheme-board-card {
 }
 
 html[data-appearance="light"] .ptheme-chromatic-glitch .ptheme-stat-strip {
-  background-color: rgba(244, 244, 246, 0.9);
+  background-color: #f4f4f6;
   border-color: rgba(39, 39, 42, 0.16);
   box-shadow:
     -1px 0 0 rgba(219, 39, 119, calc(var(--pt-glow, 0.78) * 0.32)),
@@ -418,7 +387,7 @@ html[data-appearance="light"] .ptheme-chromatic-glitch .ptheme-stat-strip {
 
 html[data-appearance="light"] .ptheme-chromatic-glitch .ptheme-status-pill,
 html[data-appearance="light"] .ptheme-chromatic-glitch .pv2-chip {
-  background-color: rgba(220, 252, 231, 0.88);
+  background-color: #dcfce7;
   border-color: rgba(22, 163, 74, 0.38);
   color: #14532d;
   box-shadow:

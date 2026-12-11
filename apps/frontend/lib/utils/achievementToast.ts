@@ -45,7 +45,9 @@ export function notifyNewlyUnlockedAchievements(
 
   if (fresh.length === 0) return 0;
 
-  const emit = options?.toastFn ?? ((msg: string) => toast.success(msg));
+  const emit =
+    options?.toastFn ??
+    ((msg: string) => toast.success(msg, { duration: 4000 }));
 
   if (fresh.length > 3) {
     const totalXp = fresh.reduce((acc, item) => acc + (item.xpReward || 0), 0);

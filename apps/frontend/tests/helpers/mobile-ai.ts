@@ -14,7 +14,7 @@ export const MOBILE_USER = {
 } as const;
 
 export type AppearanceSeed = 'dark' | 'light';
-export type PaletteSeed = 'pink-neon' | 'fitness' | 'bamboo-green' | 'custom';
+export type PaletteSeed = 'pink-neon' | 'fitness' | 'bamboo-green';
 
 /**
  * Deterministic MediaRecorder/getUserMedia/Web Audio harness.
@@ -143,10 +143,9 @@ export async function seedMobileSession(
             appearance: appearanceSeed,
             theme: appearanceSeed,
             colorPalette: paletteSeed,
-            customPalette: { primary: '#ff9500', secondary: '#d95f00', accent: '#34c759' },
             customColors: { primary: '#ff9500', secondary: '#d95f00', accent: '#34c759' },
           },
-          version: 2,
+          version: 3,
         })
       );
     },

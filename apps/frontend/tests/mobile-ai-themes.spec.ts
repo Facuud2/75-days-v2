@@ -50,7 +50,7 @@ const contrastEvaluator = () => {
 };
 
 const APPEARANCES: AppearanceSeed[] = ['dark', 'light'];
-const PALETTES: PaletteSeed[] = ['pink-neon', 'fitness', 'bamboo-green', 'custom'];
+const PALETTES: PaletteSeed[] = ['pink-neon', 'fitness', 'bamboo-green'];
 
 for (const appearance of APPEARANCES) {
   for (const palette of PALETTES) {

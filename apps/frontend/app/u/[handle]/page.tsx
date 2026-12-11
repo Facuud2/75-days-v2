@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import '@/styles/profile-themes-pack-a.css';
+import '@/styles/profile-themes-pack-b.css';
 import { buildPublicProfileByHandle } from '@/lib/server/controllers/core/publicProfileController';
 import PublicProfileView from '@/components/profile/PublicProfileView';
 

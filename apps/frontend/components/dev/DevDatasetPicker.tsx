@@ -1,8 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import DatasetToggle, { type DatasetOption } from '@/components/dev/DatasetToggle';
 import DevTimePanel from '@/components/dev/DevTimePanel';
+import DevProgressionPanel from '@/components/dev/DevProgressionPanel';
 
 export const DEV_DATASETS = ['demo', 'worst', 'empty', 'one', 'thousand'] as const;
 export type DevDataset = (typeof DEV_DATASETS)[number];
@@ -38,12 +40,15 @@ export default function DevDatasetPicker({
   selected,
   onSelect,
   positionClassName,
+  onProgressionUpdated,
 }: {
   selected: DevDataset;
   onSelect: (value: DevDataset) => void;
   positionClassName?: string;
+  onProgressionUpdated?: () => Promise<void> | void;
 }) {
   const router = useRouter();
+  const [showProgression, setShowProgression] = useState(false);
 
   return (
     <div
@@ -65,8 +70,16 @@ export default function DevDatasetPicker({
             const query = url.searchParams.toString();
             router.replace(query ? `${url.pathname}?${query}` : url.pathname, { scroll: false });
           }}
+          onToggleProgression={() => setShowProgression((prev) => !prev)}
         />
         <DevTimePanel />
+        {showProgression && (
+          <DevProgressionPanel
+            onUpdated={onProgressionUpdated}
+            visible={true}
+            showNotifications={true}
+          />
+        )}
       </div>
     </div>
   );

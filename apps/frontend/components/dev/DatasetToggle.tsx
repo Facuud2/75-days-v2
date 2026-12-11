@@ -21,10 +21,12 @@ export default function DatasetToggle({
   selected,
   options,
   onSelect,
+  onToggleProgression,
 }: {
   selected: string;
   options: DatasetOption[];
   onSelect: (value: string) => void;
+  onToggleProgression?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -112,6 +114,18 @@ export default function DatasetToggle({
               </button>
             );
           })}
+          {onToggleProgression && (
+            <button
+              type="button"
+              onClick={() => {
+                onToggleProgression();
+                setOpen(false);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-violet-300 hover:bg-white/5 transition-colors border border-violet-500/20"
+            >
+              ⚡ Debug progresión
+            </button>
+          )}
         </div>
       )}
     </div>

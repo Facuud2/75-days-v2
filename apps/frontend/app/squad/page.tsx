@@ -146,7 +146,6 @@ export default function SquadPage() {
   const handleCopyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
-      toast.success('Código copiado');
     } catch {
       toast.error('No se pudo copiar el código');
     }

@@ -154,7 +154,29 @@ describe('cosmeticsCatalog', () => {
       pinnedAchievementCodes: ['Primer Paso'],
       profileTheme: 'none',
       profileThemeConfig: null,
+      paletteMode: 'palette',
     });
+  });
+
+  it('normaliza paletteMode: solo "theme" habilita el modo estricto', () => {
+    const ctx = {
+      level: 99,
+      planTier: 'elite' as const,
+      ownedIds: new Set<string>(),
+      unlockedAchievementTitles: new Set<string>(),
+    };
+
+    const strict = resolveEffectiveCosmetics(
+      { paletteMode: 'theme', globalTheme: 'track-sunset' },
+      ctx
+    );
+    expect(strict.paletteMode).toBe('theme');
+
+    const fallback = resolveEffectiveCosmetics(
+      { paletteMode: 'garbage' as never },
+      ctx
+    );
+    expect(fallback.paletteMode).toBe('palette');
   });
 
   it('desbloquea cosméticos por requiredAchievementCode y acepta pines por código o título hasta 3', () => {

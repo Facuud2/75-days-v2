@@ -111,6 +111,9 @@ async function setupProfileMocks(
       globalTheme: null,
       title: null,
       pinnedAchievementCodes: pinnedCodes,
+      profileTheme: 'none',
+      profileThemeConfig: null,
+      paletteMode: 'palette',
     },
     unlockedAchievements,
   });
@@ -177,6 +180,9 @@ async function setupProfileMocks(
         globalTheme: null,
         title: null,
         pinnedAchievementCodes: pinnedCodes,
+        profileTheme: 'none',
+        profileThemeConfig: null,
+        paletteMode: 'palette',
       },
       unlocked: {
         avatarFrames: ['none', 'neon-ring'],

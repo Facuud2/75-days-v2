@@ -1,11 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import toast, { resolveValue, useToaster } from 'react-hot-toast';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 
 const MAX_VISIBLE = 3;
+
+// `useSyncExternalStore` keeps the server/hydration snapshot (`false`) separate
+// from the client one without a state-setting effect.
+const subscribeNoop = () => () => {};
+const useIsClient = () => useSyncExternalStore(subscribeNoop, () => true, () => false);
 
 export default function StackedToaster() {
   const { toasts, handlers } = useToaster();
@@ -14,24 +20,35 @@ export default function StackedToaster() {
   const reduceMotion = useReducedMotion();
 
   const visibleToasts = toasts.filter((t) => t.visible).slice(0, MAX_VISIBLE);
+  // The portal needs `document`, which does not exist during SSR. Render the
+  // same empty shell on both passes so hydration matches.
+  const isClient = useIsClient();
+
+  if (!isClient) {
+    return <div role="region" aria-label="Notificaciones" className="pointer-events-none" />;
+  }
 
   return (
-    <div
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-[120] flex justify-center px-4 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:justify-end sm:px-0"
-      role="region"
-      aria-label="Notificaciones"
-      onMouseEnter={() => {
-        setExpanded(true);
-        startPause();
-      }}
-      onMouseLeave={() => {
-        setExpanded(false);
-        endPause();
-      }}
-    >
-      <div className="relative flex w-full max-w-sm flex-col items-center sm:items-end">
-        <AnimatePresence initial={false} mode="popLayout">
-          {visibleToasts.map((t, index) => {
+    // Rendered in a portal: a `fixed` element is positioned by its containing
+    // block, so a page wrapper with `transform` (e.g. `animate-in`) stretched
+    // this bar to full height and swallowed clicks meant for the page.
+    createPortal(
+      <div
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-[120] flex justify-center px-4 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:justify-end sm:px-0"
+        role="region"
+        aria-label="Notificaciones"
+        onMouseEnter={() => {
+          setExpanded(true);
+          startPause();
+        }}
+        onMouseLeave={() => {
+          setExpanded(false);
+          endPause();
+        }}
+      >
+        <div className="relative flex w-full max-w-sm flex-col items-center sm:items-end">
+          <AnimatePresence initial={false} mode="popLayout">
+            {visibleToasts.map((t, index) => {
             const isFront = index === 0;
             const depthScale = expanded ? 1 : index === 0 ? 1 : index === 1 ? 0.92 : 0.84;
             const depthY = expanded ? -(index * 60) : index === 0 ? 0 : index === 1 ? -10 : -18;
@@ -102,6 +119,8 @@ export default function StackedToaster() {
           })}
         </AnimatePresence>
       </div>
-    </div>
+      </div>,
+      document.body
+    )
   );
 }

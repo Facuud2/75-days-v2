@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Check,
   Coins,
   Crown,
+  ChevronDown,
   Eye,
   Frame,
   Image as ImageIcon,
@@ -22,6 +23,7 @@ import toast from 'react-hot-toast';
 import BottomSheet from './BottomSheet';
 import AvatarFrame from './AvatarFrame';
 import ProfileBannerArt from './ProfileBannerArt';
+import ProfileThemeIntensityPicker from './ProfileThemeIntensityPicker';
 import { getAchievementIcon } from './AchievementIcon';
 import { userService, type UserCosmeticsResponse } from '@/lib/api/users';
 import {
@@ -42,11 +44,16 @@ import {
   getDefaultCustomForTheme,
   getProfileThemeById,
 } from '@/lib/themes/profileThemes';
+import {
+  getProfileThemePalettePreview,
+  PROFILE_THEME_PALETTE,
+} from '@/lib/themes/profileThemePalette';
 import { getInitial } from '@/lib/utils/display';
 import { isTierAtLeast } from '@/lib/plans/entitlements';
 import { usePlan } from '@/hooks/usePlan';
 import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
 import { useThemeStore } from '@/store/useThemeStore';
+import { useThemePreviewStore } from '@/store/useThemePreviewStore';
 import type { ProfileThemePreviewState } from './ProfileThemePreviewBar';
 import '@/styles/profile-themes-pack-a.css';
 import '@/styles/profile-themes-pack-b.css';
@@ -94,13 +101,29 @@ export default function CustomizeProfileSheet({
   onStartThemePreview,
 }: CustomizeProfileSheetProps) {
   const [activeTab, setActiveTab] = useState<CustomizeTab>(initialTab);
+  // The sheet stays mounted between opens, so a deep link such as
+  // `/profile?customize=profileTheme` must reset the tab instead of keeping the
+  // one from the previous visit.
+  useEffect(() => {
+    if (open) setActiveTab(initialTab);
+  }, [open, initialTab]);
+  const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
   const [previewItem, setPreviewItem] = useState<CosmeticCatalogItem | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const listScrollRef = useRef<HTMLDivElement>(null);
+  const categoryMenuRef = useRef<HTMLDivElement>(null);
+  const categoryListRef = useRef<HTMLDivElement>(null);
+  const categoryTriggerRef = useRef<HTMLButtonElement>(null);
+  const categoryListId = useId();
   const { openUpgrade } = usePlan();
   const appearance = useResolvedAppearance();
   const setColorPalette = useThemeStore((s) => s.setColorPalette);
+  const setPaletteMode = useThemeStore((s) => s.setPaletteMode);
+  const startGlobalThemePreview = useThemePreviewStore((s) => s.startPreview);
+  // When equipping a scene we first ask whether the user wants to adopt its
+  // colours or keep the current palette (the sheet keeps the pending theme).
+  const [pendingTheme, setPendingTheme] = useState<CosmeticCatalogItem | null>(null);
 
   const equipped = useMemo<EquippedCosmeticsState>(
     () =>
@@ -112,6 +135,7 @@ export default function CustomizeProfileSheet({
         title: null,
         profileTheme: 'none',
         profileThemeConfig: null,
+        paletteMode: 'palette',
         pinnedAchievementCodes: [],
       },
     [cosmeticsState?.equipped]
@@ -137,6 +161,9 @@ export default function CustomizeProfileSheet({
       setDraftConfig(getDefaultCustomForTheme(equipped.profileTheme));
     }
   }, [equipped.profileTheme, equipped.profileThemeConfig]);
+
+  // El ajuste fino arranca cerrado: la decisión principal es el nivel.
+  const [fineTuningOpen, setFineTuningOpen] = useState(false);
 
   const unlockCtx = useMemo(
     () => ({
@@ -198,8 +225,114 @@ export default function CustomizeProfileSheet({
     return { ...previewThemeDef.defaultCustom };
   }, [previewThemeDef, activeCustomThemeId, draftConfig]);
 
+  // The global preview bar lives outside this sheet, so exiting from it must
+  // also drop the local selection; otherwise the card stays highlighted and
+  // tapping it again would be a no-op.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleExit = () => setPreviewItem(null);
+    window.addEventListener('theme-preview:exit', handleExit);
+    return () => window.removeEventListener('theme-preview:exit', handleExit);
+  }, []);
+
+  // Cierra el dropdown al hacer clic fuera del disparador o de la lista. Se usa
+  // captura y stopPropagation para que el clic no active la tarjeta subyacente.
+  useEffect(() => {
+    if (!categoryMenuOpen) return;
+
+    const handleDocumentClick = (event: MouseEvent) => {
+      const menu = categoryMenuRef.current;
+      if (!menu || !(event.target instanceof Node)) return;
+      if (menu.contains(event.target)) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      setCategoryMenuOpen(false);
+    };
+
+    document.addEventListener('click', handleDocumentClick, true);
+    return () => document.removeEventListener('click', handleDocumentClick, true);
+  }, [categoryMenuOpen]);
+
+  // Escape cierra solo el dropdown (no la hoja completa). El listener en fase
+  // de captura evita que BottomSheet reciba el mismo Escape.
+  useEffect(() => {
+    if (!categoryMenuOpen) return;
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setCategoryMenuOpen(false);
+      categoryTriggerRef.current?.focus();
+    };
+
+    document.addEventListener('keydown', handleEscape, true);
+    return () => document.removeEventListener('keydown', handleEscape, true);
+  }, [categoryMenuOpen]);
+
+  // Al abrir, lleva el foco a la opción activa y la deja visible dentro del
+  // listado si este tuviera scroll.
+  useEffect(() => {
+    if (!categoryMenuOpen) return;
+    const list = categoryListRef.current;
+    if (!list) return;
+
+    const frame = requestAnimationFrame(() => {
+      const options = Array.from(list.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+      const selected =
+        options.find((option) => option.getAttribute('aria-selected') === 'true') ?? options[0];
+      selected?.focus({ preventScroll: true });
+      selected?.scrollIntoView({ block: 'nearest' });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [categoryMenuOpen]);
+
+  const handleSelectCategory = (tabId: CustomizeTab) => {
+    setActiveTab(tabId);
+    setCategoryMenuOpen(false);
+    setPreviewItem(null);
+    if (listScrollRef.current) {
+      listScrollRef.current.scrollTop = 0;
+    }
+    requestAnimationFrame(() => categoryTriggerRef.current?.focus());
+  };
+
+  const handleCategoryListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const list = categoryListRef.current;
+    if (!list) return;
+
+    const options = Array.from(list.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    if (options.length === 0) return;
+
+    const currentIndex = options.findIndex((option) => option === document.activeElement);
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % options.length;
+      options[nextIndex]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const nextIndex =
+        currentIndex < 0 ? options.length - 1 : (currentIndex - 1 + options.length) % options.length;
+      options[nextIndex]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      options[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      options[options.length - 1]?.focus();
+    } else if (event.key === 'Tab') {
+      setCategoryMenuOpen(false);
+    }
+  };
+
   const handleSelectItem = (item: CosmeticCatalogItem) => {
     setPreviewItem(item);
+    if (item.category === 'globalTheme') {
+      startGlobalThemePreview(item.id as any);
+    }
     if (item.category === 'profileTheme' && item.id !== 'none') {
       const themeId = item.id as ProfileThemeId;
       if (themeId === equipped.profileTheme && equipped.profileThemeConfig) {
@@ -217,8 +350,23 @@ export default function CustomizeProfileSheet({
 
   const handleEquip = async (item: CosmeticCatalogItem) => {
     if (busyId) return;
+    // Equipping a scene asks which palette should paint the app before we
+    // persist anything, so the user never gets a silent colour change.
+    if (item.category === 'profileTheme' && item.id !== 'none') {
+      setPendingTheme(item);
+      return;
+    }
+    await equipItem(item, 'keep');
+  };
+
+  const equipItem = async (item: CosmeticCatalogItem, paletteChoice: 'adopt' | 'keep') => {
+    if (busyId) return;
     setBusyId(item.id);
     try {
+      const adoptedPalette =
+        paletteChoice === 'adopt' && item.category === 'profileTheme' && item.id !== 'none'
+          ? PROFILE_THEME_PALETTE[item.id as Exclude<ProfileThemeId, 'none'>] ?? null
+          : null;
       const payload =
         item.category === 'avatarFrame'
           ? { avatarFrame: item.id }
@@ -227,7 +375,7 @@ export default function CustomizeProfileSheet({
             : item.category === 'banner'
               ? { banner: item.id }
               : item.category === 'globalTheme'
-                ? { globalTheme: item.id }
+                ? { globalTheme: item.id, paletteMode: 'palette' as const }
                 : item.category === 'profileTheme'
                   ? {
                       profileTheme: item.id,
@@ -238,22 +386,28 @@ export default function CustomizeProfileSheet({
                             ),
                           }
                         : {}),
+                      // The scene never paints colours on its own: the palette
+                      // always decides. Adopting the scene colours also equips
+                      // the closest exclusive global theme so the shop and
+                      // `data-palette` stay consistent.
+                      paletteMode: 'palette' as const,
+                      ...(adoptedPalette ? { globalTheme: adoptedPalette } : {}),
                     }
                   : { title: equipped.title === item.id ? null : item.id };
 
       const updated = await userService.equipCosmetics(payload);
       onCosmeticsUpdated(updated);
       setPreviewItem(null);
+      setPendingTheme(null);
 
       if (item.category === 'globalTheme') {
-        const nextTheme = item.id as any;
-        setColorPalette(nextTheme);
-        if (typeof document !== 'undefined') {
-          document.documentElement.setAttribute('data-palette', nextTheme);
-          ['400', '500', '600', '700', '900', '950'].forEach((s) =>
-            document.documentElement.style.removeProperty(`--color-rose-${s}`)
-          );
-        }
+        useThemePreviewStore.getState().clearPreview();
+        setPaletteMode('palette');
+        setColorPalette(item.id as any);
+      }
+      if (adoptedPalette) {
+        setPaletteMode('palette');
+        setColorPalette(adoptedPalette);
       }
       toast.success(
         item.category === 'title' && equipped.title === item.id
@@ -271,12 +425,14 @@ export default function CustomizeProfileSheet({
     if (busyId) return;
     setBusyId('reset-theme');
     try {
-      const updated = await userService.equipCosmetics({ globalTheme: null });
+      const updated = await userService.equipCosmetics({
+        globalTheme: null,
+        paletteMode: 'palette',
+      });
       onCosmeticsUpdated(updated);
+      useThemePreviewStore.getState().clearPreview();
+      setPaletteMode('palette');
       setColorPalette('pink-neon');
-      if (typeof document !== 'undefined') {
-        document.documentElement.setAttribute('data-palette', 'pink-neon');
-      }
       toast.success('Volviste a la paleta base.');
     } catch (error: any) {
       toast.error(error?.message || 'No pudimos restaurar el tema.');
@@ -317,12 +473,17 @@ export default function CustomizeProfileSheet({
       const equippedRes = await userService.equipCosmetics(equipPayload);
       onCosmeticsUpdated(equippedRes);
       if (item.category === 'globalTheme') {
+        useThemePreviewStore.getState().clearPreview();
+        setPaletteMode('palette');
         setColorPalette(item.id as any);
-        if (typeof document !== 'undefined') {
-          document.documentElement.setAttribute('data-palette', item.id);
-        }
       }
-      setPreviewItem(null);
+      if (item.category === 'profileTheme' && item.id !== 'none') {
+        // A freshly bought scene behaves like equipping one: ask about colours.
+        setPreviewItem(null);
+        setPendingTheme(item);
+      } else {
+        setPreviewItem(null);
+      }
     } catch (error: any) {
       toast.error(error?.message || 'No pudimos completar la compra.');
     } finally {
@@ -384,6 +545,7 @@ export default function CustomizeProfileSheet({
   const previewTitleLabel = getTitleDisplayLabel(previewEquipped.title);
 
   return (
+    <>
     <BottomSheet
       open={open}
       onClose={onClose}
@@ -491,34 +653,97 @@ export default function CustomizeProfileSheet({
           </div>
         </div>
 
-        {/* Tabs de categorías */}
-        <div className="flex gap-1.5 overflow-x-auto pb-1">
-          {TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
+        {/* Selector de categorías: dropdown en lista de una sola columna */}
+        <div ref={categoryMenuRef} className="relative">
+          {(() => {
+            const activeCategory = TABS.find((tab) => tab.id === activeTab) ?? TABS[0];
+            const ActiveIcon = activeCategory.icon;
             return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  setPreviewItem(null);
-                  if (listScrollRef.current) {
-                    listScrollRef.current.scrollTop = 0;
-                  }
-                }}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors"
-                style={{
-                  backgroundColor: active ? 'var(--accent-fill)' : 'var(--surface-inset)',
-                  borderColor: active ? 'var(--accent-fill)' : 'var(--border-subtle)',
-                  color: active ? 'var(--on-accent)' : 'var(--text-secondary)',
-                }}
-              >
-                <Icon size={13} aria-hidden="true" />
-                {tab.label}
-              </button>
+              <>
+                <button
+                  ref={categoryTriggerRef}
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={categoryMenuOpen}
+                  aria-controls={categoryMenuOpen ? categoryListId : undefined}
+                  onClick={() => setCategoryMenuOpen((open) => !open)}
+                  className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-fill)]"
+                  style={{
+                    backgroundColor: 'var(--surface-inset)',
+                    borderColor: categoryMenuOpen ? 'var(--accent-fill)' : 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
+                      style={{ backgroundColor: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                    >
+                      <ActiveIcon size={15} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                        Sección de tienda
+                      </span>
+                      <span className="block truncate text-sm font-semibold">{activeCategory.label}</span>
+                    </span>
+                  </span>
+                  <ChevronDown
+                    size={17}
+                    aria-hidden="true"
+                    className={`shrink-0 transition-transform ${categoryMenuOpen ? 'rotate-180' : ''}`}
+                    style={{ color: 'var(--text-muted)' }}
+                  />
+                </button>
+
+                {categoryMenuOpen ? (
+                  <div
+                    ref={categoryListRef}
+                    id={categoryListId}
+                    role="listbox"
+                    aria-label="Categorías de la tienda"
+                    onKeyDown={handleCategoryListKeyDown}
+                    className="absolute inset-x-0 top-full z-30 mt-2 flex max-h-[min(60vh,20rem)] flex-col gap-1 overflow-y-auto rounded-2xl border p-1.5 shadow-lg"
+                    style={{
+                      backgroundColor: 'var(--surface-card)',
+                      borderColor: 'var(--border-control)',
+                    }}
+                  >
+                    {TABS.map((tab) => {
+                      const Icon = tab.icon;
+                      const active = activeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          tabIndex={-1}
+                          onClick={() => handleSelectCategory(tab.id)}
+                          className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm font-semibold transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-fill)]"
+                          style={{
+                            backgroundColor: active ? 'var(--accent-fill)' : 'var(--surface-inset)',
+                            color: active ? 'var(--on-accent)' : 'var(--text-secondary)',
+                          }}
+                        >
+                          <Icon size={15} aria-hidden="true" />
+                          <span className="truncate">{tab.label}</span>
+                          {active ? (
+                            <Check
+                              className="ml-auto shrink-0"
+                              size={15}
+                              strokeWidth={2.5}
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </>
             );
-          })}
+          })()}
         </div>
         </div>
 
@@ -605,18 +830,14 @@ export default function CustomizeProfileSheet({
                 }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p
-                      className="text-xs font-semibold uppercase tracking-wider"
-                      style={{ color: 'var(--accent-text)' }}
-                    >
-                      Ajustes del tema
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      {activeCustomThemeDef.name}
                     </p>
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {activeCustomThemeDef.name}
                       {activeCustomThemeId !== equipped.profileTheme
-                        ? ' · Vista previa local — solo vos podés verlo'
-                        : ''}
+                        ? 'Vista previa local — solo vos podés verlo'
+                        : 'Tu tema equipado'}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -624,7 +845,8 @@ export default function CustomizeProfileSheet({
                       type="button"
                       disabled={busyId !== null}
                       onClick={handleResetThemeConfig}
-                      className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors hover:opacity-90 disabled:opacity-50"
+                      aria-label="Restaurar el tema a su diseño original"
+                      className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                       style={{
                         backgroundColor: 'var(--surface-card)',
                         borderColor: 'var(--border-subtle)',
@@ -645,7 +867,7 @@ export default function CustomizeProfileSheet({
                               config: draftConfig,
                             })
                           }
-                          className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                           style={{
                             backgroundColor: 'var(--accent-fill)',
                             color: 'var(--on-accent)',
@@ -660,7 +882,7 @@ export default function CustomizeProfileSheet({
                         type="button"
                         disabled={busyId !== null}
                         onClick={() => void handleSaveThemeConfig()}
-                        className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                         style={{
                           backgroundColor: 'var(--accent-fill)',
                           color: 'var(--on-accent)',
@@ -673,72 +895,16 @@ export default function CustomizeProfileSheet({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  {(
-                    [
-                      ['cardDepth', activeCustomThemeDef.customLabels.cardDepth],
-                      ['atmosphere', activeCustomThemeDef.customLabels.atmosphere],
-                      ['glow', activeCustomThemeDef.customLabels.glow],
-                      ['toneShift', activeCustomThemeDef.customLabels.toneShift],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <label key={key} className="block space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
-                        <span
-                          className="pv2-num font-semibold"
-                          style={{ color: 'var(--text-primary)' }}
-                        >
-                          {draftConfig[key]}%
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={draftConfig[key]}
-                        onChange={(e) =>
-                          setDraftConfig((prev) => ({
-                            ...prev,
-                            [key]: Number(e.target.value),
-                          }))
-                        }
-                        className="h-1.5 w-full cursor-pointer accent-[var(--accent-fill)]"
-                      />
-                    </label>
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-between border-t pt-2.5" style={{ borderColor: 'var(--divider)' }}>
-                  <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                    Ornamentos y marco de avatar
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={draftConfig.ornaments}
-                    onClick={() =>
-                      setDraftConfig((prev) => ({
-                        ...prev,
-                        ornaments: !prev.ornaments,
-                      }))
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
-                    style={{
-                      backgroundColor: draftConfig.ornaments
-                        ? 'var(--accent-fill)'
-                        : 'var(--surface-card)',
-                      borderColor: draftConfig.ornaments
-                        ? 'var(--accent-fill)'
-                        : 'var(--border-subtle)',
-                      color: draftConfig.ornaments
-                        ? 'var(--on-accent)'
-                        : 'var(--text-muted)',
-                    }}
-                  >
-                    {draftConfig.ornaments ? 'Activados' : 'Desactivados'}
-                  </button>
-                </div>
+                <ProfileThemeIntensityPicker
+                  baseConfig={activeCustomThemeDef.defaultCustom}
+                  config={draftConfig}
+                  labels={activeCustomThemeDef.customLabels}
+                  onChange={setDraftConfig}
+                  onReset={() => setDraftConfig({ ...activeCustomThemeDef.defaultCustom })}
+                  disabled={busyId !== null}
+                  fineTuningOpen={fineTuningOpen}
+                  onToggleFineTuning={() => setFineTuningOpen((open) => !open)}
+                />
               </div>
             ) : null}
 
@@ -930,5 +1096,81 @@ export default function CustomizeProfileSheet({
         </div>
       </div>
     </BottomSheet>
+
+    {/* Palette decision after equipping a scene */}
+    <BottomSheet
+      open={pendingTheme !== null}
+      onClose={() => setPendingTheme(null)}
+      title="¿Qué paleta usamos?"
+      description={
+        pendingTheme
+          ? `Vas a equipar ${pendingTheme.name}. Elegí si la app toma los colores del tema o mantiene tu paleta actual.`
+          : undefined
+      }
+    >
+      {pendingTheme ? (
+        <div className="space-y-3 pb-2">
+          <div
+            className="flex items-center gap-3 rounded-xl border p-3"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--surface-inset)' }}
+          >
+            <div className="flex gap-1.5" aria-hidden="true">
+              {getProfileThemePalettePreview(pendingTheme.id).map((color, i) => (
+                <span
+                  key={i}
+                  className="h-6 w-6 rounded-full border border-black/15 dark:border-white/15"
+                  style={{ backgroundColor: color }}
+                />
+              ))}
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Paleta de {pendingTheme.name}
+              </p>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Colores del tema
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={busyId !== null}
+            onClick={() => void equipItem(pendingTheme, 'adopt')}
+            className="flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors hover:opacity-90 disabled:opacity-50"
+            style={{ borderColor: 'var(--accent-fill)', backgroundColor: 'var(--surface-card)' }}
+          >
+            <span>
+              <span className="block text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Usar la paleta del tema
+              </span>
+              <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
+                La app toma los colores de {pendingTheme.name}
+              </span>
+            </span>
+            <Check size={18} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            disabled={busyId !== null}
+            onClick={() => void equipItem(pendingTheme, 'keep')}
+            className="flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors hover:opacity-90 disabled:opacity-50"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--surface-card)' }}
+          >
+            <span>
+              <span className="block text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Mantener mi paleta
+              </span>
+              <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
+                El tema aporta solo texturas y atmósfera
+              </span>
+            </span>
+            <Palette size={18} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+    </BottomSheet>
+    </>
   );
 }

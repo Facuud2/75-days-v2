@@ -1,0 +1,146 @@
+/* Visual language for the global-theme evaluation lab. Effects stay bounded to the preview frame. */
+
+.global-theme-stage {
+  --theme-surface-glow: transparent;
+  --theme-secondary-glow: transparent;
+  position: relative;
+  isolation: isolate;
+  background: var(--surface-page);
+}
+
+.global-theme-stage::before,
+.global-theme-stage::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  z-index: -1;
+}
+
+.global-theme-stage::before {
+  opacity: 0.34;
+  background: radial-gradient(circle at 78% 8%, var(--theme-surface-glow) 0, transparent 32%), radial-gradient(circle at 18% 92%, var(--theme-secondary-glow) 0, transparent 28%);
+}
+
+.global-theme-stage::after {
+  opacity: 0;
+}
+
+.global-theme-stage[data-global-theme='track-sunset'] {
+  --theme-surface-glow: rgba(245, 158, 11, 0.32);
+  --theme-secondary-glow: rgba(234, 88, 12, 0.2);
+}
+
+.global-theme-stage[data-global-theme='track-sunset']::after {
+  opacity: 0.15;
+  background: linear-gradient(105deg, transparent 0 35%, rgba(251, 146, 60, 0.18) 47%, transparent 60%);
+  animation: global-theme-sunset-drift 8s ease-in-out infinite alternate;
+}
+
+.global-theme-stage[data-global-theme='cyber-pulse'] {
+  --theme-surface-glow: rgba(168, 85, 247, 0.34);
+  --theme-secondary-glow: rgba(236, 72, 153, 0.24);
+}
+
+.global-theme-stage[data-global-theme='cyber-pulse']::after {
+  opacity: 0.1;
+  background-image: linear-gradient(rgba(192, 132, 252, 0.35) 1px, transparent 1px), linear-gradient(90deg, rgba(56, 189, 248, 0.3) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(to bottom, black, transparent 78%);
+  animation: global-theme-grid-pulse 4s ease-in-out infinite;
+}
+
+.global-theme-stage[data-global-theme='aurora'] {
+  --theme-surface-glow: rgba(16, 185, 129, 0.34);
+  --theme-secondary-glow: rgba(6, 182, 212, 0.22);
+}
+
+.global-theme-stage[data-global-theme='aurora']::after {
+  opacity: 0.2;
+  background: linear-gradient(120deg, transparent 12%, rgba(52, 211, 153, 0.26) 38%, rgba(34, 211, 238, 0.2) 52%, transparent 75%);
+  filter: blur(24px);
+  transform: skewX(-12deg) translateX(-8%);
+  animation: global-theme-aurora-wave 9s ease-in-out infinite alternate;
+}
+
+.global-theme-stage[data-global-theme='obsidian-gold'] {
+  --theme-surface-glow: rgba(245, 158, 11, 0.2);
+  --theme-secondary-glow: rgba(120, 53, 15, 0.18);
+}
+
+.global-theme-stage[data-global-theme='obsidian-gold']::after {
+  opacity: 0.24;
+  background: linear-gradient(115deg, transparent 0 34%, rgba(253, 224, 71, 0.18) 45%, rgba(255, 255, 255, 0.08) 49%, transparent 58%);
+  background-size: 220% 100%;
+  animation: global-theme-metallic-sheen 7s ease-in-out infinite;
+}
+
+.global-theme-stage[data-global-theme='prism-holo'] {
+  --theme-surface-glow: rgba(56, 189, 248, 0.3);
+  --theme-secondary-glow: rgba(244, 114, 182, 0.24);
+}
+
+.global-theme-stage[data-global-theme='prism-holo']::after {
+  opacity: 0.18;
+  background: linear-gradient(115deg, transparent 10%, rgba(56, 189, 248, 0.2) 34%, rgba(192, 132, 252, 0.22) 50%, rgba(244, 114, 182, 0.18) 66%, transparent 88%);
+  background-size: 220% 100%;
+  animation: global-theme-hologram-sweep 5.5s linear infinite;
+}
+
+.global-theme-stage[data-global-theme='cyber-pulse'] [data-theme-surface],
+.global-theme-stage[data-global-theme='prism-holo'] [data-theme-surface] {
+  position: relative;
+  overflow: hidden;
+}
+
+.global-theme-stage[data-global-theme='cyber-pulse'] [data-theme-surface]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent 0 45%, rgba(236, 72, 153, 0.12) 50%, transparent 55%);
+  background-size: 100% 180%;
+  animation: global-theme-scanline 4.5s linear infinite;
+}
+
+.global-theme-stage[data-global-theme='prism-holo'] [data-theme-surface] {
+  border-color: color-mix(in srgb, var(--accent-fill) 45%, var(--border-subtle));
+  box-shadow: 0 0 0 1px color-mix(in srgb, #c084fc 20%, transparent), 0 16px 34px -24px rgba(56, 189, 248, 0.45);
+}
+
+@keyframes global-theme-sunset-drift {
+  from { transform: translateX(-8%) rotate(-2deg); }
+  to { transform: translateX(8%) rotate(2deg); }
+}
+
+@keyframes global-theme-grid-pulse {
+  0%, 100% { opacity: 0.35; transform: translateY(0); }
+  50% { opacity: 0.85; transform: translateY(10px); }
+}
+
+@keyframes global-theme-aurora-wave {
+  from { transform: skewX(-12deg) translateX(-12%) scaleY(0.9); }
+  to { transform: skewX(-12deg) translateX(12%) scaleY(1.1); }
+}
+
+@keyframes global-theme-metallic-sheen {
+  from { background-position: 180% 0; }
+  to { background-position: -30% 0; }
+}
+
+@keyframes global-theme-hologram-sweep {
+  from { background-position: 180% 0; }
+  to { background-position: -30% 0; }
+}
+
+@keyframes global-theme-scanline {
+  from { background-position: 0 -100%; }
+  to { background-position: 0 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .global-theme-stage::after,
+  .global-theme-stage[data-global-theme='cyber-pulse'] [data-theme-surface]::after {
+    animation: none;
+  }
+}

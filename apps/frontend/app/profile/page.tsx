@@ -1,5 +1,8 @@
 'use client';
 
+import '@/styles/profile-themes-pack-a.css';
+import '@/styles/profile-themes-pack-b.css';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
@@ -9,6 +12,7 @@ import {
   AlertCircle,
   ChevronRight,
   Crown,
+  Lock,
   LogOut,
   Pencil,
   Trophy,
@@ -21,6 +25,8 @@ import { useQuestStore } from '@/store/useQuestStore';
 import type { SideQuest } from '@/store/useQuestStore';
 import { useHealthStore } from '@/store/useHealthStore';
 import { useUIStore } from '@/store/useUIStore';
+import { useThemeStore, type ColorPalette } from '@/store/useThemeStore';
+import { useThemePreviewStore } from '@/store/useThemePreviewStore';
 import { healthService, Meal } from '@/lib/api/health';
 import { userService, type UserCosmeticsResponse } from '@/lib/api/users';
 import { apiClient } from '@/lib/api/client';
@@ -44,7 +50,6 @@ import ProfileThemeShell, { resolveProfileThemeState } from '@/components/profil
 import ProfileVisualBoard, { type ProfileBoardSection } from '@/components/profile/ProfileVisualBoard';
 import BottomSheet from '@/components/profile/BottomSheet';
 import { membershipLabel } from '@/components/profile/MembershipSheet';
-import { FeatureGate } from '@/components/plans/FeatureGate';
 import { usePlan } from '@/hooks/usePlan';
 import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
 import ProfileChallenges from '@/components/profile/ProfileChallenges';
@@ -174,6 +179,19 @@ export default function Profile() {
   const [themePreview, setThemePreview] = useState<ProfileThemePreviewState | null>(null);
   const [themePreviewBusy, setThemePreviewBusy] = useState(false);
   const { tier, hasFeature, openUpgrade } = usePlan();
+
+  // While a different scene is being previewed, suspend the globally equipped
+  // scene so its own `.ptheme-*` selectors cannot override the local preview.
+  const previewProfileThemeId = themePreview?.themeId ?? null;
+  useEffect(() => {
+    useThemePreviewStore
+      .getState()
+      .setProfileThemePreview(previewProfileThemeId);
+  }, [previewProfileThemeId]);
+  useEffect(
+    () => () => useThemePreviewStore.getState().setProfileThemePreview(null),
+    [],
+  );
   const isTelemetryUnlocked = hasFeature('advancedTelemetry');
   const appearance = useResolvedAppearance();
 
@@ -540,6 +558,25 @@ export default function Profile() {
 
   const applyCosmeticsResponse = (next: UserCosmeticsResponse) => {
     setCosmeticsState(next);
+    // Equipping a profile scene must repaint the whole app, not only /profile.
+    // Every equip flow funnels through this function, so the global store stays
+    // in sync with the server response without duplicating logic per action.
+    const nextState = useThemeStore.getState();
+    nextState.setProfileTheme(
+      next.equipped?.profileTheme ?? 'none',
+      next.equipped?.profileThemeConfig ?? null,
+    );
+    // The palette policy travels with the cosmetics, so hydrate it here too.
+    const nextPaletteMode = next.equipped?.paletteMode === 'theme' ? 'theme' : 'palette';
+    if (nextState.paletteMode !== nextPaletteMode) {
+      nextState.setPaletteMode(nextPaletteMode);
+    }
+    // Adopting a theme palette equips its global theme; mirror it locally so
+    // `data-palette` follows without waiting for the next Layout reconcile.
+    const nextGlobalTheme = next.equipped?.globalTheme ?? null;
+    if (nextGlobalTheme && nextState.colorPalette !== nextGlobalTheme) {
+      nextState.setColorPalette(nextGlobalTheme as ColorPalette);
+    }
     useHealthStore.setState((state) => ({
       profileData: state.profileData
         ? {
@@ -603,9 +640,15 @@ export default function Profile() {
   return (
     <div className="pv2-page mx-auto w-full max-w-5xl pb-6">
       <h1 className="sr-only">Perfil</h1>
+      {/*
+        The equipped scene is already applied globally by AppThemeSync. Wrapping
+        it again here would paint a second backdrop and inset the profile inside
+        its own panel. The local shell is only needed while previewing a theme
+        that is not equipped yet.
+      */}
       <ProfileThemeShell
-        themeId={activeProfileTheme}
-        themeConfig={activeProfileThemeConfig}
+        themeId={themePreview?.themeId ?? null}
+        themeConfig={themePreview?.config ?? null}
         className="p-3 sm:p-5"
       >
         <div className="lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-8">
@@ -665,11 +708,7 @@ export default function Profile() {
             </div>
           ) : null}
 
-          <FeatureGate
-            feature="advancedTelemetry"
-            mode="lock"
-            reason="La telemetría avanzada del tablero visual requiere el plan Elite."
-          >
+          {isTelemetryUnlocked ? (
             <ProfileVisualBoard
               challenge={activeChallenge}
               health={activeHealth}
@@ -677,13 +716,62 @@ export default function Profile() {
               loadingChallenge={!challengeReady}
               loadingHealth={headerLoading}
               loadingNutrition={!hasLoadedStats}
-              locked={!isTelemetryUnlocked}
-              onOpenSection={(section) => {
-                if (!isTelemetryUnlocked) return;
-                setActiveDetailSheet(section);
-              }}
+              locked={false}
+              onOpenSection={(section) => setActiveDetailSheet(section)}
             />
-          </FeatureGate>
+          ) : (
+            /*
+              Locked telemetry used to render four tall skeleton cards with the
+              upgrade CTA centred in the middle, so on mobile the CTA fell below
+              the fold and the board looked like it never finished loading. A
+              compact locked panel keeps the CTA immediately visible and removes
+              the fake loading state.
+            */
+            <section aria-labelledby="visual-board-heading">
+              <div className="mb-3 flex items-center justify-between gap-2 px-0.5">
+                <h2
+                  id="visual-board-heading"
+                  className="text-base font-semibold tracking-tight"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Tablero de progreso
+                </h2>
+                <span
+                  className="pv2-chip"
+                  style={{ color: 'var(--accent-text)' }}
+                >
+                  Elite
+                </span>
+              </div>
+              <div className="pv2-card flex flex-col items-start gap-3 p-4">
+                <div
+                  className="flex items-center gap-2 text-sm font-semibold"
+                  style={{ color: 'var(--accent-text)' }}
+                >
+                  <Lock size={16} strokeWidth={2} aria-hidden="true" />
+                  Telemetría avanzada
+                </div>
+                <p
+                  className="text-sm leading-snug"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  El tablero visual con Reto 75, peso, nutrición y logros está
+                  disponible en el plan Elite.
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openUpgrade(
+                      'La telemetría avanzada del tablero visual requiere el plan Elite.',
+                    )
+                  }
+                  className="pv2-button self-start"
+                >
+                  Disponible en Elite
+                </button>
+              </div>
+            </section>
+          )}
 
           <footer className="pt-1">
             <div className="pv2-card overflow-hidden">
@@ -819,6 +907,10 @@ export default function Profile() {
           selected={devDataset}
           onSelect={setDevDataset}
           positionClassName="bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6"
+          onProgressionUpdated={async () => {
+            refreshCosmetics();
+            await fetchProfile();
+          }}
         />
       )}
 
@@ -826,8 +918,8 @@ export default function Profile() {
         open={isEditMenuOpen}
         onClose={() => setIsEditMenuOpen(false)}
         onSelect={handleEditSelect}
-        onOpenCustomize={() => {
-          setCustomizeInitialTab('avatarFrame');
+        onOpenCustomize={(tab?: CustomizeTab) => {
+          setCustomizeInitialTab(tab ?? 'avatarFrame');
           setIsCustomizeSheetOpen(true);
         }}
         onOpenPublicProfile={() => setIsPublicProfileSheetOpen(true)}

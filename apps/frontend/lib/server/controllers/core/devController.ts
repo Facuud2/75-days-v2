@@ -12,6 +12,7 @@ import { reportServerError } from '../../logger';
 import { notifySquadUpdate } from '../../utils/squadRealtime';
 import { localChallengeDate, parseTimezoneOffset } from '../../utils/challengeDate';
 import { reconcileAndGetActiveChallenge } from '../../utils/dailyReset';
+import { computeLevelProgress } from '../../../utils/progression';
 
 const timeTravelSchema = z.object({
   days: z.number().int().min(-365).max(365),
@@ -37,6 +38,14 @@ const simulateDaySchema = z.object({
   ]),
   timezoneOffset: z.number().optional(),
 }).strict();
+
+const adjustProgressionSchema = z.object({
+  cosmeticPoints: z.number().int().min(-100_000).max(100_000).optional(),
+  experience: z.number().int().min(-100_000).max(100_000).optional(),
+}).strict().refine(
+  (value) => value.cosmeticPoints !== undefined || value.experience !== undefined,
+  { message: 'At least one progression value is required' },
+);
 
 function getLocalNow(rawTimezoneOffset?: unknown): {
   timezoneOffset: number | undefined;
@@ -395,6 +404,50 @@ export const completeChallenge = async (
         ? { details: error instanceof Error ? error.message : String(error) }
         : {}),
     });
+  }
+};
+
+export const adjustProgression = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const prisma = getCorePrisma();
+    const userId = req.user!.id;
+    const { cosmeticPoints = 0, experience = 0 } = adjustProgressionSchema.parse(req.body ?? {});
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { totalXp: true, cosmeticPoints: true },
+      });
+      if (!user) return null;
+
+      const totalXp = Math.max(0, user.totalXp + experience);
+      const level = computeLevelProgress(totalXp).level;
+      return tx.user.update({
+        where: { id: userId },
+        data: {
+          totalXp,
+          level,
+          cosmeticPoints: Math.max(0, user.cosmeticPoints + cosmeticPoints),
+        },
+        select: { totalXp: true, level: true, cosmeticPoints: true },
+      });
+    });
+
+    if (!updated) return res.status(404).json({ error: 'User not found' });
+    return res.json(updated);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'Validation failed', details: error.issues });
+    }
+    reportServerError(error, {
+      source: 'devController.adjustProgression',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 

@@ -3,12 +3,13 @@
 import { ChevronRight, Globe, Image as ImageIcon, PanelTop, Quote, Sparkles, UserRound } from 'lucide-react';
 import BottomSheet from './BottomSheet';
 import type { ProfileEditMode } from '@/components/EditProfileSheet';
+import type { CustomizeTab } from './CustomizeProfileSheet';
 
 interface ProfileEditMenuProps {
   open: boolean;
   onClose: () => void;
   onSelect: (mode: ProfileEditMode) => void;
-  onOpenCustomize?: () => void;
+  onOpenCustomize?: (tab?: CustomizeTab) => void;
   onOpenPublicProfile?: () => void;
 }
 

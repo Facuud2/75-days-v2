@@ -22,7 +22,7 @@ export default function ProfileSkeleton() {
         </aside>
 
         <div className="mt-5 space-y-5 lg:mt-0">
-          <div>
+          <div className="pv2-card rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 lg:p-5 lg:space-y-5 lg:mt-5 lg:space-y-0">
             <div className="mb-3 flex items-center justify-between px-0.5">
               <div className="pv2-skeleton h-5 w-36" />
               <div className="pv2-skeleton h-3.5 w-32" />

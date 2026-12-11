@@ -1,4 +1,4 @@
-import { differenceInCalendarDays, format, parseISO, subDays } from 'date-fns';
+import { addDays, differenceInCalendarDays, format, parseISO, subDays } from 'date-fns';
 import { z } from 'zod';
 import { getCorePrisma } from '../../db';
 import { ControllerRequest, ControllerResponse } from '../../http';
@@ -449,11 +449,14 @@ export const getCurrentSquad = async (
       squadStartDate: localChallengeDate(tzOffset, squad.createdAt),
     });
 
-    // 3. Build 14-day comparative calendar strip (aligned by calendar date)
+    // 3. Build the shared 14-day calendar strip from the squad challenge start.
+    // This is intentionally anchored to the squad start, not to each member's
+    // individual challenge start or to a rolling window ending today.
     const historyDates: string[] = [];
-    const todayParsed = parseISO(today);
-    for (let i = 13; i >= 0; i--) {
-      historyDates.push(format(subDays(todayParsed, i), 'yyyy-MM-dd'));
+    const squadStartDate = localChallengeDate(tzOffset, squad.createdAt);
+    const historyStart = parseISO(squadStartDate);
+    for (let i = 0; i < 14; i++) {
+      historyDates.push(format(addDays(historyStart, i), 'yyyy-MM-dd'));
     }
 
     const memberIds = squad.members.map((m) => m.userId);

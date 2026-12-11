@@ -21,7 +21,7 @@ import { es } from 'date-fns/locale';
 import { useChallengeStore, type Goal } from '@/store/useChallengeStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useHealthStore } from '@/store/useHealthStore';
-import { getPaletteConfig, useThemeStore } from '@/store/useThemeStore';
+import { getEffectivePalette, getPaletteConfig, useThemeStore } from '@/store/useThemeStore';
 import { userService } from '@/lib/api/users';
 import { computeLevelProgress } from '@/lib/utils/progression';
 import {
@@ -111,13 +111,14 @@ export default function ShareProgressModal({
   const activeFasting = useHealthStore((s) => s.activeFasting);
 
   const colorPalette = useThemeStore((s) => s.colorPalette);
-  const customPalette = useThemeStore((s) => s.customPalette);
+  const paletteMode = useThemeStore((s) => s.paletteMode);
   const appearance = useThemeStore((s) => s.appearance);
 
   const accentHex = useMemo(() => {
-    if (colorPalette === 'custom') return customPalette.primary;
-    return getPaletteConfig(colorPalette)?.primary ?? '#F43F5E';
-  }, [colorPalette, customPalette.primary]);
+    // Shared cards must follow whatever paints the app, including strict mode.
+    const effective = getEffectivePalette(colorPalette, paletteMode);
+    return getPaletteConfig(effective)?.primary ?? '#F43F5E';
+  }, [colorPalette, paletteMode]);
 
   const [fetchedCosmetics, setFetchedCosmetics] = useState<EquippedCosmeticsState | null>(null);
   const [selectedKind, setSelectedKind] = useState<ShareCardKind | null>(null);
@@ -565,7 +566,6 @@ export default function ShareProgressModal({
     try {
       const blob = await canvasToPngBlob(canvasRef.current);
       downloadPngBlob(blob, getFilename());
-      toast.success('Imagen descargada');
     } catch {
       toast.error('No se pudo descargar la imagen');
     } finally {
@@ -580,7 +580,6 @@ export default function ShareProgressModal({
       const blob = await canvasToPngBlob(canvasRef.current);
       await copyPngBlobToClipboard(blob);
       setCopied(true);
-      toast.success('Imagen copiada al portapapeles');
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       toast.error('No se pudo copiar la imagen');
@@ -886,7 +885,6 @@ export default function ShareProgressModal({
                 if (typeof navigator !== 'undefined' && navigator.clipboard) {
                   navigator.clipboard
                     .writeText(effectiveProfileSource.publicProfileUrl!)
-                    .then(() => toast.success('Link público copiado.'))
                     .catch(() => toast.error('No pudimos copiar el link.'));
                 }
               }}

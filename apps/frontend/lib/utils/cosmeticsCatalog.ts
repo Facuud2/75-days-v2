@@ -48,6 +48,12 @@ export type ProfileThemeId =
   | 'vice-sunset'
   | 'chromatic-glitch';
 
+/**
+ * Precedencia entre la paleta elegida y el tema equipado. Se persiste con el
+ * resto de cosméticos para que la elección viaje entre dispositivos.
+ */
+export type PaletteMode = 'palette' | 'theme';
+
 export interface ProfileThemeConfig {
   cardDepth: number;
   atmosphere: number;
@@ -84,6 +90,7 @@ export interface EquippedCosmeticsState {
   pinnedAchievementCodes: string[];
   profileTheme: ProfileThemeId;
   profileThemeConfig: ProfileThemeConfig | null;
+  paletteMode: PaletteMode;
 }
 
 export interface CosmeticCatalogItem {
@@ -131,6 +138,7 @@ export const DEFAULT_EQUIPPED_COSMETICS: EquippedCosmeticsState = {
   pinnedAchievementCodes: [],
   profileTheme: 'none',
   profileThemeConfig: null,
+  paletteMode: 'palette',
 };
 
 export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
@@ -692,6 +700,8 @@ export function resolveEffectiveCosmetics(
       ? normalizeProfileThemeConfig(equipped?.profileThemeConfig)
       : null;
 
+  const validPaletteMode: PaletteMode = equipped?.paletteMode === 'theme' ? 'theme' : 'palette';
+
   const pinnedAchievementCodes = Array.isArray(equipped?.pinnedAchievementCodes)
     ? Array.from(
         new Set(
@@ -713,6 +723,7 @@ export function resolveEffectiveCosmetics(
     pinnedAchievementCodes,
     profileTheme: validProfileTheme,
     profileThemeConfig: validProfileThemeConfig,
+    paletteMode: validPaletteMode,
   };
 }
 

@@ -8,6 +8,7 @@ import type {
 import type { PlanEntitlements, PlanTier } from '@/lib/plans/entitlements';
 import type {
     EquippedCosmeticsState,
+    PaletteMode,
     ProfileThemeConfig,
 } from '@/lib/utils/cosmeticsCatalog';
 
@@ -36,6 +37,7 @@ export interface EquipCosmeticsPayload {
     title?: string | null;
     profileTheme?: string | null;
     profileThemeConfig?: ProfileThemeConfig | null;
+    paletteMode?: PaletteMode;
     pinnedAchievementCodes?: string[];
 }
 

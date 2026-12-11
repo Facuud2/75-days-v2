@@ -439,13 +439,16 @@ test.describe('Membership Plans (Mobile 375x812)', () => {
     await expect(page.getByText('Misión 3 Excedente')).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
-    // Check /settings custom palette unlocked in Pro
+    // Check /settings additional palettes unlocked in Pro (no upgrade sheet)
     await page.goto('/settings');
-    await expect(page.getByRole('button', { name: /Personalizar colores/i })).toBeVisible();
+    await expect(page.getByText('Paleta de colores')).toBeVisible();
     await assertNoHorizontalOverflow(page);
-    // Tapping "Personalizar colores" in Pro opens the color picker, not MembershipSheet
-    await page.getByRole('button', { name: /Personalizar colores/i }).click();
+    // Selecting an extra palette in Pro applies it instead of opening MembershipSheet
+    await page.getByRole('button', { name: /Bamboo Green/i }).click();
     await expect(page.getByRole('radiogroup', { name: /Planes de membresía/i })).toHaveCount(0);
+    await expect
+      .poll(async () => page.evaluate(() => document.documentElement.getAttribute('data-palette')))
+      .toBe('bamboo-green');
   });
 
   test('locks calendar day details outside 14-day historyWindowDays on Básico and unlocks on Pro', async ({

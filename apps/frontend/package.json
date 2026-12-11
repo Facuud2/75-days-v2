@@ -12,7 +12,8 @@
     "postinstall": "npm run db:generate",
     "e2e": "playwright test",
     "test:unit": "vitest run",
-    "test:load": "node scripts/load-test.mjs"
+    "test:load": "node scripts/load-test.mjs",
+    "check:schema-drift": "node scripts/check-schema-drift.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.6.0",

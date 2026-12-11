@@ -2947,6 +2947,522 @@ html[data-appearance="light"][data-palette="prism-holo"] {
   --on-accent: #ffffff;
 }
 
+/* ── Global theme design layer ──────────────────────────────────────────────
+   Palette tokens handle colour; this layer adds each cosmetic's visual
+   language to every real container in the app, so the theme is not limited to
+   the few components that already opted into a semantic hook.
+
+   Containers: [data-theme-surface], [data-theme-slot], .surface-card,
+   .pv2-card, .dashboard-card, plus the inline utility combinations used across
+   the product (bg-[var(--surface-card|surface-inset)] with border tokens).
+   Opt-out: [data-theme-plain] keeps a subtree neutral (sheets, modals).
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Each theme contributes an ambient tint that recolours the neutral surfaces
+   instead of leaving the same grey cards with a different accent. */
+html[data-global-theme="track-sunset"] {
+  --theme-tint: 251 146 60;
+  --theme-tint-2: 234 88 12;
+  --theme-tint-strength: 6%;
+}
+html[data-global-theme="cyber-pulse"] {
+  --theme-tint: 168 85 247;
+  --theme-tint-2: 236 72 153;
+  --theme-tint-strength: 6%;
+}
+html[data-global-theme="aurora"] {
+  --theme-tint: 52 211 153;
+  --theme-tint-2: 34 211 238;
+  --theme-tint-strength: 5%;
+}
+html[data-global-theme="obsidian-gold"] {
+  --theme-tint: 245 158 11;
+  --theme-tint-2: 253 224 71;
+  --theme-tint-strength: 5%;
+}
+html[data-global-theme="prism-holo"] {
+  --theme-tint: 56 189 248;
+  --theme-tint-2: 244 114 182;
+  --theme-tint-strength: 5%;
+}
+
+/* 1. Ambient tint on every neutral surface token, in both appearances. */
+html[data-global-theme] {
+  --surface-card: color-mix(in srgb, rgb(var(--theme-tint)) var(--theme-tint-strength), var(--appearance-card, #16171a));
+  --surface-inset: color-mix(in srgb, rgb(var(--theme-tint)) calc(var(--theme-tint-strength) * 1.4), var(--appearance-inset, #1d1f23));
+  --surface-raised: color-mix(in srgb, rgb(var(--theme-tint-2)) calc(var(--theme-tint-strength) * 1.2), var(--appearance-raised, #22242a));
+  --app-surface: color-mix(in srgb, rgb(var(--theme-tint)) var(--theme-tint-strength), var(--appearance-surface, #111113));
+  --app-surface-raised: color-mix(in srgb, rgb(var(--theme-tint)) calc(var(--theme-tint-strength) * 1.3), var(--appearance-surface-raised, #18181b));
+  --app-surface-soft: color-mix(in srgb, rgb(var(--theme-tint)) calc(var(--theme-tint-strength) * 1.6), var(--appearance-surface-soft, #202024));
+  --border-subtle: color-mix(in srgb, rgb(var(--theme-tint)) 22%, var(--appearance-border, #2a2c31));
+  --app-border: color-mix(in srgb, rgb(var(--theme-tint)) 20%, var(--appearance-border-app, #34343b));
+  --divider: color-mix(in srgb, rgb(var(--theme-tint)) 14%, var(--appearance-divider, #23252a));
+}
+html[data-appearance="light"][data-global-theme] {
+  --appearance-card: #ffffff;
+  --appearance-inset: #fbfaf7;
+  --appearance-raised: #f1f0eb;
+  --appearance-surface: #ffffff;
+  --appearance-surface-raised: #fafafa;
+  --appearance-surface-soft: #f1f0ef;
+  --appearance-border: #e3e1db;
+  --appearance-border-app: #deddd9;
+  --appearance-divider: #eceae4;
+  --theme-tint-strength: 4%;
+}
+
+/* 2. Background atmosphere of the shell. */
+html[data-global-theme="track-sunset"] .app-shell {
+  background-image:
+    radial-gradient(ellipse at 88% 0%, rgba(251, 146, 60, .18), transparent 34%),
+    radial-gradient(ellipse at 6% 96%, rgba(245, 158, 11, .12), transparent 30%);
+}
+html[data-global-theme="cyber-pulse"] .app-shell {
+  background-image:
+    linear-gradient(rgba(192, 132, 252, .05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, .05) 1px, transparent 1px),
+    radial-gradient(ellipse at 82% 4%, rgba(168, 85, 247, .18), transparent 34%);
+  background-size: 32px 32px, 32px 32px, 100% 100%;
+}
+html[data-global-theme="aurora"] .app-shell {
+  background-image:
+    radial-gradient(ellipse at 84% 0%, rgba(52, 211, 153, .2), transparent 34%),
+    radial-gradient(ellipse at 14% 100%, rgba(34, 211, 238, .14), transparent 32%);
+}
+html[data-global-theme="obsidian-gold"] .app-shell {
+  background-image:
+    radial-gradient(ellipse at 90% 2%, rgba(245, 158, 11, .12), transparent 30%),
+    radial-gradient(ellipse at 10% 98%, rgba(120, 53, 15, .18), transparent 32%);
+}
+html[data-global-theme="prism-holo"] .app-shell {
+  background-image:
+    linear-gradient(120deg, rgba(56, 189, 248, .07), transparent 34%, rgba(244, 114, 182, .07)),
+    radial-gradient(ellipse at 50% 0%, rgba(192, 132, 252, .12), transparent 36%);
+}
+
+/* 3. Container treatment. `[data-theme-plain]` subtrees (sheets, dialogs) opt
+      out so the customize sheet keeps its neutral, stable surfaces. */
+html[data-global-theme] .app-shell :is(
+  [data-theme-surface],
+  [data-theme-slot],
+  .surface-card,
+  .pv2-card,
+  .pv2-inset,
+  .dashboard-card,
+  [class*="bg-[var(--surface-card)]"],
+  [class*="bg-[var(--surface-inset)]"]
+):not([data-theme-plain], [data-theme-plain] *) {
+  position: relative;
+}
+
+/* 3a. Track Sunset — warm dotted texture inside every box. */
+html[data-global-theme="track-sunset"] .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-card, .pv2-inset, .dashboard-card,
+  [class*="bg-[var(--surface-card)]"], [class*="bg-[var(--surface-inset)]"]
+):not([data-theme-plain], [data-theme-plain] *)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: .3;
+  background-image: radial-gradient(circle, rgba(251, 146, 60, .85) 1px, transparent 1.6px);
+  background-size: 14px 14px;
+  -webkit-mask-image: linear-gradient(140deg, black, transparent 72%);
+  mask-image: linear-gradient(140deg, black, transparent 72%);
+}
+
+/* 3b. Cyber Pulse — technical grid + accent depth. */
+html[data-global-theme="cyber-pulse"] .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-card, .pv2-inset, .dashboard-card,
+  [class*="bg-[var(--surface-card)]"], [class*="bg-[var(--surface-inset)]"]
+):not([data-theme-plain], [data-theme-plain] *) {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-fill) 22%, transparent), 0 14px 32px -26px var(--accent-fill);
+}
+html[data-global-theme="cyber-pulse"] .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-card, .pv2-inset, .dashboard-card,
+  [class*="bg-[var(--surface-card)]"], [class*="bg-[var(--surface-inset)]"]
+):not([data-theme-plain], [data-theme-plain] *)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: .5;
+  background-image:
+    linear-gradient(rgba(192, 132, 252, .12) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, .12) 1px, transparent 1px);
+  background-size: 18px 18px;
+  -webkit-mask-image: linear-gradient(160deg, black, transparent 75%);
+  mask-image: linear-gradient(160deg, black, transparent 75%);
+}
+
+/* 3c. Aurora — ambient edge light around each surface. */
+html[data-global-theme="aurora"] .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-card, .pv2-inset, .dashboard-card,
+  [class*="bg-[var(--surface-card)]"], [class*="bg-[var(--surface-inset)]"]
+):not([data-theme-plain], [data-theme-plain] *) {
+  border-color: color-mix(in srgb, var(--accent-fill) 30%, var(--border-subtle));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-fill) 10%, transparent), 0 18px 34px -30px rgba(52, 211, 153, .6);
+}
+
+/* 3d. Obsidian Gold — metallic top highlight and warm depth. */
+html[data-global-theme="obsidian-gold"] .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-card, .pv2-inset, .dashboard-card,
+  [class*="bg-[var(--surface-card)]"], [class*="bg-[var(--surface-inset)]"]
+):not([data-theme-plain], [data-theme-plain] *) {
+  box-shadow: inset 0 1px 0 rgba(253, 224, 71, .16), 0 18px 36px -30px rgba(245, 158, 11, .55);
+}
+
+/* 3e. Prism Holo — prismatic edge and chromatic glow. */
+html[data-global-theme="prism-holo"] .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-card, .pv2-inset, .dashboard-card,
+  [class*="bg-[var(--surface-card)]"], [class*="bg-[var(--surface-inset)]"]
+):not([data-theme-plain], [data-theme-plain] *) {
+  border-color: color-mix(in srgb, var(--accent-fill) 45%, var(--border-subtle));
+  box-shadow: 0 0 0 1px rgba(192, 132, 252, .16), 0 16px 34px -24px rgba(56, 189, 248, .45);
+}
+html[data-global-theme="prism-holo"] .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-card, .pv2-inset, .dashboard-card
+):not([data-theme-plain], [data-theme-plain] *)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: .35;
+  background: linear-gradient(115deg, transparent 12%, rgba(56, 189, 248, .16) 38%, rgba(192, 132, 252, .16) 52%, rgba(244, 114, 182, .14) 68%, transparent 90%);
+}
+
+/* 4. Chrome: header, bottom nav and section titles inherit the theme. */
+html[data-global-theme] .app-header {
+  background-color: color-mix(in srgb, var(--app-surface) 86%, transparent);
+}
+html[data-global-theme] .mobile-bottom-nav {
+  background-color: color-mix(in srgb, var(--surface-page) 88%, transparent);
+}
+html[data-global-theme] .app-shell :is(h1, h2) {
+  letter-spacing: -0.02em;
+}
+html[data-global-theme] .app-shell [data-theme-section] {
+  scroll-margin-top: 5rem;
+}
+
+/* 5. The customize sheet must keep stable, neutral surfaces while previewing.
+      It re-declares the base tokens so the themed values never reach inside. */
+html[data-global-theme] .pv2-sheet {
+  --surface-card: #16171a;
+  --surface-inset: #1d1f23;
+  --surface-raised: #22242a;
+  --border-subtle: #2a2c31;
+  --divider: #23252a;
+}
+html[data-appearance="light"][data-global-theme] .pv2-sheet {
+  --surface-card: #ffffff;
+  --surface-inset: #fbfaf7;
+  --surface-raised: #f1f0eb;
+  --border-subtle: #e3e1db;
+  --divider: #eceae4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-global-theme] .app-shell,
+  html[data-global-theme] .app-shell :is(
+    [data-theme-surface], [data-theme-slot], .surface-card, .pv2-card, .pv2-inset, .dashboard-card
+  ) {
+    transition: none !important;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   PROFILE SCENES PROMOTED TO THE WHOLE APP
+   The equipped Steam-style profile scene (Vice Sunset, Synthwave Grid, etc.)
+   already owns a complete material language. AppThemeSync adds its `ptheme-*`
+   class to <body>, so the scene is no longer scoped to /profile.
+
+   This layer bridges the scene tokens to the app-wide semantic roles so every
+   route keeps the same palette, depth and chrome instead of just a new accent.
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+/* 1. Bridge scene tokens -> app tokens. Everything else (cards, sheets, charts,
+      controls) already reads these roles, so one bridge repaints the product. */
+body[class*='ptheme-'] {
+  --surface-page: var(--pt-app-bg, #0d0e10);
+  --app-bg: var(--pt-app-bg, #0d0e10);
+  --app-surface: color-mix(in srgb, var(--surface-card) 88%, var(--pt-app-bg, #0d0e10));
+  --app-surface-raised: color-mix(in srgb, var(--surface-card) 78%, var(--text-primary) 8%);
+  --app-surface-soft: color-mix(in srgb, var(--surface-card) 82%, var(--text-primary) 12%);
+  --app-border: color-mix(in srgb, var(--border-subtle) 78%, var(--accent-fill) 22%);
+  --app-border-strong: color-mix(in srgb, var(--border-subtle) 58%, var(--text-primary) 24%);
+  --app-text: var(--text-primary);
+  --app-text-secondary: var(--text-secondary);
+  --app-text-muted: var(--text-muted);
+  --surface-raised: color-mix(in srgb, var(--surface-card) 80%, var(--text-primary) 10%);
+  --border-control: color-mix(in srgb, var(--text-secondary) 54%, transparent);
+  --accent-fill-hover: color-mix(in srgb, var(--accent-fill) 86%, white 14%);
+  --accent-soft: color-mix(in srgb, var(--accent-fill) 16%, transparent);
+  --focus-ring: var(--accent-text);
+  --progress-track: color-mix(in srgb, var(--border-subtle) 62%, transparent);
+  --progress-fill: var(--accent-fill);
+  --status-success: color-mix(in srgb, #34d399 78%, var(--accent-text) 22%);
+  --status-warning: color-mix(in srgb, #fbbf24 82%, var(--accent-fill) 18%);
+  --status-danger: color-mix(in srgb, #f87171 84%, var(--accent-fill) 16%);
+  --status-info: color-mix(in srgb, #38bdf8 76%, var(--accent-text) 24%);
+  --chart-protein: color-mix(in srgb, #60a5fa 76%, var(--accent-text) 24%);
+  --chart-carb: color-mix(in srgb, #fb923c 78%, var(--accent-fill) 22%);
+  --chart-fat: color-mix(in srgb, #a78bfa 74%, var(--accent-fill) 26%);
+  --app-accent: var(--accent-fill);
+  --app-accent-strong: var(--accent-fill-hover);
+
+  /* Existing components still use rose-* utilities as the activity accent.
+     Remap the scale to the scene accent so those utilities follow the theme. */
+  --color-rose-50: color-mix(in srgb, var(--accent-fill) 10%, white 90%);
+  --color-rose-100: color-mix(in srgb, var(--accent-fill) 20%, white 80%);
+  --color-rose-200: color-mix(in srgb, var(--accent-fill) 34%, white 66%);
+  --color-rose-300: color-mix(in srgb, var(--accent-text) 68%, white 32%);
+  --color-rose-400: var(--accent-text);
+  --color-rose-500: var(--accent-fill);
+  --color-rose-600: color-mix(in srgb, var(--accent-fill) 84%, black 16%);
+  --color-rose-700: color-mix(in srgb, var(--accent-fill) 68%, black 32%);
+  --color-rose-800: color-mix(in srgb, var(--accent-fill) 56%, black 44%);
+  --color-rose-900: color-mix(in srgb, var(--accent-fill) 42%, black 58%);
+  --color-rose-950: color-mix(in srgb, var(--accent-fill) 28%, black 72%);
+
+  background-color: var(--app-bg);
+  color: var(--app-text);
+}
+
+html[data-appearance='light'] body[class*='ptheme-'] {
+  --pt-app-bg: #f7f6f3;
+  --app-surface: color-mix(in srgb, var(--surface-card) 90%, var(--pt-app-bg) 10%);
+  --app-surface-raised: color-mix(in srgb, var(--surface-card) 86%, var(--pt-app-bg) 14%);
+  --app-surface-soft: color-mix(in srgb, var(--surface-card) 82%, var(--pt-app-bg) 18%);
+  --accent-fill-hover: color-mix(in srgb, var(--accent-fill) 88%, black 12%);
+  --color-rose-50: color-mix(in srgb, var(--accent-fill) 8%, white 92%);
+  --color-rose-100: color-mix(in srgb, var(--accent-fill) 16%, white 84%);
+  --color-rose-200: color-mix(in srgb, var(--accent-fill) 30%, white 70%);
+  --color-rose-950: color-mix(in srgb, var(--accent-fill) 36%, black 64%);
+}
+
+/* 2. Base colours per scene. Kept separate from the token bridge so the light
+      appearance can fall back to a paper base without losing the accent. */
+body.ptheme-synthwave-grid {
+  --pt-app-bg: #090314;
+}
+body.ptheme-obsidian-tribal {
+  --pt-app-bg: #050507;
+}
+body.ptheme-neotokyo-kitsune {
+  --pt-app-bg: #09070c;
+}
+body.ptheme-candlelit-occult {
+  --pt-app-bg: #080709;
+}
+body.ptheme-vice-sunset {
+  --pt-app-bg: #1e1142;
+}
+body.ptheme-chromatic-glitch {
+  --pt-app-bg: #141418;
+}
+html[data-appearance='light'] body.ptheme-vice-sunset {
+  --pt-app-bg: #f9f3fc;
+}
+html[data-appearance='light'] body.ptheme-synthwave-grid {
+  --pt-app-bg: #f6f2fb;
+}
+html[data-appearance='light'] body.ptheme-neotokyo-kitsune {
+  --pt-app-bg: #f5f6f9;
+}
+html[data-appearance='light'] body.ptheme-candlelit-occult {
+  --pt-app-bg: #faf6f0;
+}
+html[data-appearance='light'] body.ptheme-chromatic-glitch {
+  --pt-app-bg: #f5f5f6;
+}
+html[data-appearance='light'] body.ptheme-obsidian-tribal {
+  --pt-app-bg: #f7f7f8;
+}
+
+/* 3. The scene backdrop is fixed behind the shell. The shell stays transparent
+      so the scene (palms, grids, mist) is visible behind every route. */
+.app-theme-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+body[class*='ptheme-'] .app-shell {
+  position: relative;
+  z-index: 1;
+  background-color: transparent !important;
+}
+
+/* 3b. Scene materials are opaque. The backdrop is painted behind the shell, so
+       any backdrop blur on a card/sheet would frost the grid/horizon right
+       through the content (the "everything is translucent" regression). Each
+       scene CSS (styles/profile-themes-pack-*.css) already paints its own
+       opaque base colour + gradients; here we only guarantee no blur remains. */
+body[class*='ptheme-'] .app-shell :is(
+  .pv2-card, .pv2-inset, .pv2-sheet, .ptheme-board-card, .ptheme-sheet
+) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 4. Ambient shell atmosphere — the same gradient language as each scene. */
+body.ptheme-synthwave-grid .app-shell {
+  background-image:
+    linear-gradient(rgba(34, 211, 238, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(236, 72, 153, 0.05) 1px, transparent 1px),
+    radial-gradient(ellipse at 82% 2%, rgba(217, 70, 239, 0.24), transparent 38%),
+    radial-gradient(ellipse at 8% 96%, rgba(34, 211, 238, 0.16), transparent 34%) !important;
+  background-size: 34px 34px, 34px 34px, 100% 100%, 100% 100%;
+}
+body.ptheme-obsidian-tribal .app-shell {
+  background-image:
+    radial-gradient(ellipse at 88% 0%, rgba(225, 29, 72, 0.16), transparent 32%),
+    radial-gradient(ellipse at 10% 100%, rgba(255, 255, 255, 0.05), transparent 36%) !important;
+}
+body.ptheme-neotokyo-kitsune .app-shell {
+  background-image:
+    radial-gradient(ellipse at 84% 4%, rgba(244, 63, 94, 0.2), transparent 34%),
+    radial-gradient(ellipse at 12% 98%, rgba(34, 211, 238, 0.16), transparent 34%) !important;
+}
+body.ptheme-candlelit-occult .app-shell {
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(214, 207, 194, 0.08), transparent 40%),
+    radial-gradient(ellipse at 82% 100%, rgba(153, 27, 27, 0.24), transparent 36%) !important;
+}
+body.ptheme-vice-sunset .app-shell {
+  background-image:
+    radial-gradient(ellipse at 86% 2%, rgba(244, 114, 182, 0.26), transparent 38%),
+    radial-gradient(ellipse at 10% 96%, rgba(103, 232, 249, 0.16), transparent 36%),
+    linear-gradient(165deg, rgba(126, 34, 206, 0.18) 0%, rgba(30, 17, 66, 0.02) 58%, rgba(251, 146, 60, 0.12) 100%) !important;
+}
+body.ptheme-chromatic-glitch .app-shell {
+  background-image:
+    radial-gradient(ellipse at 88% 0%, rgba(34, 197, 94, 0.14), transparent 32%),
+    radial-gradient(ellipse at 8% 96%, rgba(236, 72, 153, 0.14), transparent 34%) !important;
+}
+
+/* 5. Container treatment for every themed surface, including the ones the
+      profile pack never touched (dashboard cards, generic surface slots). */
+body[class*='ptheme-'] .app-shell :is(
+  [data-theme-surface],
+  [data-theme-slot],
+  .surface-card,
+  .pv2-inset,
+  .dashboard-card,
+  [class*='bg-[var(--surface-card)]'],
+  [class*='bg-[var(--surface-inset)]']
+):not([data-theme-plain], [data-theme-plain] *) {
+  position: relative;
+  border-color: color-mix(in srgb, var(--border-subtle) 78%, var(--accent-fill) 22%);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
+    0 16px 36px -28px color-mix(in srgb, var(--accent-fill) 60%, transparent);
+}
+
+/* 5a. Vice Sunset — subtle violet sheen. The old halftone dot grid read as
+      frosted glass over the scene, so it is gone. The sheen stays very faint:
+      at higher alphas it turned the whole board card into a lighter pane that
+      looked detached from the scene. */
+body.ptheme-vice-sunset .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card,
+  [class*='bg-[var(--surface-card)]'], [class*='bg-[var(--surface-inset)]']
+):not([data-theme-plain], [data-theme-plain] *)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: calc(0.16 + 0.12 * var(--pt-card-depth, 0.75));
+  background-image: linear-gradient(165deg, rgba(253, 244, 255, 0.06) 0%, transparent 38%);
+  -webkit-mask-image: linear-gradient(145deg, black 0%, transparent 62%);
+  mask-image: linear-gradient(145deg, black 0%, transparent 62%);
+}
+
+/* 5b. Synthwave Grid — the neon mesh used to be painted over every surface,
+      which made opaque cards look like glass panes over the scene grid. The
+      scene keeps its grid in the backdrop; the surfaces stay flat. */
+body.ptheme-synthwave-grid .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card,
+  [class*='bg-[var(--surface-card)]'], [class*='bg-[var(--surface-inset)]']
+):not([data-theme-plain], [data-theme-plain] *)::after {
+  content: none;
+}
+
+/* 5c. Neo-Tokyo Kitsune — HUD corner brackets. */
+body.ptheme-neotokyo-kitsune .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
+):not([data-theme-plain], [data-theme-plain] *) {
+  background-image:
+    linear-gradient(to right, rgba(34, 211, 238, 0.7), rgba(34, 211, 238, 0.7)),
+    linear-gradient(to bottom, rgba(34, 211, 238, 0.7), rgba(34, 211, 238, 0.7)),
+    linear-gradient(to left, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.55)),
+    linear-gradient(to top, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.55));
+  background-size: 12px 1.5px, 1.5px 12px, 12px 1.5px, 1.5px 12px;
+  background-position: left 6px top 6px, left 6px top 6px, right 6px bottom 6px, right 6px bottom 6px;
+  background-repeat: no-repeat;
+}
+
+/* 5d. Obsidian Tribal — engraved metallic highlight. */
+body.ptheme-obsidian-tribal .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
+):not([data-theme-plain], [data-theme-plain] *) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 18px 38px -26px rgba(0, 0, 0, 0.9),
+    0 10px 26px -22px rgba(225, 29, 72, 0.5);
+}
+
+/* 5e. Candlelit Occult — warm candle bloom from the top edge. */
+body.ptheme-candlelit-occult .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
+):not([data-theme-plain], [data-theme-plain] *) {
+  box-shadow:
+    inset 0 1px 0 rgba(231, 223, 211, 0.18),
+    inset 0 -1px 0 rgba(127, 29, 29, 0.16),
+    0 18px 40px -26px rgba(0, 0, 0, 0.9),
+    0 8px 26px -20px rgba(153, 27, 27, 0.5);
+}
+
+/* 5f. Chromatic Glitch — 1px RGB split on the edges. */
+body.ptheme-chromatic-glitch .app-shell :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
+):not([data-theme-plain], [data-theme-plain] *) {
+  box-shadow:
+    -1.5px 0 0 rgba(236, 72, 153, 0.42),
+    1.5px 0 0 rgba(34, 197, 94, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 40px -24px rgba(0, 0, 0, 0.85);
+}
+
+/* 6. Chrome follows the scene: header tint, bottom nav and section rhythm. */
+body[class*='ptheme-'] .app-header {
+  background-color: color-mix(in srgb, var(--app-surface) 84%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--border-subtle) 76%, var(--accent-fill) 24%);
+}
+body[class*='ptheme-'] .mobile-bottom-nav {
+  background-color: color-mix(in srgb, var(--surface-page) 86%, transparent);
+  border-color: color-mix(in srgb, var(--border-subtle) 70%, var(--accent-fill) 30%);
+}
+body[class*='ptheme-'] .app-shell :is(h1, h2) {
+  letter-spacing: -0.02em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[class*='ptheme-'] .app-shell,
+  body[class*='ptheme-'] .app-shell :is(
+    [data-theme-surface], [data-theme-slot], .surface-card, .pv2-card, .pv2-inset, .dashboard-card
+  ) {
+    transition: none !important;
+  }
+}
+
 /* ── Acabados de Perfil (ProfileHeader) ─────────────────────────────────────── */
 .pv2-finish-brushed-gold {
   border-color: rgba(245, 158, 11, 0.55) !important;

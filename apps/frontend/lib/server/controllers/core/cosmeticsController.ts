@@ -101,6 +101,7 @@ async function loadUserCosmeticContext(prisma: any, userId: string) {
     title: user.equippedTitle ?? null,
     profileTheme: (user.equippedProfileTheme as any) ?? 'none',
     profileThemeConfig: normalizeProfileThemeConfig(user.profileThemeConfig),
+    paletteMode: user.paletteMode === 'theme' ? 'theme' : 'palette',
     pinnedAchievementCodes: Array.isArray(user.pinnedAchievementCodes)
       ? user.pinnedAchievementCodes
       : [],
@@ -271,6 +272,7 @@ const equipSchema = z
     title: z.string().max(80).nullable().optional(),
     profileTheme: z.string().max(80).nullable().optional(),
     profileThemeConfig: profileThemeConfigSchema.nullable().optional(),
+    paletteMode: z.enum(['palette', 'theme']).optional(),
     pinnedAchievementCodes: z.array(z.string().max(120)).max(3).optional(),
   })
   .strict();
@@ -358,6 +360,13 @@ export const equipCosmetics = async (
       } else if (updateData.equippedProfileTheme !== 'none') {
         updateData.profileThemeConfig = payload.profileThemeConfig;
       }
+    }
+
+    // Palette policy is independent from the equipped theme: it only decides
+    // whether the theme palette paints the whole app (`theme`) or the user's
+    // chosen palette does (`palette`).
+    if (payload.paletteMode !== undefined) {
+      updateData.paletteMode = payload.paletteMode;
     }
 
     if (payload.pinnedAchievementCodes !== undefined) {

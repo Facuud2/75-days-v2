@@ -103,7 +103,6 @@ export default function HydrationCard({
         loggedAt,
       });
       setSummary(res.summary);
-      toast.success(`+${amountMl} ml registrados`);
       onHydrationSynced?.();
     } catch (error: any) {
       if (error?.code === 'PLAN_FEATURE_REQUIRED') {

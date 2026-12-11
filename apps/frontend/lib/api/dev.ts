@@ -9,6 +9,12 @@ export type SimulateDayAction =
   | 'miss_yesterday'
   | 'resync_squad_yesterday';
 
+export interface DevProgressionState {
+  totalXp: number;
+  level: number;
+  cosmeticPoints: number;
+}
+
 export const devService = {
   timeTravel: (days: number, fillMode: TimeTravelFillMode = 'success') => {
     return apiClient<ChallengeState>('/dev/time-travel', {
@@ -34,6 +40,13 @@ export const devService = {
     return apiClient<{ ok: boolean }>('/dev/reset-account', {
       method: 'POST',
       body: JSON.stringify({ keepProfile }),
+    });
+  },
+
+  adjustProgression: (cosmeticPoints = 0, experience = 0) => {
+    return apiClient<DevProgressionState>('/dev/adjust-progression', {
+      method: 'POST',
+      body: JSON.stringify({ cosmeticPoints, experience }),
     });
   },
 

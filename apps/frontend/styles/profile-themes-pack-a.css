@@ -16,8 +16,11 @@
    1. SYNTHWAVE GRID (Outrun Cyber-Neon)
    ────────────────────────────────────────────────────────────────────────────── */
 .ptheme-synthwave-grid {
-  --surface-card: rgba(24, 9, 38, 0.72);
-  --surface-inset: rgba(15, 7, 28, 0.78);
+  /* Opaque base: the scene backdrop lives behind the app shell, so any alpha
+     here lets the grid/horizon bleed through every card. The colour comes from
+     the gradients below, not from the page showing through. */
+  --surface-card: #170925;
+  --surface-inset: #0f071c;
   --border-subtle: rgba(236, 72, 153, 0.36);
   --border-control: rgba(34, 211, 238, 0.58);
   --divider: rgba(236, 72, 153, 0.24);
@@ -38,25 +41,13 @@
 .ptheme-synthwave-grid .pv2-card,
 .ptheme-synthwave-grid .ptheme-board-card {
   background-color: var(--surface-card);
-  background-image:
-    radial-gradient(
-      circle at 12% 10%,
-      rgba(16, 185, 129, calc(0.32 * var(--pt-card-depth, 0.78) * (0.65 + 0.55 * (1 - var(--pt-tone, 0.55))))),
-      transparent 56%
-    ),
-    radial-gradient(
-      circle at 88% 90%,
-      rgba(157, 23, 77, calc(0.42 * var(--pt-card-depth, 0.78) * (0.65 + 0.55 * var(--pt-tone, 0.55)))),
-      transparent 60%
-    ),
-    linear-gradient(
-      145deg,
-      rgba(16, 185, 129, calc(0.18 * var(--pt-card-depth, 0.78))) 0%,
-      rgba(36, 11, 46, 0.82) 52%,
-      rgba(72, 18, 56, calc(0.88 * var(--pt-card-depth, 0.78) + 0.1)) 100%
-    );
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  /* Opaque base with one faint emerald corner glow. The old twin radial +
+     gradient stack read as glass over the scene. */
+  background-image: radial-gradient(
+    circle at 12% 10%,
+    rgba(16, 185, 129, calc(0.14 * var(--pt-card-depth, 0.78))),
+    transparent 58%
+  );
   border-color: rgba(34, 211, 238, calc(0.24 + 0.26 * var(--pt-glow, 0.72)));
   box-shadow:
     inset 0 1px 0 rgba(34, 211, 238, calc(0.22 + 0.24 * var(--pt-glow, 0.72))),
@@ -66,21 +57,12 @@
 
 .ptheme-synthwave-grid .ptheme-sheet,
 .ptheme-synthwave-grid .pv2-card > .rounded-t-\[28px\] {
-  background-color: rgba(20, 8, 32, 0.76) !important;
-  background-image:
-    radial-gradient(
-      circle at 10% 8%,
-      rgba(16, 185, 129, calc(0.28 * var(--pt-card-depth, 0.78))),
-      transparent 52%
-    ),
-    linear-gradient(
-      155deg,
-      rgba(16, 185, 129, calc(0.14 * var(--pt-card-depth, 0.78))) 0%,
-      rgba(24, 9, 38, 0.86) 48%,
-      rgba(72, 18, 56, 0.92) 100%
-    );
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background-color: #140820 !important;
+  background-image: radial-gradient(
+    circle at 10% 8%,
+    rgba(16, 185, 129, calc(0.14 * var(--pt-card-depth, 0.78))),
+    transparent 54%
+  );
   border-top-color: rgba(34, 211, 238, calc(0.34 + 0.25 * var(--pt-glow, 0.72))) !important;
 }
 
@@ -90,7 +72,7 @@
 
 .ptheme-synthwave-grid .ptheme-status-pill,
 .ptheme-synthwave-grid .pv2-chip {
-  background-color: rgba(15, 7, 28, 0.78);
+  background-color: #0f071c;
   border-color: rgba(132, 204, 22, 0.42);
   color: #bef264;
 }
@@ -205,8 +187,10 @@
    3. NEO-TOKYO KITSUNE (Neo-Tokyo Street HUD)
    ────────────────────────────────────────────────────────────────────────────── */
 .ptheme-neotokyo-kitsune {
-  --surface-card: rgba(18, 13, 18, 0.78);
-  --surface-inset: rgba(14, 11, 18, 0.82);
+  /* Opaque: the backdrop is painted behind the shell, so translucency here
+     turned every card into glass over the scene. */
+  --surface-card: #120d12;
+  --surface-inset: #0e0b12;
   --border-subtle: rgba(255, 255, 255, 0.15);
   --border-control: rgba(34, 211, 238, 0.5);
   --divider: rgba(255, 255, 255, 0.12);
@@ -262,8 +246,6 @@
     0 0,
     0 0;
   background-repeat: no-repeat;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border-color: rgba(255, 255, 255, 0.16);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
@@ -272,7 +254,7 @@
 
 .ptheme-neotokyo-kitsune .ptheme-sheet,
 .ptheme-neotokyo-kitsune .pv2-card > .rounded-t-\[28px\] {
-  background-color: rgba(18, 13, 18, 0.8) !important;
+  background-color: #120d12 !important;
   background-image:
     radial-gradient(
       circle at 18% 12%,
@@ -281,11 +263,9 @@
     ),
     linear-gradient(
       165deg,
-      rgba(24, 15, 24, 0.86) 0%,
-      rgba(15, 23, 42, 0.84) 100%
+      #180f18 0%,
+      #0f172a 100%
     );
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border-top-color: rgba(34, 211, 238, calc(0.32 + 0.24 * var(--pt-glow, 0.75))) !important;
 }
 
@@ -295,7 +275,7 @@
 
 .ptheme-neotokyo-kitsune .ptheme-status-pill,
 .ptheme-neotokyo-kitsune .pv2-chip {
-  background-color: rgba(14, 11, 18, 0.82);
+  background-color: #0e0b12;
   border-color: rgba(34, 211, 238, 0.42);
   color: #67e8f9;
 }
@@ -312,8 +292,8 @@
    1. SYNTHWAVE GRID — Light (Daylight Vaporwave)
    ────────────────────────────────────────────────────────────────────────────── */
 html[data-appearance="light"] .ptheme-synthwave-grid {
-  --surface-card: rgba(255, 250, 255, 0.84);
-  --surface-inset: rgba(245, 238, 255, 0.88);
+  --surface-card: #fffaff;
+  --surface-inset: #f5eeff;
   --border-subtle: rgba(192, 38, 211, 0.24);
   --border-control: rgba(8, 145, 178, 0.48);
   --divider: rgba(192, 38, 211, 0.16);
@@ -347,9 +327,9 @@ html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-board-card {
     ),
     linear-gradient(
       145deg,
-      rgba(236, 253, 245, 0.78) 0%,
-      rgba(255, 250, 255, 0.88) 52%,
-      rgba(253, 242, 248, 0.9) 100%
+      #ecfdf5 0%,
+      #fffaff 52%,
+      #fdf2f8 100%
     );
   border-color: rgba(8, 145, 178, calc(0.24 + 0.24 * var(--pt-glow, 0.72)));
   box-shadow:
@@ -360,7 +340,7 @@ html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-board-card {
 
 html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-sheet,
 html[data-appearance="light"] .ptheme-synthwave-grid .pv2-card > .rounded-t-\[28px\] {
-  background-color: rgba(255, 250, 255, 0.9) !important;
+  background-color: #fffaff !important;
   background-image:
     radial-gradient(
       circle at 10% 8%,
@@ -369,9 +349,9 @@ html[data-appearance="light"] .ptheme-synthwave-grid .pv2-card > .rounded-t-\[28
     ),
     linear-gradient(
       155deg,
-      rgba(236, 253, 245, 0.75) 0%,
-      rgba(250, 245, 255, 0.92) 48%,
-      rgba(253, 242, 248, 0.94) 100%
+      #ecfdf5 0%,
+      #faf5ff 48%,
+      #fdf2f8 100%
     );
   border-top-color: rgba(8, 145, 178, calc(0.32 + 0.22 * var(--pt-glow, 0.72))) !important;
 }
@@ -382,7 +362,7 @@ html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-stat-strip {
 
 html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-status-pill,
 html[data-appearance="light"] .ptheme-synthwave-grid .pv2-chip {
-  background-color: rgba(236, 253, 245, 0.92);
+  background-color: #ecfdf5;
   border-color: rgba(21, 128, 61, 0.35);
   color: #14532d;
 }
@@ -395,8 +375,8 @@ html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-avatar-wrap {
    2. OBSIDIAN TRIBAL — Light (Alabaster Tribal Ink)
    ────────────────────────────────────────────────────────────────────────────── */
 html[data-appearance="light"] .ptheme-obsidian-tribal {
-  --surface-card: rgba(252, 251, 249, 0.92);
-  --surface-inset: rgba(242, 240, 236, 0.94);
+  --surface-card: #fcfbf9;
+  --surface-inset: #f2f0ec;
   --border-subtle: rgba(24, 24, 27, 0.14);
   --border-control: rgba(24, 24, 27, 0.32);
   --divider: rgba(24, 24, 27, 0.11);
@@ -429,8 +409,8 @@ html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-board-card {
     linear-gradient(
       215deg,
       rgba(255, 255, 255, calc(0.75 * var(--pt-card-depth, 0.8))) 0%,
-      rgba(244, 244, 245, 0.72) 40%,
-      rgba(236, 234, 230, 0.92) 100%
+      #f4f4f5 40%,
+      #eceae6 100%
     );
   border-color: rgba(24, 24, 27, calc(0.12 + 0.08 * var(--pt-tone, 0.5)));
   box-shadow:
@@ -440,11 +420,11 @@ html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-board-card {
 
 html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-sheet,
 html[data-appearance="light"] .ptheme-obsidian-tribal .pv2-card > .rounded-t-\[28px\] {
-  background-color: rgba(250, 249, 247, 0.95) !important;
+  background-color: #faf9f7 !important;
   background-image: linear-gradient(
     220deg,
     rgba(255, 255, 255, calc(0.8 * var(--pt-card-depth, 0.8))) 0%,
-    rgba(242, 240, 236, 0.96) 60%
+    #f2f0ec 60%
   );
   border-top-color: rgba(24, 24, 27, 0.18) !important;
 }
@@ -455,7 +435,7 @@ html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-stat-strip {
 
 html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-status-pill,
 html[data-appearance="light"] .ptheme-obsidian-tribal .pv2-chip {
-  background-color: rgba(255, 241, 242, 0.94);
+  background-color: #fff1f2;
   border-color: rgba(190, 18, 60, 0.34);
   color: #9f1239;
 }
@@ -468,8 +448,8 @@ html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-avatar-wrap {
    3. NEO-TOKYO KITSUNE — Light (Cyber Paper HUD)
    ────────────────────────────────────────────────────────────────────────────── */
 html[data-appearance="light"] .ptheme-neotokyo-kitsune {
-  --surface-card: rgba(248, 250, 253, 0.88);
-  --surface-inset: rgba(238, 243, 250, 0.92);
+  --surface-card: #f8fafd;
+  --surface-inset: #eef3fa;
   --border-subtle: rgba(15, 23, 42, 0.14);
   --border-control: rgba(2, 132, 199, 0.45);
   --divider: rgba(15, 23, 42, 0.11);
@@ -517,7 +497,7 @@ html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-board-card {
 
 html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-sheet,
 html[data-appearance="light"] .ptheme-neotokyo-kitsune .pv2-card > .rounded-t-\[28px\] {
-  background-color: rgba(248, 250, 253, 0.92) !important;
+  background-color: #f8fafd !important;
   background-image:
     radial-gradient(
       circle at 18% 12%,
@@ -526,8 +506,8 @@ html[data-appearance="light"] .ptheme-neotokyo-kitsune .pv2-card > .rounded-t-\[
     ),
     linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.9) 0%,
-      rgba(238, 242, 248, 0.94) 100%
+      #ffffff 0%,
+      #eef2f8 100%
     );
   border-top-color: rgba(2, 132, 199, calc(0.3 + 0.22 * var(--pt-glow, 0.75))) !important;
 }
@@ -538,7 +518,7 @@ html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-stat-strip {
 
 html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-status-pill,
 html[data-appearance="light"] .ptheme-neotokyo-kitsune .pv2-chip {
-  background-color: rgba(240, 249, 255, 0.94);
+  background-color: #f0f9ff;
   border-color: rgba(2, 132, 199, 0.36);
   color: #075985;
 }

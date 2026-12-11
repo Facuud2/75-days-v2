@@ -277,7 +277,6 @@ export default function FitnessPage() {
     setQuickAddingSteps(true);
     try {
       await logStepsOptimistic({ date: today, steps: amount, mode: 'add' });
-      toast.success(`+${amount.toLocaleString('es-AR')} pasos`);
     } catch {
       toast.error('No se pudieron sumar los pasos');
     } finally {

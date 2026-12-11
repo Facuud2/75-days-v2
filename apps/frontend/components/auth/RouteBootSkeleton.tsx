@@ -16,7 +16,7 @@ function OnboardingBootSkeleton() {
         <div className="pv2-skeleton h-8 w-64" />
         <div className="pv2-skeleton h-4 w-80 max-w-full" />
       </div>
-      <div className="space-y-3">
+      <div className="rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 space-y-3">
         <div className="pv2-skeleton h-20 w-full rounded-2xl" />
         <div className="pv2-skeleton h-20 w-full rounded-2xl" />
         <div className="pv2-skeleton h-20 w-full rounded-2xl" />
@@ -33,7 +33,7 @@ function AuthBootSkeleton() {
       aria-label="Cargando"
       className="auth-viewport flex min-h-dvh items-center justify-center px-4 py-8"
     >
-      <div className="w-full max-w-md space-y-5 rounded-3xl border border-white/10 bg-white/[0.03] p-6 sm:p-8">
+      <div className="w-full max-w-md space-y-5 rounded-3xl border border-white/10 bg-[var(--surface-card)] p-6 sm:p-8">
         <div className="space-y-2">
           <div className="pv2-skeleton h-6 w-36" />
           <div className="pv2-skeleton h-4 w-56" />
@@ -52,8 +52,12 @@ function DefaultAppBootSkeleton() {
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6 space-y-4">
       <div className="pv2-skeleton h-8 w-48" />
-      <div className="pv2-skeleton h-32 w-full rounded-2xl" />
-      <div className="pv2-skeleton h-48 w-full rounded-2xl" />
+      <div className="rounded-[28px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-6">
+        <div className="pv2-skeleton h-32 w-full rounded-2xl" />
+      </div>
+      <div className="rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5">
+        <div className="pv2-skeleton h-48 w-full rounded-2xl" />
+      </div>
     </div>
   );
 }

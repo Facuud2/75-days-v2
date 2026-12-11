@@ -37,6 +37,7 @@ model User {
   equippedTitle          String?
   equippedProfileTheme   String   @default("none")
   profileThemeConfig     Json?
+  paletteMode            String   @default("palette") // palette | theme
   pinnedAchievementCodes String[] @default([])
   publicHandle           String?  @unique
   isPublicProfile        Boolean  @default(false)

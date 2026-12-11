@@ -63,16 +63,19 @@ export default function DashboardLoading() {
 
       {/* Right Column */}
       <div className="lg:col-span-8 space-y-6 sm:space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-4 sm:mb-8 gap-3">
-          <div className="space-y-2">
-            <div className="pv2-skeleton h-6 w-36" />
-            <div className="pv2-skeleton h-4 w-40" />
+        {/* Resumen rápido */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-4 sm:mb-8 gap-3">
+            <div className="space-y-2">
+              <div className="pv2-skeleton h-6 w-36" />
+              <div className="pv2-skeleton h-4 w-40" />
+            </div>
+            <div className="pv2-skeleton h-10 w-full sm:w-48 rounded-xl" />
           </div>
-          <div className="pv2-skeleton h-10 w-full sm:w-48 rounded-xl" />
         </div>
 
         {/* Tareas */}
-        <div className="space-y-3">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 space-y-3">
           <div className="pv2-skeleton h-5 w-40" />
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="pv2-skeleton h-14 rounded-2xl" />

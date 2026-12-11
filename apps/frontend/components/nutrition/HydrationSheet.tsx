@@ -93,7 +93,6 @@ export default function HydrationSheet({
       });
       onSummaryChange(res.summary);
       setNotes('');
-      toast.success(`Registrados ${parsedMl} ml (${safeTime})`);
     } catch (error: any) {
       if (error?.code === 'PLAN_FEATURE_REQUIRED') {
         onClose();

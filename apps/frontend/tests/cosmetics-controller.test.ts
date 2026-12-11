@@ -320,6 +320,7 @@ describe('cosmeticsController', () => {
       pinnedAchievementCodes: ['streak_7', 'first_day'],
       profileTheme: 'none',
       profileThemeConfig: null,
+      paletteMode: 'palette',
     });
 
     // Desequipar
@@ -332,6 +333,17 @@ describe('cosmeticsController', () => {
     expect(resUnequip.body.equipped.banner).toBe('none');
     expect(resUnequip.body.equipped.globalTheme).toBeNull();
     expect(resUnequip.body.equipped.title).toBeNull();
+
+    // La política de paleta se persiste y se devuelve en `equipped`
+    const resStrict = createMockRes();
+    await equipCosmetics(makeReq({ paletteMode: 'theme' }), resStrict);
+    expect(resStrict.statusCode).toBe(200);
+    expect(resStrict.body.equipped.paletteMode).toBe('theme');
+    expect(userState.paletteMode).toBe('theme');
+
+    const resInvalidMode = createMockRes();
+    await equipCosmetics(makeReq({ paletteMode: 'mixed' }), resInvalidMode);
+    expect(resInvalidMode.statusCode).toBe(400);
 
     // Rechazos 403 en cada categoría bloqueada
     for (const payload of [

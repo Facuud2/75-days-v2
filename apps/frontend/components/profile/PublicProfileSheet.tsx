@@ -80,7 +80,6 @@ export default function PublicProfileSheet({
     try {
       await navigator.clipboard.writeText(publicUrl);
       setCopied(true);
-      toast.success('Link público copiado.');
       setTimeout(() => setCopied(false), 2000);
     } catch {
       toast.error('No pudimos copiar el link.');

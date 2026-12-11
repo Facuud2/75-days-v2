@@ -1,7 +1,9 @@
 'use client';
 
 import { useAuthStore } from '@/store/useAuthStore';
-import { useThemeStore } from '@/store/useThemeStore';
+import { EXCLUSIVE_PALETTES, getEffectivePalette, useThemeStore, type ColorPalette } from '@/store/useThemeStore';
+import { useThemePreviewStore } from '@/store/useThemePreviewStore';
+import { userService, type UserCosmeticsResponse } from '@/lib/api/users';
 import { useUIStore } from '@/store/useUIStore';
 import { useChallengeStore } from '@/store/useChallengeStore';
 import { useActiveWorkoutStore } from '@/store/useActiveWorkoutStore';
@@ -17,6 +19,28 @@ import { getPageTransitionDirection, type PageTransitionDirection } from '@/lib/
 import { getLocalDateString } from '@/lib/utils/date';
 import HeaderCountdownTimer from '@/components/HeaderCountdownTimer';
 import { RouteContentSkeleton } from '@/components/auth/RouteBootSkeleton';
+import GlobalThemePreviewBar from '@/components/profile/GlobalThemePreviewBar';
+import AppThemeSync from '@/components/AppThemeSync';
+
+// Module-level cosmetics cache shared across Layout re-mounts so navigating
+// between authenticated routes doesn't refetch the equipped theme every time.
+const COSMETICS_CACHE_TTL_MS = 5 * 60 * 1000;
+let cosmeticsCache: { data: UserCosmeticsResponse; timestamp: number } | null = null;
+
+async function getCachedCosmetics(): Promise<UserCosmeticsResponse | null> {
+  const now = Date.now();
+  if (cosmeticsCache && now - cosmeticsCache.timestamp < COSMETICS_CACHE_TTL_MS) {
+    return cosmeticsCache.data;
+  }
+  try {
+    const res = await userService.getCosmetics();
+    cosmeticsCache = { data: res, timestamp: now };
+    return res;
+  } catch {
+    // Keep serving stale data if the request fails so the theme doesn't flicker.
+    return cosmeticsCache?.data ?? null;
+  }
+}
 
 // Lazy-loaded modal/sheet components to keep root bundle light (vercel-react-best-practices: bundle-dynamic-imports)
 const PlansModal = dynamic(() => import('@/components/PlansModal'), { ssr: false });
@@ -33,39 +57,19 @@ const ActiveWorkoutBanner = dynamic(() => import('@/components/fitness/ActiveWor
 const FloatingAssistantButton = dynamic(() => import('@/components/ai/FloatingAssistantButton'), { ssr: false });
 const FloatingAssistantSheet = dynamic(() => import('@/components/ai/FloatingAssistantSheet'), { ssr: false });
 
-/**
- * Custom palettes can pick an arbitrarily bright accent. In dark appearance the
- * accent fill is used raw, so pick the text colour that keeps WCAG AA contrast
- * instead of assuming white.
- */
-function relativeLuminance(color: string): number | null {
-  const match = /^#([0-9a-f]{6})$/i.exec(color.trim());
-  if (!match) return null;
-  const value = Number.parseInt(match[1], 16);
-  const channels = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((channel) => {
-    const normalized = channel / 255;
-    return normalized <= 0.03928
-      ? normalized / 12.92
-      : Math.pow((normalized + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-}
-
-function pickOnAccent(accentFill: string): string {
-  const luminance = relativeLuminance(accentFill);
-  if (luminance === null) return '#ffffff';
-  const contrastWithWhite = 1.05 / (luminance + 0.05);
-  return contrastWithWhite >= 4.5 ? '#ffffff' : '#111111';
-}
-
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const logout = useAuthStore((s) => s.logout);
   const onboardingCompleted = useAuthStore((s) => Boolean(s.user?.onboardingCompleted));
 
   const appearance = useThemeStore((s) => s.appearance);
-  const colorPalette = useThemeStore((s) => s.colorPalette);
-  const customPalette = useThemeStore((s) => s.customPalette);
+  const equippedPalette = useThemeStore((s) => s.colorPalette);
+  const paletteMode = useThemeStore((s) => s.paletteMode);
+  const previewPalette = useThemePreviewStore((s) => s.previewPalette);
+  const colorPalette = previewPalette ?? equippedPalette;
+  // What actually paints the app. In strict mode the equipped theme's palette
+  // wins; otherwise the user's chosen palette is the single source of colour.
+  const effectivePalette = getEffectivePalette(colorPalette, paletteMode);
   const setAppearance = useThemeStore((s) => s.setAppearance);
   const resetTheme = useThemeStore((s) => s.resetTheme);
 
@@ -163,34 +167,58 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
   }, [isAuthenticated, pathname, resetTheme]);
 
-  // Apply colour palette: data-palette attr for presets, direct CSS vars for custom
+  // Apply colour palette: data-palette attr for presets, data-global-theme for exclusives
   useEffect(() => {
     const root = document.documentElement;
-    root.setAttribute('data-palette', colorPalette);
-    const roseShades = ['400', '500', '600', '700', '900', '950'];
-    if (colorPalette === 'custom') {
-      root.style.setProperty('--color-rose-400', customPalette.accent);
-      root.style.setProperty('--color-rose-500', customPalette.primary);
-      root.style.setProperty('--color-rose-600', customPalette.secondary);
-      root.style.setProperty('--color-rose-700', customPalette.secondary);
-      root.style.setProperty('--color-rose-900', customPalette.secondary);
-      root.style.setProperty('--color-rose-950', customPalette.secondary);
+    root.setAttribute('data-palette', effectivePalette);
+    if (effectivePalette === 'pink-neon' || effectivePalette === 'fitness' || effectivePalette === 'bamboo-green') {
+      root.removeAttribute('data-global-theme');
     } else {
-      roseShades.forEach((s) => root.style.removeProperty(`--color-rose-${s}`));
+      root.setAttribute('data-global-theme', effectivePalette);
     }
-  }, [colorPalette, customPalette]);
+    for (const s of ['400', '500', '600', '700', '900', '950']) {
+      root.style.removeProperty(`--color-rose-${s}`);
+    }
+  }, [effectivePalette]);
 
-  // Custom palettes bypass the static --on-accent overrides, so derive the
-  // readable label colour for the resolved appearance at runtime.
+  // Reconcile the equipped cosmetics with the local store. The shop writes both
+  // at once, but a fresh device (or cleared storage) only has the server copy.
+  // The server NEVER overrides the user's palette: it only reports facts
+  // (equipped theme, profile scene, palette policy) and the store decides.
   useEffect(() => {
-    const root = document.documentElement;
-    const isDark = root.getAttribute('data-appearance') === 'dark';
-    if (colorPalette === 'custom' && isDark) {
-      root.style.setProperty('--on-accent', pickOnAccent(customPalette.secondary));
-    } else {
-      root.style.removeProperty('--on-accent');
-    }
-  }, [appearance, colorPalette, customPalette]);
+    if (!isAuthenticated) return;
+
+    getCachedCosmetics().then((res) => {
+      if (!res) return;
+      // The Steam-style profile scene is the app-wide design language. A new
+      // device has no persisted copy, so reconcile it from the server before
+      // any route paints its themed surfaces.
+      const equippedProfileTheme = res.equipped?.profileTheme ?? 'none';
+      const equippedProfileConfig = res.equipped?.profileThemeConfig ?? null;
+      const equippedPaletteMode = res.equipped?.paletteMode === 'theme' ? 'theme' : 'palette';
+      const themeState = useThemeStore.getState();
+      if (
+        themeState.profileTheme !== equippedProfileTheme ||
+        JSON.stringify(themeState.profileThemeConfig) !== JSON.stringify(equippedProfileConfig)
+      ) {
+        themeState.setProfileTheme(equippedProfileTheme, equippedProfileConfig);
+      }
+      if (themeState.paletteMode !== equippedPaletteMode) {
+        themeState.setPaletteMode(equippedPaletteMode);
+      }
+      // Adopt the equipped exclusive theme as the active palette only in strict
+      // mode. In `palette` mode the user's choice stays untouched.
+      const equippedGlobal = res.equipped?.globalTheme ?? null;
+      if (
+        equippedPaletteMode === 'theme' &&
+        equippedGlobal &&
+        equippedGlobal in EXCLUSIVE_PALETTES &&
+        themeState.colorPalette !== equippedGlobal
+      ) {
+        themeState.setColorPalette(equippedGlobal as ColorPalette);
+      }
+    });
+  }, [isAuthenticated]);
 
   // Safety valve so an aborted/failed navigation never traps the UI on a skeleton
   useEffect(() => {
@@ -202,13 +230,20 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [isShowingPendingSkeleton, navState.pendingHref]);
 
   // Prefetch primary navigation tabs for snappier mobile/tablet transitions (prod only)
+  // Only prefetch adjacent routes in nav order to reduce bandwidth
   useEffect(() => {
     if (process.env.NODE_ENV === 'development') return;
     if (!isAuthenticated || !onboardingCompleted) return;
-    ['/dashboard', '/nutrition', '/fitness', '/profile'].forEach((route) => {
-      router.prefetch(route);
+
+    const navOrder = ['/dashboard', '/calendar', '/nutrition', '/fitness', '/squad', '/profile', '/settings'];
+    const currentIndex = navOrder.indexOf(pathname);
+    if (currentIndex === -1) return;
+
+    const toPrefetch = navOrder.slice(Math.max(0, currentIndex - 1), currentIndex + 2);
+    toPrefetch.forEach((route) => {
+      if (route !== pathname) router.prefetch(route);
     });
-  }, [isAuthenticated, onboardingCompleted, router]);
+  }, [isAuthenticated, onboardingCompleted, pathname, router]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -283,6 +318,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <MotionConfig reducedMotion="user">
+    <AppThemeSync sceneScope={paletteMode === 'theme' ? 'global' : 'profile'} />
     <div className="app-shell min-h-dvh flex flex-col overflow-x-clip">
       <a
         href="#main-content"
@@ -421,6 +457,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {isAuthenticated && isLogMealModalOpen && <LogMealModal isOpen={isLogMealModalOpen} onClose={() => { useUIStore.getState().closeLogMealModal(); }} date={getLocalDateString()} onSaved={() => { }} />}
       {isAuthenticated && isLogWorkoutModalOpen && <LogWorkoutModal isOpen={isLogWorkoutModalOpen} quickLog={isQuickLogWorkout} onClose={() => { useUIStore.getState().closeLogWorkoutModal(); }} date={getLocalDateString()} onSaved={() => { }} />}
       {isAuthenticated && isLogWeightModalOpen && <LogWeightModal isOpen={isLogWeightModalOpen} onClose={closeLogWeightModal} date={getLocalDateString()} />}
+      {isAuthenticated && onboardingCompleted && previewPalette && (
+        <GlobalThemePreviewBar palette={previewPalette} />
+      )}
+
       {isAuthenticated && onboardingCompleted && (
         <>
           <LiveWorkoutOverlay />

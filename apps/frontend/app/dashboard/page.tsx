@@ -1002,7 +1002,6 @@ export default function Dashboard() {
               setQuickAddingSteps(true);
               try {
                 await logStepsOptimistic({ date: todayStr, steps: amount, mode: 'add' });
-                toast.success(`+${amount.toLocaleString('es-AR')} pasos`);
               } catch {
                 toast.error('No se pudieron sumar los pasos');
               } finally {

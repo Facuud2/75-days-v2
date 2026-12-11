@@ -103,6 +103,9 @@ async function setupCosmeticsMockState(page: Page, opts: MockCosmeticsOptions = 
       globalTheme: opts.equipped?.globalTheme ?? null,
       title: opts.equipped?.title ?? null,
       pinnedAchievementCodes: [...(opts.equipped?.pinnedAchievementCodes ?? [])],
+      profileTheme: 'none',
+      profileThemeConfig: null,
+      paletteMode: 'palette',
     },
     unlockedAchievements: [
       { code: 'first_day', title: 'Primer Paso', icon: 'footprints', tier: 'bronze', category: 'challenge' },
@@ -163,6 +166,9 @@ async function setupCosmeticsMockState(page: Page, opts: MockCosmeticsOptions = 
     if ('banner' in body) state.equipped.banner = (body.banner as string | null) ?? 'none';
     if ('globalTheme' in body) state.equipped.globalTheme = (body.globalTheme as string | null) ?? null;
     if ('title' in body) state.equipped.title = (body.title as string | null) ?? null;
+    if (body.paletteMode === 'theme' || body.paletteMode === 'palette') {
+      state.equipped.paletteMode = body.paletteMode;
+    }
     if (Array.isArray(body.pinnedAchievementCodes)) {
       state.equipped.pinnedAchievementCodes = body.pinnedAchievementCodes as string[];
     }
@@ -284,6 +290,11 @@ async function setupCosmeticsMockState(page: Page, opts: MockCosmeticsOptions = 
   return { state, equipCalls };
 }
 
+/** Settings mounts its sections progressively on mobile, so wait for the grid. */
+async function openAppearanceSection(page: Page) {
+  await expect(page.getByRole('heading', { name: 'Paleta de colores' })).toBeVisible();
+}
+
 test.describe('Cosmetics E2E — Mobile (360x740)', () => {
   test.use({
     viewport: MOBILE_VIEWPORT,
@@ -318,14 +329,16 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
     await expect(dialog.getByText('400 pts')).toBeVisible();
     await expect(dialog.getByText('Nivel 4')).toBeVisible();
 
-    // Recorrer las 7 pestañas sin overflow horizontal
+    // Recorrer las 7 categorías desde el selector compacto, sin overflow horizontal
     for (const tabName of ['Marcos', 'Temas', 'Colores', 'Acabados', 'Portadas', 'Títulos', 'Vitrina']) {
-      await dialog.getByRole('button', { name: tabName, exact: true }).click();
+      await dialog.getByRole('button', { name: /Sección de tienda/ }).click();
+      await dialog.getByRole('option', { name: tabName, exact: true }).click();
       await expectNoHorizontalOverflow(page, `tab-${tabName}`);
     }
 
     // Volver a Marcos, previsualizar y comprar Pulso Ardiente (120 pts)
-    await dialog.getByRole('button', { name: 'Marcos', exact: true }).click();
+    await dialog.getByRole('button', { name: /Sección de tienda/ }).click();
+    await dialog.getByRole('option', { name: 'Marcos', exact: true }).click();
     await dialog.getByText('Pulso Ardiente').click();
     const emberBuyBtn = dialog
       .locator('div', { hasText: 'Pulso Ardiente' })
@@ -350,7 +363,8 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
     }
 
     // Ir a Títulos: comprar, auto-equipar y quitar "Disciplina Diaria"
-    await dialog.getByRole('button', { name: 'Títulos', exact: true }).click();
+    await dialog.getByRole('button', { name: /Sección de tienda/ }).click();
+    await dialog.getByRole('option', { name: 'Títulos', exact: true }).click();
     const buyTitleBtn = dialog
       .locator('div', { hasText: 'Disciplina Diaria' })
       .getByRole('button', { name: /100 pts/i })
@@ -362,7 +376,8 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
     await expect(dialog.getByRole('button', { name: 'Equipar' }).first()).toBeVisible();
 
     // Ir a Vitrina: desfijar el pin legacy ("Primer Paso"), luego fijar 3 y bloquear el 4to
-    await dialog.getByRole('button', { name: 'Vitrina', exact: true }).click();
+    await dialog.getByRole('button', { name: /Sección de tienda/ }).click();
+    await dialog.getByRole('option', { name: 'Vitrina', exact: true }).click();
     await expect(dialog.getByText('(1/3)')).toBeVisible();
     await dialog.getByRole('button', { name: /Primer Paso/i }).click();
     await expect(dialog.getByText('(0/3)')).toBeVisible();
@@ -376,7 +391,49 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
     await expect(page.getByText(/Podés fijar hasta 3 insignias/i)).toBeVisible();
   });
 
-  test('AppearanceSection en Ajustes: tema exclusivo, redirect si bloqueado y reset al volver a paleta base', async ({
+  test('CustomizeProfileSheet: dropdown de categorías cierra al seleccionar y al pulsar fuera', async ({
+    page,
+  }) => {
+    await suppressNextDevTools(page);
+    await seedMobileSession(page, { appearance: 'dark', palette: 'pink-neon' });
+    await mockSessionApis(page);
+    const { equipCalls } = await setupCosmeticsMockState(page, {
+      level: 4,
+      cosmeticPoints: 400,
+      planTier: 'basico',
+      equipped: {
+        avatarFrame: 'neon-ring',
+        cardFinish: 'matte',
+        banner: 'none',
+        globalTheme: null,
+        title: null,
+        pinnedAchievementCodes: [],
+      },
+    });
+
+    await page.goto('/profile?customize=avatarFrame');
+    const dialog = page.getByRole('dialog', { name: /Personalizar perfil y Tienda/i });
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+
+    const trigger = dialog.getByRole('button', { name: /Sección de tienda/ });
+    const callsBefore = equipCalls.length;
+
+    // Seleccionar una categoría debe cerrar el dropdown y actualizar el disparador.
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await dialog.getByRole('option', { name: 'Temas', exact: true }).click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toContainText('Temas');
+
+    // Un clic fuera debe cerrar el dropdown sin activar la tarjeta subyacente.
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await dialog.getByText('400 pts').click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(equipCalls.length).toBe(callsBefore);
+  });
+
+  test('AppearanceSection en Ajustes: temas exclusivos fusionados en la paleta, redirect si bloqueado y reset al volver a paleta base', async ({
     page,
   }) => {
     await suppressNextDevTools(page);
@@ -390,25 +447,77 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
     });
 
     await page.goto('/settings');
-    await expect(page.getByText('Temas exclusivos')).toBeVisible();
+    await openAppearanceSection(page);
+    // Exclusives now live inside the colour palette grid, not a separate section
+    await expect(page.getByRole('heading', { name: 'Paleta de colores' })).toBeVisible();
+    await expect(page.getByText('Temas exclusivos')).toHaveCount(0);
+    await expect(page.getByText('Personalizar colores')).toHaveCount(0);
     await expectNoHorizontalOverflow(page, 'settings-exclusive-themes');
 
-    // Activar tema exclusivo desbloqueado
-    await page.getByRole('button', { name: /Atardecer de Pista/i }).click();
+    // Activar tema exclusivo desbloqueado (siempre en modo "Mi paleta")
+    await page.getByRole('button', { name: 'Atardecer de Pista', exact: true }).click();
     await expect
       .poll(async () => page.evaluate(() => document.documentElement.getAttribute('data-palette')))
       .toBe('track-sunset');
 
     // Volver a Pink Neon debe enviar globalTheme: null al backend
-    await page.getByRole('button', { name: /Pink Neon/i }).click();
+    await page.getByRole('button', { name: 'Pink Neon', exact: true }).click();
     await expect
       .poll(async () => page.evaluate(() => document.documentElement.getAttribute('data-palette')))
       .toBe('pink-neon');
     expect(equipCalls.some((c) => c.globalTheme === null)).toBe(true);
 
     // Clic en tema bloqueado comprable (Ciber-Pulso) redirige a /profile?customize=globalTheme
-    await page.getByRole('button', { name: /Ciber-Pulso/i }).click();
+    await page.getByRole('button', { name: /Ciber-Pulso/i }).dispatchEvent('click');
     await expect(page).toHaveURL(/\/profile/, { timeout: 15_000 });
+  });
+
+  test('AppearanceSection: modo estricto bloquea las paletas base y persiste la política', async ({
+    page,
+  }) => {
+    await suppressNextDevTools(page);
+    await seedMobileSession(page, { appearance: 'dark', palette: 'track-sunset' as never });
+    await mockSessionApis(page);
+    const { equipCalls } = await setupCosmeticsMockState(page, {
+      level: 8,
+      planTier: 'basico',
+      // Strict mode always shows the equipped theme's palette, so the tile must
+      // look equipped (unlocked + owned) or it renders as a locked shop item.
+      ownedIds: ['track-sunset'],
+      unlockedIds: ['track-sunset'],
+      equipped: {
+        avatarFrame: 'neon-ring',
+        cardFinish: 'matte',
+        banner: 'none',
+        globalTheme: 'track-sunset',
+        title: null,
+        pinnedAchievementCodes: [],
+      },
+    });
+
+    await page.goto('/settings');
+    await openAppearanceSection(page);
+    await expect(page.getByRole('heading', { name: 'Paleta de colores' })).toBeVisible();
+
+    // Activar el modo estricto: las paletas base quedan bloqueadas
+    await page.getByRole('radio', { name: /Tema estricto/i }).click();
+    await expect.poll(async () => equipCalls.some((c) => c.paletteMode === 'theme')).toBe(true);
+    await expect(page.getByText(/Paleta del tema equipado/i)).toBeVisible();
+
+    // Tocar Pink Neon bloqueada no cambia la paleta. El tile está `aria-disabled`
+    // (bloqueado, no inerte), así que se dispara el click sin esperar "enabled".
+    await page.getByRole('button', { name: 'Pink Neon', exact: true }).dispatchEvent('click');
+    await expect
+      .poll(async () => page.evaluate(() => document.documentElement.getAttribute('data-palette')))
+      .toBe('track-sunset');
+
+    // Volver a "Mi paleta" desbloquea las paletas base
+    await page.getByRole('radio', { name: /Mi paleta/i }).click();
+    await expect.poll(async () => equipCalls.some((c) => c.paletteMode === 'palette')).toBe(true);
+    await page.getByRole('button', { name: 'Pink Neon', exact: true }).click();
+    await expect
+      .poll(async () => page.evaluate(() => document.documentElement.getAttribute('data-palette')))
+      .toBe('pink-neon');
   });
 
   test('ShareProgressModal renderiza tarjeta con cosméticos equipados sin errores', async ({ page }) => {
