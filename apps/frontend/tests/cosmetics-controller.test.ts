@@ -458,4 +458,40 @@ describe('cosmeticsController', () => {
     await equipCosmetics(makeReq({ profileTheme: 'obsidian-tribal' }), res403);
     expect(res403.statusCode).toBe(403);
   });
+
+  it('getUserCosmetics selecciona paletteMode en Prisma y preserva paletteMode="theme"', async () => {
+    const userFindUnique = vi.fn().mockImplementation(async ({ select }: any) => ({
+      id: 'u-1',
+      totalXp: 100,
+      cosmeticPoints: 100,
+      level: 2,
+      planTier: 'basico',
+      equippedAvatarFrame: 'none',
+      equippedCardFinish: 'matte',
+      equippedBanner: 'none',
+      equippedTheme: null,
+      equippedTitle: null,
+      equippedProfileTheme: 'none',
+      profileThemeConfig: null,
+      ...(select?.paletteMode ? { paletteMode: 'theme' } : {}),
+      pinnedAchievementCodes: [],
+    }));
+
+    vi.spyOn(dbMod, 'getCorePrisma').mockReturnValue({
+      user: { findUnique: userFindUnique, update: vi.fn() },
+      userCosmetic: { findMany: vi.fn().mockResolvedValue([]) },
+      achievement: { findMany: vi.fn().mockResolvedValue([]) },
+    } as any);
+
+    const res = createMockRes();
+    await getUserCosmetics(makeReq(), res);
+
+    expect(res.statusCode).toBe(200);
+    expect(userFindUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ paletteMode: true }),
+      })
+    );
+    expect(res.body.equipped.paletteMode).toBe('theme');
+  });
 });

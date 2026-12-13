@@ -40,6 +40,7 @@ async function loadUserCosmeticContext(prisma: any, userId: string) {
         equippedTitle: true,
         equippedProfileTheme: true,
         profileThemeConfig: true,
+        paletteMode: true,
         pinnedAchievementCodes: true,
       },
     }),
