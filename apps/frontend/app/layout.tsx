@@ -79,7 +79,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AuthGuard>
           <AppLayout>{children}</AppLayout>
         </AuthGuard>
-        <StackedToaster />
+        <StackedToaster
+          toastOptions={{
+            duration: 2400,
+            success: { duration: 2200 },
+            error: { duration: 3200 },
+            blank: { duration: 2400 },
+          }}
+        />
       </body>
     </html>
   );

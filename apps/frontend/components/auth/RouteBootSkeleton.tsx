@@ -33,7 +33,7 @@ function AuthBootSkeleton() {
       aria-label="Cargando"
       className="auth-viewport flex min-h-dvh items-center justify-center px-4 py-8"
     >
-      <div className="w-full max-w-md space-y-5 rounded-3xl border border-white/10 bg-[var(--surface-card)] p-6 sm:p-8">
+      <div className="w-full max-w-md space-y-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 sm:p-8">
         <div className="space-y-2">
           <div className="pv2-skeleton h-6 w-36" />
           <div className="pv2-skeleton h-4 w-56" />

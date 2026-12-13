@@ -14,7 +14,7 @@ export default function SquadSkeleton() {
       {/* Header */}
       <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3">
         <div className="flex min-h-11 items-center justify-between gap-3">
-          <div className="h-7 w-32 rounded-lg bg-[var(--surface-card)]" />
+          <div className="h-7 w-32 rounded-lg bg-[var(--surface-raised)]" />
           <div className="flex gap-1">
             <div className="h-10 w-10 rounded-xl bg-[var(--surface-raised)]" />
             <div className="h-10 w-10 rounded-xl bg-[var(--surface-raised)]" />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Loader2, Minus, Plus, Sparkles, Star } from 'lucide-react';
 import { devService } from '@/lib/api/dev';
 
@@ -73,12 +73,6 @@ export default function DevProgressionPanel({ onUpdated, visible = true, showNot
           <span className="text-[10px] text-white/80">Notificaciones</span>
         </label>
       </div>
-
-      {busy ? (
-        <div className="mb-2">
-          <Loader2 className="size-4 animate-spin text-violet-300" />
-        </div>
-      ) : null}
 
       <div className="grid grid-cols-2 gap-2">
         {control('points', 'Puntos', Star)}
