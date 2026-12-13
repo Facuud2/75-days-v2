@@ -39,6 +39,7 @@ export function SegmentedControl<T extends string>({
       {/* Sliding active pill */}
       <span
         aria-hidden="true"
+        data-theme-plain=""
         className="pointer-events-none absolute top-1 bottom-1 left-1 rounded-[9px] bg-[var(--surface-card)] shadow-sm border border-[var(--border-subtle)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
         style={{
           width: `calc((100% - 8px) / ${options.length})`,

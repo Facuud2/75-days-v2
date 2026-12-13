@@ -6,6 +6,7 @@ import { Sparkles, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useUIStore } from '@/store/useUIStore';
 import { useActiveWorkoutStore } from '@/store/useActiveWorkoutStore';
+import { useThemePreviewStore } from '@/store/useThemePreviewStore';
 import {
   clampFloatingPosition,
   FLOATING_AI_BUTTON_SIZE,
@@ -64,8 +65,14 @@ export default function FloatingAssistantButton() {
 
   const isWorkoutActive = useActiveWorkoutStore((s) => s.isActive);
   const isWorkoutMinimized = useActiveWorkoutStore((s) => s.isMinimized);
+  const previewPalette = useThemePreviewStore((s) => s.previewPalette);
+  const previewProfileTheme = useThemePreviewStore((s) => s.previewProfileTheme);
   const isWorkoutExpanded = isWorkoutActive && !isWorkoutMinimized;
   const hasMinimizedWorkout = isWorkoutActive && isWorkoutMinimized;
+  const hasGlobalPreviewBar = Boolean(
+    previewPalette ||
+      (previewProfileTheme && previewProfileTheme !== 'none' && pathname !== '/profile')
+  );
 
   const isHidden =
     pathname === '/onboarding' || isWorkoutExpanded || isBlockingModalOpen;
@@ -250,7 +257,7 @@ export default function FloatingAssistantButton() {
     toggleAiAssistant();
   };
 
-  const positionClasses = getCornerClasses(corner, hasMinimizedWorkout);
+  const positionClasses = getCornerClasses(corner, hasMinimizedWorkout || hasGlobalPreviewBar);
 
   return (
     <AnimatePresence>
