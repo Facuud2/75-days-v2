@@ -14,8 +14,6 @@ import {
   Lock,
   Palette,
   Pin,
-  RotateCcw,
-  Save,
   Sparkles,
   Tag,
 } from 'lucide-react';
@@ -23,7 +21,6 @@ import toast from 'react-hot-toast';
 import BottomSheet from './BottomSheet';
 import AvatarFrame from './AvatarFrame';
 import ProfileBannerArt from './ProfileBannerArt';
-import ProfileThemeIntensityPicker from './ProfileThemeIntensityPicker';
 import { getAchievementIcon } from './AchievementIcon';
 import { userService, type UserCosmeticsResponse } from '@/lib/api/users';
 import {
@@ -37,7 +34,6 @@ import {
   type ProfileAvatarFrame,
   type ProfileBannerId,
   type ProfileCardFinish,
-  type ProfileThemeConfig,
   type ProfileThemeId,
 } from '@/lib/utils/cosmeticsCatalog';
 import {
@@ -146,30 +142,6 @@ export default function CustomizeProfileSheet({
     [cosmeticsState?.equipped]
   );
 
-  const equippedThemeDef = useMemo(
-    () => getProfileThemeById(equipped.profileTheme),
-    [equipped.profileTheme]
-  );
-
-  const [draftConfig, setDraftConfig] = useState<ProfileThemeConfig>(() => {
-    if (equipped.profileThemeConfig) return { ...equipped.profileThemeConfig };
-    return getDefaultCustomForTheme(
-      equipped.profileTheme === 'none' ? 'default-flat' : equipped.profileTheme
-    );
-  });
-
-  useEffect(() => {
-    if (equipped.profileTheme === 'none') return;
-    if (equipped.profileThemeConfig) {
-      setDraftConfig({ ...equipped.profileThemeConfig });
-    } else {
-      setDraftConfig(getDefaultCustomForTheme(equipped.profileTheme));
-    }
-  }, [equipped.profileTheme, equipped.profileThemeConfig]);
-
-  // El ajuste fino arranca cerrado: la decisión principal es el nivel.
-  const [fineTuningOpen, setFineTuningOpen] = useState(false);
-
   const unlockCtx = useMemo(
     () => ({
       level: cosmeticsState?.level ?? 1,
@@ -212,23 +184,10 @@ export default function CustomizeProfileSheet({
     [previewEquipped.profileTheme]
   );
 
-  const activeCustomThemeId: ProfileThemeId =
-    previewItem?.category === 'profileTheme'
-      ? (previewItem.id as ProfileThemeId)
-      : equipped.profileTheme;
-
-  const activeCustomThemeDef = useMemo(
-    () => getProfileThemeById(activeCustomThemeId),
-    [activeCustomThemeId]
+  const previewThemeConfig = useMemo(
+    () => (previewThemeDef ? { ...previewThemeDef.defaultCustom } : null),
+    [previewThemeDef]
   );
-
-  const previewThemeConfig = useMemo<ProfileThemeConfig | null>(() => {
-    if (!previewThemeDef) return null;
-    if (previewThemeDef.id === activeCustomThemeId) {
-      return draftConfig;
-    }
-    return { ...previewThemeDef.defaultCustom };
-  }, [previewThemeDef, activeCustomThemeId, draftConfig]);
 
   // The global preview bar lives outside this sheet, so exiting from it must
   // also drop the local selection; otherwise the card stays highlighted and
@@ -344,12 +303,7 @@ export default function CustomizeProfileSheet({
         return;
       }
       const themeId = item.id as Exclude<ProfileThemeId, 'none'>;
-      const targetConfig =
-        themeId === equipped.profileTheme && equipped.profileThemeConfig
-          ? { ...equipped.profileThemeConfig }
-          : getDefaultCustomForTheme(themeId);
-      setDraftConfig(targetConfig);
-      setProfileThemePreview(themeId, targetConfig);
+      setProfileThemePreview(themeId, getDefaultCustomForTheme(themeId));
     }
   };
 
@@ -528,28 +482,6 @@ export default function CustomizeProfileSheet({
     } finally {
       setBusyId(null);
     }
-  };
-
-  const handleSaveThemeConfig = async () => {
-    if (busyId || equipped.profileTheme === 'none') return;
-    setBusyId('save-theme-config');
-    try {
-      const updated = await userService.equipCosmetics({
-        profileTheme: equipped.profileTheme,
-        profileThemeConfig: draftConfig,
-      });
-      onCosmeticsUpdated(updated);
-      toast.success('Ajustes del tema guardados.');
-    } catch (error: any) {
-      toast.error(error?.message || 'No pudimos guardar los ajustes del tema.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleResetThemeConfig = () => {
-    if (!activeCustomThemeDef) return;
-    setDraftConfig({ ...activeCustomThemeDef.defaultCustom });
   };
 
   const finishClass =
@@ -833,95 +765,6 @@ export default function CustomizeProfileSheet({
               </button>
             ) : null}
 
-            {activeTab === 'profileTheme' &&
-            activeCustomThemeId !== 'none' &&
-            activeCustomThemeDef ? (
-              <div
-                className="space-y-3 rounded-2xl border p-3.5"
-                style={{
-                  backgroundColor: 'var(--surface-inset)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                      {activeCustomThemeDef.name}
-                    </p>
-                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {activeCustomThemeId !== equipped.profileTheme
-                        ? 'Vista previa local — solo vos podés verlo'
-                        : 'Tu tema equipado'}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={busyId !== null}
-                      onClick={handleResetThemeConfig}
-                      aria-label="Restaurar el tema a su diseño original"
-                      className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                      style={{
-                        backgroundColor: 'var(--surface-card)',
-                        borderColor: 'var(--border-subtle)',
-                        color: 'var(--text-secondary)',
-                      }}
-                    >
-                      <RotateCcw size={12} aria-hidden="true" />
-                      Restaurar
-                    </button>
-                    {activeCustomThemeId !== equipped.profileTheme ? (
-                      onStartThemePreview ? (
-                        <button
-                          type="button"
-                          disabled={busyId !== null}
-                          onClick={() =>
-                            onStartThemePreview({
-                              themeId: activeCustomThemeId as Exclude<ProfileThemeId, 'none'>,
-                              config: draftConfig,
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                          style={{
-                            backgroundColor: 'var(--accent-fill)',
-                            color: 'var(--on-accent)',
-                          }}
-                        >
-                          <Eye size={13} aria-hidden="true" />
-                          Probar en mi perfil
-                        </button>
-                      ) : null
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={busyId !== null}
-                        onClick={() => void handleSaveThemeConfig()}
-                        className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                        style={{
-                          backgroundColor: 'var(--accent-fill)',
-                          color: 'var(--on-accent)',
-                        }}
-                      >
-                        <Save size={12} aria-hidden="true" />
-                        {busyId === 'save-theme-config' ? 'Guardando...' : 'Guardar ajustes'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <ProfileThemeIntensityPicker
-                  baseConfig={activeCustomThemeDef.defaultCustom}
-                  config={draftConfig}
-                  labels={activeCustomThemeDef.customLabels}
-                  onChange={setDraftConfig}
-                  onReset={() => setDraftConfig({ ...activeCustomThemeDef.defaultCustom })}
-                  disabled={busyId !== null}
-                  fineTuningOpen={fineTuningOpen}
-                  onToggleFineTuning={() => setFineTuningOpen((open) => !open)}
-                />
-              </div>
-            ) : null}
-
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {categoryItems.map((item) => {
                 const unlocked = isCosmeticUnlocked(item, unlockCtx);
@@ -1015,13 +858,10 @@ export default function CustomizeProfileSheet({
                             onClick={(e) => {
                               e.stopPropagation();
                               const themeId = item.id as Exclude<ProfileThemeId, 'none'>;
-                              const targetConfig =
-                                themeId === equipped.profileTheme && equipped.profileThemeConfig
-                                  ? { ...equipped.profileThemeConfig }
-                                  : themeId === activeCustomThemeId
-                                    ? draftConfig
-                                    : getDefaultCustomForTheme(themeId);
-                              onStartThemePreview({ themeId, config: targetConfig });
+                              onStartThemePreview({
+                                themeId,
+                                config: getDefaultCustomForTheme(themeId),
+                              });
                             }}
                             title="Probar tema en tu perfil"
                             className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors hover:opacity-90"

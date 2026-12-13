@@ -1,14 +1,12 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   Check,
   Coins,
   Crown,
   Eye,
   Lock,
-  RotateCcw,
-  SlidersHorizontal,
   Store,
   X,
 } from 'lucide-react';
@@ -36,7 +34,7 @@ interface ProfileThemePreviewBarProps {
   fallbackPlanTier: PlanTier;
   fallbackPoints: number;
   busy?: boolean;
-  onChangeConfig: (next: ProfileThemeConfig) => void;
+  onChangeConfig?: (next: ProfileThemeConfig) => void;
   onEquip: (preview: ProfileThemePreviewState) => Promise<void> | void;
   onPurchaseAndEquip: (preview: ProfileThemePreviewState) => Promise<void> | void;
   onOpenUpgrade: (requiredTier?: PlanTier) => void;
@@ -51,15 +49,12 @@ export default function ProfileThemePreviewBar({
   fallbackPlanTier,
   fallbackPoints,
   busy = false,
-  onChangeConfig,
   onEquip,
   onPurchaseAndEquip,
   onOpenUpgrade,
   onOpenStore,
   onExit,
 }: ProfileThemePreviewBarProps) {
-  const [isAdjustOpen, setIsAdjustOpen] = useState(false);
-
   const themeDef = useMemo(
     () => getProfileThemeById(preview.themeId),
     [preview.themeId],
@@ -103,43 +98,6 @@ export default function ProfileThemePreviewBar({
     Boolean(catalogItem?.requiredTier) &&
     !isTierAtLeast(unlockCtx.planTier, catalogItem!.requiredTier!);
 
-  const sliderFields: Array<{
-    key: keyof Omit<ProfileThemeConfig, 'ornaments'>;
-    label: string;
-  }> = [
-    {
-      key: 'cardDepth',
-      label: themeDef?.customLabels.cardDepth ?? 'Profundidad de tarjeta',
-    },
-    {
-      key: 'atmosphere',
-      label: themeDef?.customLabels.atmosphere ?? 'Atmósfera',
-    },
-    {
-      key: 'glow',
-      label: themeDef?.customLabels.glow ?? 'Brillo',
-    },
-    {
-      key: 'toneShift',
-      label: themeDef?.customLabels.toneShift ?? 'Balance cromático',
-    },
-  ];
-
-  const handleSliderChange = (
-    key: keyof Omit<ProfileThemeConfig, 'ornaments'>,
-    value: number,
-  ) => {
-    onChangeConfig({
-      ...preview.config,
-      [key]: value,
-    });
-  };
-
-  const handleReset = () => {
-    if (!themeDef) return;
-    onChangeConfig({ ...themeDef.defaultCustom });
-  };
-
   const displayName = themeDef?.name ?? catalogItem?.name ?? preview.themeId;
 
   return (
@@ -148,89 +106,6 @@ export default function ProfileThemePreviewBar({
       role="region"
       aria-label={`Vista previa de tema ${displayName}`}
     >
-      {/* Popover compacto de ajustes sobre la barra */}
-      {isAdjustOpen ? (
-        <div
-          className="mb-2.5 rounded-2xl border p-4 shadow-2xl backdrop-blur-md"
-          style={{
-            backgroundColor: 'color-mix(in srgb, var(--surface-card) 94%, transparent)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)',
-          }}
-        >
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[var(--text-primary)]">
-              Ajustar vista previa · {displayName}
-            </span>
-            <button
-              type="button"
-              onClick={handleReset}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-control)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-            >
-              <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
-              Restaurar
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {sliderFields.map(({ key, label }) => (
-              <div key={key}>
-                <div className="mb-1 flex items-center justify-between text-[11px]">
-                  <label htmlFor={`preview-slider-${key}`} className="text-[var(--text-secondary)]">
-                    {label}
-                  </label>
-                  <span className="pv2-num text-[var(--text-muted)]">
-                    {preview.config[key]}%
-                  </span>
-                </div>
-                <input
-                  id={`preview-slider-${key}`}
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={preview.config[key]}
-                  onChange={(e) =>
-                    handleSliderChange(key, Number(e.target.value))
-                  }
-                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--progress-track)] accent-[var(--accent-fill)]"
-                />
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-3 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
-            <span className="text-xs text-[var(--text-secondary)]">
-              Ornamentos laterales y marco de avatar
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={preview.config.ornaments}
-              onClick={() =>
-                onChangeConfig({
-                  ...preview.config,
-                  ornaments: !preview.config.ornaments,
-                })
-              }
-              className={`relative inline-flex h-5 w-10 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
-                preview.config.ornaments
-                  ? 'border-[var(--accent-fill)] bg-[var(--accent-fill)]'
-                  : 'border-[var(--border-control)] bg-[var(--surface-inset)]'
-              }`}
-              aria-label="Alternar ornamentos de la vista previa"
-            >
-              <span
-                className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform ${
-                  preview.config.ornaments
-                    ? 'translate-x-5 bg-[var(--on-accent)]'
-                    : 'translate-x-1 bg-[var(--text-muted)]'
-                }`}
-              />
-            </button>
-          </div>
-        </div>
-      ) : null}
-
       {/* Barra flotante principal */}
       <div
         className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2.5 shadow-2xl backdrop-blur-md sm:flex-nowrap sm:px-4"
@@ -253,20 +128,6 @@ export default function ProfileThemePreviewBar({
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <button
-            type="button"
-            onClick={() => setIsAdjustOpen((prev) => !prev)}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
-              isAdjustOpen
-                ? 'border-[var(--border-control)] bg-[var(--surface-inset)] text-[var(--text-primary)]'
-                : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-secondary)] hover:border-[var(--border-control)] hover:text-[var(--text-primary)]'
-            }`}
-            aria-expanded={isAdjustOpen}
-          >
-            <SlidersHorizontal size={13} strokeWidth={2} aria-hidden="true" />
-            <span>Ajustar</span>
-          </button>
-
           {unlocked ? (
             <button
               type="button"

@@ -6,8 +6,6 @@ import {
   Check,
   Monitor,
   Moon,
-  RotateCcw,
-  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Sun,
@@ -25,7 +23,6 @@ import {
 } from '@/lib/themes/profileThemes';
 import type {
   ProfileThemeAppearance,
-  ProfileThemeCustomState,
   SteamProfileThemeId,
 } from '@/lib/themes/profileThemeTypes';
 import type { RewardRarity } from '@/lib/utils/progression';
@@ -104,17 +101,6 @@ function ProfileThemesLabContent() {
   const [selectedId, setSelectedId] = useState<SteamProfileThemeId>(() =>
     resolveThemeId(queryTheme),
   );
-  const [customByTheme, setCustomByTheme] = useState<
-    Record<SteamProfileThemeId, ProfileThemeCustomState>
-  >(() => ({
-    'default-flat': getDefaultCustomForTheme('default-flat'),
-    'synthwave-grid': getDefaultCustomForTheme('synthwave-grid'),
-    'obsidian-tribal': getDefaultCustomForTheme('obsidian-tribal'),
-    'neotokyo-kitsune': getDefaultCustomForTheme('neotokyo-kitsune'),
-    'candlelit-occult': getDefaultCustomForTheme('candlelit-occult'),
-    'vice-sunset': getDefaultCustomForTheme('vice-sunset'),
-    'chromatic-glitch': getDefaultCustomForTheme('chromatic-glitch'),
-  }));
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
 
   const [prevQueryTheme, setPrevQueryTheme] = useState(queryTheme);
@@ -130,7 +116,10 @@ function ProfileThemesLabContent() {
     [selectedId],
   );
   const activeMeta = activeTheme ?? BASELINE_FLAT_THEME_META;
-  const activeCustom = customByTheme[selectedId];
+  const activeCustom = useMemo(
+    () => getDefaultCustomForTheme(selectedId),
+    [selectedId],
+  );
 
   const handleSelectTheme = (id: SteamProfileThemeId) => {
     setSelectedId(id);
@@ -139,36 +128,6 @@ function ProfileThemesLabContent() {
       url.searchParams.set('theme', id);
       window.history.replaceState({}, '', url.toString());
     }
-  };
-
-  const updateSlider = (
-    key: keyof Omit<ProfileThemeCustomState, 'ornaments'>,
-    value: number,
-  ) => {
-    setCustomByTheme((prev) => ({
-      ...prev,
-      [selectedId]: {
-        ...prev[selectedId],
-        [key]: value,
-      },
-    }));
-  };
-
-  const toggleOrnaments = () => {
-    setCustomByTheme((prev) => ({
-      ...prev,
-      [selectedId]: {
-        ...prev[selectedId],
-        ornaments: !prev[selectedId].ornaments,
-      },
-    }));
-  };
-
-  const resetActiveCustom = () => {
-    setCustomByTheme((prev) => ({
-      ...prev,
-      [selectedId]: getDefaultCustomForTheme(selectedId),
-    }));
   };
 
   if (isCleanMode) {
@@ -186,15 +145,6 @@ function ProfileThemesLabContent() {
   }
 
   const allOptions = [BASELINE_FLAT_THEME_META, ...PROFILE_THEMES];
-  const sliderFields: Array<{
-    key: keyof Omit<ProfileThemeCustomState, 'ornaments'>;
-    label: string;
-  }> = [
-    { key: 'cardDepth', label: activeMeta.customLabels.cardDepth },
-    { key: 'atmosphere', label: activeMeta.customLabels.atmosphere },
-    { key: 'glow', label: activeMeta.customLabels.glow },
-    { key: 'toneShift', label: activeMeta.customLabels.toneShift },
-  ];
 
   return (
     <main className="min-h-screen bg-[var(--surface-page)] text-[var(--text-primary)]">
@@ -357,96 +307,8 @@ function ProfileThemesLabContent() {
             />
           </section>
 
-          {/* Panel lateral: Customizer + Breakdown */}
+          {/* Panel lateral: Breakdown */}
           <aside className="flex flex-col gap-5">
-            {/* Live Customizer */}
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                  <SlidersHorizontal size={15} strokeWidth={1.8} aria-hidden="true" />
-                  Personalización en vivo
-                </h2>
-                <button
-                  type="button"
-                  onClick={resetActiveCustom}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-control)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                >
-                  <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
-                  Reset
-                </button>
-              </div>
-
-              <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
-                {activeMeta.description}
-              </p>
-
-              <div className="mt-5 space-y-4">
-                {sliderFields.map(({ key, label }) => {
-                  const val = activeCustom[key];
-                  const disabled = selectedId === 'default-flat';
-                  return (
-                    <div key={key}>
-                      <div className="mb-1.5 flex items-center justify-between text-xs">
-                        <label
-                          htmlFor={`slider-${key}`}
-                          className={
-                            disabled
-                              ? 'text-[var(--text-muted)]'
-                              : 'font-medium text-[var(--text-primary)]'
-                          }
-                        >
-                          {label}
-                        </label>
-                        <span className="pv2-num text-[var(--text-muted)]">{val}%</span>
-                      </div>
-                      <input
-                        id={`slider-${key}`}
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={val}
-                        disabled={disabled}
-                        onChange={(e) => updateSlider(key, Number(e.target.value))}
-                        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--progress-track)] accent-[var(--accent-fill)] disabled:cursor-not-allowed disabled:opacity-40"
-                      />
-                    </div>
-                  );
-                })}
-
-                <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
-                  <div>
-                    <p className="text-xs font-medium text-[var(--text-primary)]">
-                      Ornamentos y marco
-                    </p>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      Activa el marco SVG sobre el avatar
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={activeCustom.ornaments}
-                    disabled={selectedId === 'default-flat'}
-                    onClick={toggleOrnaments}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-40 ${
-                      activeCustom.ornaments
-                        ? 'border-[var(--accent-fill)] bg-[var(--accent-fill)]'
-                        : 'border-[var(--border-control)] bg-[var(--surface-inset)]'
-                    }`}
-                    aria-label="Alternar ornamentos y marco de avatar"
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
-                        activeCustom.ornaments
-                          ? 'translate-x-6 bg-[var(--on-accent)]'
-                          : 'translate-x-1 bg-[var(--text-muted)]'
-                      }`}
-                    />
-                  </button>
-                </div>
-              </div>
-            </div>
-
             {/* Breakdown: Por qué va más allá de un color plano */}
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
