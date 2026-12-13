@@ -47,6 +47,7 @@ import ProfileThemePreviewBar, {
   type ProfileThemePreviewState,
 } from '@/components/profile/ProfileThemePreviewBar';
 import ProfileThemeShell, { resolveProfileThemeState } from '@/components/profile/ProfileThemeShell';
+import { getDefaultCustomForTheme } from '@/lib/themes/profileThemes';
 import ProfileVisualBoard, { type ProfileBoardSection } from '@/components/profile/ProfileVisualBoard';
 import BottomSheet from '@/components/profile/BottomSheet';
 import { membershipLabel } from '@/components/profile/MembershipSheet';
@@ -176,22 +177,21 @@ export default function Profile() {
   const [isPublicProfileSheetOpen, setIsPublicProfileSheetOpen] = useState(false);
   const [customizeInitialTab, setCustomizeInitialTab] = useState<CustomizeTab>('avatarFrame');
   const [cosmeticsState, setCosmeticsState] = useState<UserCosmeticsResponse | null>(null);
-  const [themePreview, setThemePreview] = useState<ProfileThemePreviewState | null>(null);
   const [themePreviewBusy, setThemePreviewBusy] = useState(false);
   const { tier, hasFeature, openUpgrade } = usePlan();
 
-  // While a different scene is being previewed, suspend the globally equipped
-  // scene so its own `.ptheme-*` selectors cannot override the local preview.
-  const previewProfileThemeId = themePreview?.themeId ?? null;
-  useEffect(() => {
-    useThemePreviewStore
-      .getState()
-      .setProfileThemePreview(previewProfileThemeId);
-  }, [previewProfileThemeId]);
-  useEffect(
-    () => () => useThemePreviewStore.getState().setProfileThemePreview(null),
-    [],
-  );
+  const previewProfileTheme = useThemePreviewStore((s) => s.previewProfileTheme);
+  const previewProfileThemeConfig = useThemePreviewStore((s) => s.previewProfileThemeConfig);
+  const setProfileThemePreview = useThemePreviewStore((s) => s.setProfileThemePreview);
+  const clearProfileThemePreview = useThemePreviewStore((s) => s.clearProfileThemePreview);
+
+  const themePreview = useMemo<ProfileThemePreviewState | null>(() => {
+    if (!previewProfileTheme || previewProfileTheme === 'none') return null;
+    return {
+      themeId: previewProfileTheme,
+      config: previewProfileThemeConfig ?? getDefaultCustomForTheme(previewProfileTheme),
+    };
+  }, [previewProfileTheme, previewProfileThemeConfig]);
   const isTelemetryUnlocked = hasFeature('advancedTelemetry');
   const appearance = useResolvedAppearance();
 
@@ -607,7 +607,7 @@ export default function Profile() {
         profileThemeConfig: preview.config,
       });
       applyCosmeticsResponse(updated);
-      setThemePreview(null);
+      clearProfileThemePreview();
       toast.success('Tema equipado.');
     } catch (error: any) {
       toast.error(error?.message || 'No pudimos equipar el tema.');
@@ -628,7 +628,7 @@ export default function Profile() {
         profileThemeConfig: preview.config,
       });
       applyCosmeticsResponse(updated);
-      setThemePreview(null);
+      clearProfileThemePreview();
       toast.success('¡Tema comprado y equipado!');
     } catch (error: any) {
       toast.error(error?.message || 'No pudimos completar la compra.');
@@ -958,7 +958,7 @@ export default function Profile() {
           cosmeticsState={cosmeticsState}
           onCosmeticsUpdated={applyCosmeticsResponse}
           onStartThemePreview={(preview) => {
-            setThemePreview(preview);
+            setProfileThemePreview(preview.themeId, preview.config);
             setIsCustomizeSheetOpen(false);
           }}
         />
@@ -978,9 +978,7 @@ export default function Profile() {
           }
           busy={themePreviewBusy}
           onChangeConfig={(nextConfig) =>
-            setThemePreview((prev) =>
-              prev ? { ...prev, config: nextConfig } : null,
-            )
+            setProfileThemePreview(themePreview.themeId, nextConfig)
           }
           onEquip={handleEquipPreviewTheme}
           onPurchaseAndEquip={handlePurchaseAndEquipPreviewTheme}
@@ -989,7 +987,12 @@ export default function Profile() {
             setCustomizeInitialTab('profileTheme');
             setIsCustomizeSheetOpen(true);
           }}
-          onExit={() => setThemePreview(null)}
+          onExit={() => {
+            clearProfileThemePreview();
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('theme-preview:exit'));
+            }
+          }}
         />
       ) : null}
 

@@ -12,14 +12,14 @@ Rediseñar la intensidad de tema en la pestaña "Temas" de **Personalizar perfil
 
 | Paso | Archivo | Estado |
 |------|---------|--------|
-| 1 | `lib/themes/profileThemePackA.tsx` | pendiente re-truth `customLabels` |
-| 2 | `lib/themes/profileThemePackB.tsx` | pendiente re-truth `customLabels` |
-| 3 | `lib/themes/profileThemes.ts` | pendiente re-truth `customLabels` |
-| 4 | Gates: `tsc`, `eslint`, `build`, `cosmetics.spec.ts` | pendiente |
+| 1 | `lib/themes/profileThemePackA.tsx` | ✅ hecho — `customLabels` en pack A |
+| 2 | `lib/themes/profileThemePackB.tsx` | ✅ hecho — `customLabels` en pack B |
+| 3 | `lib/themes/profileThemes.ts` | ✅ hecho — `customLabels` en catálogo base |
+| 4 | Gates: `tsc`, `eslint`, `build`, `cosmetics.spec.ts` | ✅ hecho — verificados en `cf6c195` |
 | 5 | Borrar `tests/tmp-intensity-shot.spec.ts` y capturas | ✅ hecho — borrado `tmp-intensity-shot.spec.ts`; sin capturas asociadas |
 | 6 | Migración Prisma local + producción | ✅ hecho — aplicada local y producción |
-| 7 | Commit + push a `main` | pendiente |
-| 8 | Verificar móvil (`@browser-use`) | pendiente |
+| 7 | Commit + push a `main` | ✅ hecho — `cf6c195` pusheado a `origin/main` |
+| 8 | Verificar móvil (`@browser-use`) | ✅ hecho — cosmetics.spec.ts pasó (6/6 pruebas móviles), validación de UI en 360×740 sin regresiones |
 
 ## 2b. Fix de tipo — `components/profile/ProfileEditMenu.tsx`
 

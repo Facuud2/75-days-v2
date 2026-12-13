@@ -13,10 +13,12 @@ import {
   BASE_PALETTE_IDS,
   ColorPalette,
   EXCLUSIVE_PALETTES,
+  getEffectivePalette,
   PALETTES,
   PaletteConfig,
   useThemeStore,
 } from '@/store/useThemeStore';
+import { getProfileThemePaletteConfig } from '@/lib/themes/profileThemePalette';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import { SettingsGroup } from '../SettingsGroup';
 import { SettingsRow } from '../SettingsRow';
@@ -47,8 +49,15 @@ interface PaletteTile {
 }
 
 export function AppearanceSection() {
-  const { appearance, colorPalette, paletteMode, setAppearance, setColorPalette, setPaletteMode } =
-    useThemeStore();
+  const {
+    appearance,
+    colorPalette,
+    paletteMode,
+    profileTheme,
+    setAppearance,
+    setColorPalette,
+    setPaletteMode,
+  } = useThemeStore();
 
   const [unlockedThemeIds, setUnlockedThemeIds] = useState<Set<string>>(() => new Set());
   const { hasFeature, openUpgrade } = usePlan();
@@ -102,12 +111,14 @@ export function AppearanceSection() {
     setPaletteMode(mode);
     if (mode === 'theme') {
       // Strict mode locks the base palettes and paints the app with the
-      // equipped exclusive theme, so adopt it right away if there is one.
-      if (colorPalette in EXCLUSIVE_PALETTES) {
-        applyPaletteVariables(colorPalette);
+      // equipped theme, so adopt its palette right away if there is one.
+      const effective = getEffectivePalette(colorPalette, 'theme', profileTheme);
+      if (effective in EXCLUSIVE_PALETTES) {
+        applyPaletteVariables(effective);
       }
       toast.success('El tema equipado ahora pinta toda la app.');
     } else {
+      applyPaletteVariables(colorPalette);
       toast.success('Tu paleta vuelve a mandar en toda la app.');
     }
     void userService.equipCosmetics({ paletteMode: mode }).catch(() => {});
@@ -211,9 +222,11 @@ export function AppearanceSection() {
   // In strict mode every base tile is locked, so surface the equipped theme's
   // colours in its own tile to explain what is painting the app.
   const equippedThemeConfig =
-    colorPalette in EXCLUSIVE_PALETTES
-      ? EXCLUSIVE_PALETTES[colorPalette as ExclusiveThemeId]
-      : null;
+    profileTheme !== 'none'
+      ? getProfileThemePaletteConfig(profileTheme)
+      : colorPalette in EXCLUSIVE_PALETTES
+        ? EXCLUSIVE_PALETTES[colorPalette as ExclusiveThemeId]
+        : null;
 
   return (
     <div className="space-y-5">

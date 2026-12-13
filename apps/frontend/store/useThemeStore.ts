@@ -6,6 +6,7 @@ import type {
   ProfileThemeConfig,
   ProfileThemeId,
 } from '@/lib/utils/cosmeticsCatalog';
+import { PROFILE_THEME_PALETTE } from '@/lib/themes/profileThemePalette';
 
 // ─── Appearance (dark / light background) ──────────────────────────────────
 export type AppearanceMode = 'dark' | 'light' | 'system';
@@ -128,15 +129,25 @@ export function getPaletteConfig(palette: ColorPalette): PaletteConfig | null {
 /**
  * Paleta que debe pintarse realmente según el modo activo.
  *
- * En modo `theme` (estricto) el tema equipado manda; si no hay paleta
- * exclusiva equipada, cae a la paleta elegida en Ajustes.
+ * En modo `theme` (estricto) el tema equipado manda: si hay un `profileTheme`
+ * equipado se usa su paleta representativa; si no, si `colorPalette` es una
+ * paleta exclusiva se mantiene; si no, cae a la paleta elegida en Ajustes.
  */
 export function getEffectivePalette(
   colorPalette: ColorPalette,
   paletteMode: PaletteMode,
+  profileTheme?: ProfileThemeId,
 ): ColorPalette {
-  if (paletteMode === 'theme' && colorPalette in EXCLUSIVE_PALETTES) {
-    return colorPalette;
+  if (paletteMode === 'theme') {
+    if (profileTheme && profileTheme !== 'none') {
+      return (
+        PROFILE_THEME_PALETTE[profileTheme as Exclude<ProfileThemeId, 'none'>] ??
+        colorPalette
+      );
+    }
+    if (colorPalette in EXCLUSIVE_PALETTES) {
+      return colorPalette;
+    }
   }
   return colorPalette;
 }

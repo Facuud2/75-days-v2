@@ -2,24 +2,63 @@
 
 import { create } from 'zustand';
 
-import type { ProfileThemeId } from '@/lib/utils/cosmeticsCatalog';
+import type { ProfileThemeConfig, ProfileThemeId } from '@/lib/utils/cosmeticsCatalog';
+import { PROFILE_THEME_PALETTE } from '@/lib/themes/profileThemePalette';
 import type { ColorPalette } from './useThemeStore';
 
 interface ThemePreviewState {
   previewPalette: ColorPalette | null;
-  /** Scene being previewed on /profile. While set, the equipped scene must not
-   *  paint globally or its selectors would override the preview surfaces. */
+  /** Scene being previewed across routes. While set on `/profile`, the local
+   *  ProfileThemeShell renders it; on other routes AppThemeSync takes over. */
   previewProfileTheme: ProfileThemeId | null;
+  previewProfileThemeConfig: ProfileThemeConfig | null;
   startPreview: (palette: ColorPalette) => void;
   clearPreview: () => void;
-  setProfileThemePreview: (theme: ProfileThemeId | null) => void;
+  setProfileThemePreview: (
+    theme: ProfileThemeId | null,
+    config?: ProfileThemeConfig | null,
+  ) => void;
+  clearProfileThemePreview: () => void;
 }
 
 /** Ephemeral global-theme preview. Deliberately not persisted. */
 export const useThemePreviewStore = create<ThemePreviewState>((set) => ({
   previewPalette: null,
   previewProfileTheme: null,
-  startPreview: (palette) => set({ previewPalette: palette }),
-  clearPreview: () => set({ previewPalette: null }),
-  setProfileThemePreview: (theme) => set({ previewProfileTheme: theme }),
+  previewProfileThemeConfig: null,
+  startPreview: (palette) =>
+    set({
+      previewPalette: palette,
+      previewProfileTheme: null,
+      previewProfileThemeConfig: null,
+    }),
+  clearPreview: () =>
+    set({
+      previewPalette: null,
+      previewProfileTheme: null,
+      previewProfileThemeConfig: null,
+    }),
+  setProfileThemePreview: (theme, config = null) => {
+    if (!theme || theme === 'none') {
+      set((state) => ({
+        previewProfileTheme: null,
+        previewProfileThemeConfig: null,
+        previewPalette: state.previewProfileTheme ? null : state.previewPalette,
+      }));
+      return;
+    }
+    const mappedPalette =
+      PROFILE_THEME_PALETTE[theme as Exclude<ProfileThemeId, 'none'>] ?? null;
+    set((state) => ({
+      previewProfileTheme: theme,
+      previewProfileThemeConfig: config,
+      previewPalette: mappedPalette ?? state.previewPalette,
+    }));
+  },
+  clearProfileThemePreview: () =>
+    set((state) => ({
+      previewProfileTheme: null,
+      previewProfileThemeConfig: null,
+      previewPalette: state.previewProfileTheme ? null : state.previewPalette,
+    })),
 }));

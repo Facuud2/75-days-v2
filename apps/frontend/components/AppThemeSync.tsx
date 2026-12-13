@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { usePathname } from 'next/navigation';
 
 import { resolveProfileThemeState } from '@/lib/themes/resolveProfileThemeState';
 import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
@@ -28,19 +29,32 @@ interface AppThemeSyncProps {
  * the profile view keeps using its local shell for previews.
  *
  * The colour bridge (`body[class*='ptheme-']`) is only enabled in `global`
- * scope: in `profile` scope the scene's colours would override the palette the
- * user chose in Settings, which is exactly the regression this guards against.
- * Both scopes still add the `ptheme-*` class, because scene-scoped materials
- * (opaque card/sheet surfaces) are needed in either mode; only the colour
- * variables are gated by the scope.
+ * scope: in `profile` scope the scene's `.ptheme-*` class on `<body>` would
+ * override `--accent-fill`, `--accent-text`, `--surface-card`, `--app-bg`, and
+ * `--color-rose-*` from `html[data-palette]`, breaking the user's selected
+ * palette across the app. In `profile` scope we only expose `data-app-theme`
+ * on `<html>` and render `.app-theme-backdrop`.
  */
 export default function AppThemeSync({ sceneScope = 'global' }: AppThemeSyncProps) {
+  const pathname = usePathname();
   const profileTheme = useThemeStore((state) => state.profileTheme);
   const profileThemeConfig = useThemeStore((state) => state.profileThemeConfig);
   const previewProfileTheme = useThemePreviewStore(
     (state) => state.previewProfileTheme,
   );
-  const isPreviewing = previewProfileTheme !== null;
+  const previewProfileThemeConfig = useThemePreviewStore(
+    (state) => state.previewProfileThemeConfig,
+  );
+  const hasProfilePreview =
+    previewProfileTheme !== null && previewProfileTheme !== 'none';
+  // On `/profile`, ProfileThemeShell renders the full local scene preview;
+  // on every other route, AppThemeSync renders the previewed scene so it
+  // persists across navigation.
+  const isLocalProfilePreview = hasProfilePreview && pathname === '/profile';
+  const activeThemeId = hasProfilePreview ? previewProfileTheme : profileTheme;
+  const activeThemeConfig = hasProfilePreview
+    ? previewProfileThemeConfig
+    : profileThemeConfig;
   const appearance = useResolvedAppearance();
   const mounted = useSyncExternalStore(
     () => () => {},
@@ -49,8 +63,8 @@ export default function AppThemeSync({ sceneScope = 'global' }: AppThemeSyncProp
   );
 
   const resolved = useMemo(
-    () => resolveProfileThemeState(profileTheme, profileThemeConfig, appearance),
-    [profileTheme, profileThemeConfig, appearance],
+    () => resolveProfileThemeState(activeThemeId, activeThemeConfig, appearance),
+    [activeThemeId, activeThemeConfig, appearance],
   );
 
   useEffect(() => {
@@ -62,7 +76,7 @@ export default function AppThemeSync({ sceneScope = 'global' }: AppThemeSyncProp
 
     PROFILE_THEME_CLASSES.forEach((className) => body.classList.remove(className));
 
-    if (isPreviewing || !resolved.theme || !resolved.mergedConfig) {
+    if (isLocalProfilePreview || !resolved.theme || !resolved.mergedConfig) {
       root.removeAttribute('data-app-theme');
       return;
     }
@@ -70,12 +84,10 @@ export default function AppThemeSync({ sceneScope = 'global' }: AppThemeSyncProp
     root.setAttribute('data-app-theme', resolved.theme.id);
 
     if (sceneScope === 'profile') {
-      // Palette mode: no colour variables, so the chosen palette keeps painting
-      // the app. The scene class is still applied so scene-scoped materials
-      // (e.g. opaque `.pv2-card` surfaces) win over the default translucent ones
-      // and the backdrop cannot bleed through cards.
-      body.classList.add(resolved.theme.className);
-
+      // Palette mode: do NOT add `ptheme-*` to `<body>`, because both
+      // `styles/profile-themes-pack-*.css` and `body[class*='ptheme-']` in
+      // `globals.css` define `--accent-fill`, `--surface-card`, `--app-bg`, etc.
+      // directly on `body` and would override `html[data-palette]`.
       return () => {
         PROFILE_THEME_CLASSES.forEach((className) => body.classList.remove(className));
         root.removeAttribute('data-app-theme');
@@ -95,9 +107,9 @@ export default function AppThemeSync({ sceneScope = 'global' }: AppThemeSyncProp
       root.removeAttribute('data-app-theme');
       appliedVars.forEach((key) => body.style.removeProperty(key));
     };
-  }, [isPreviewing, resolved, sceneScope]);
+  }, [isLocalProfilePreview, resolved, sceneScope]);
 
-  if (isPreviewing || !mounted || !resolved.theme || !resolved.mergedConfig) {
+  if (isLocalProfilePreview || !mounted || !resolved.theme || !resolved.mergedConfig) {
     return null;
   }
 

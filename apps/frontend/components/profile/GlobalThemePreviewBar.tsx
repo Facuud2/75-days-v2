@@ -1,7 +1,9 @@
 'use client';
 
 import { Eye, X } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import { getCosmeticById } from '@/lib/utils/cosmeticsCatalog';
+import { getProfileThemeById } from '@/lib/themes/profileThemes';
 import { useThemePreviewStore } from '@/store/useThemePreviewStore';
 
 interface GlobalThemePreviewBarProps {
@@ -9,9 +11,22 @@ interface GlobalThemePreviewBarProps {
 }
 
 export default function GlobalThemePreviewBar({ palette }: GlobalThemePreviewBarProps) {
-  const item = getCosmeticById(palette, 'globalTheme');
-  const name = item?.name ?? palette;
+  const pathname = usePathname();
+  const previewProfileTheme = useThemePreviewStore((s) => s.previewProfileTheme);
   const clearPreview = useThemePreviewStore((s) => s.clearPreview);
+
+  // On `/profile`, ProfileThemePreviewBar owns the scene preview controls.
+  if (previewProfileTheme && previewProfileTheme !== 'none' && pathname === '/profile') {
+    return null;
+  }
+
+  const profileThemeDef =
+    previewProfileTheme && previewProfileTheme !== 'none'
+      ? getProfileThemeById(previewProfileTheme)
+      : null;
+  const item = getCosmeticById(palette, 'globalTheme');
+  const name = profileThemeDef?.name ?? item?.name ?? palette;
+
   const onExit = () => {
     // Exiting the preview must also drop the local copy of the theme that the
     // customize sheet keeps, otherwise tapping the same card again would not

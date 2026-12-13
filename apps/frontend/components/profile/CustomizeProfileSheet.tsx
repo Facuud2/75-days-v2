@@ -105,7 +105,10 @@ export default function CustomizeProfileSheet({
   // `/profile?customize=profileTheme` must reset the tab instead of keeping the
   // one from the previous visit.
   useEffect(() => {
-    if (open) setActiveTab(initialTab);
+    if (open) {
+      setActiveTab(initialTab);
+      setCategoryMenuOpen(false);
+    }
   }, [open, initialTab]);
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
   const [previewItem, setPreviewItem] = useState<CosmeticCatalogItem | null>(null);
@@ -121,6 +124,8 @@ export default function CustomizeProfileSheet({
   const setColorPalette = useThemeStore((s) => s.setColorPalette);
   const setPaletteMode = useThemeStore((s) => s.setPaletteMode);
   const startGlobalThemePreview = useThemePreviewStore((s) => s.startPreview);
+  const setProfileThemePreview = useThemePreviewStore((s) => s.setProfileThemePreview);
+  const clearProfileThemePreview = useThemePreviewStore((s) => s.clearProfileThemePreview);
   // When equipping a scene we first ask whether the user wants to adopt its
   // colours or keep the current palette (the sheet keeps the pending theme).
   const [pendingTheme, setPendingTheme] = useState<CosmeticCatalogItem | null>(null);
@@ -333,13 +338,18 @@ export default function CustomizeProfileSheet({
     if (item.category === 'globalTheme') {
       startGlobalThemePreview(item.id as any);
     }
-    if (item.category === 'profileTheme' && item.id !== 'none') {
-      const themeId = item.id as ProfileThemeId;
-      if (themeId === equipped.profileTheme && equipped.profileThemeConfig) {
-        setDraftConfig({ ...equipped.profileThemeConfig });
-      } else {
-        setDraftConfig(getDefaultCustomForTheme(themeId));
+    if (item.category === 'profileTheme') {
+      if (item.id === 'none') {
+        clearProfileThemePreview();
+        return;
       }
+      const themeId = item.id as Exclude<ProfileThemeId, 'none'>;
+      const targetConfig =
+        themeId === equipped.profileTheme && equipped.profileThemeConfig
+          ? { ...equipped.profileThemeConfig }
+          : getDefaultCustomForTheme(themeId);
+      setDraftConfig(targetConfig);
+      setProfileThemePreview(themeId, targetConfig);
     }
   };
 
@@ -405,6 +415,9 @@ export default function CustomizeProfileSheet({
         setPaletteMode('palette');
         setColorPalette(item.id as any);
       }
+      if (item.category === 'profileTheme') {
+        clearProfileThemePreview();
+      }
       if (adoptedPalette) {
         setPaletteMode('palette');
         setColorPalette(adoptedPalette);
@@ -457,7 +470,7 @@ export default function CustomizeProfileSheet({
             : item.category === 'banner'
               ? { banner: item.id }
               : item.category === 'globalTheme'
-                ? { globalTheme: item.id }
+                ? { globalTheme: item.id, paletteMode: 'palette' as const }
                 : item.category === 'profileTheme'
                   ? {
                       profileTheme: item.id,
@@ -479,6 +492,7 @@ export default function CustomizeProfileSheet({
       }
       if (item.category === 'profileTheme' && item.id !== 'none') {
         // A freshly bought scene behaves like equipping one: ask about colours.
+        clearProfileThemePreview();
         setPreviewItem(null);
         setPendingTheme(item);
       } else {
