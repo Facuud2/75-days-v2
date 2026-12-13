@@ -3293,6 +3293,7 @@ html[data-appearance='light'] body.ptheme-obsidian-tribal {
   pointer-events: none;
 }
 
+html[data-app-theme] .app-shell,
 body[class*='ptheme-'] .app-shell {
   position: relative;
   z-index: 1;
@@ -3304,6 +3305,9 @@ body[class*='ptheme-'] .app-shell {
        through the content (the "everything is translucent" regression). Each
        scene CSS (styles/profile-themes-pack-*.css) already paints its own
        opaque base colour + gradients; here we only guarantee no blur remains. */
+html[data-app-theme] .app-shell :is(
+  .pv2-card, .pv2-inset, .pv2-sheet, .ptheme-board-card, .ptheme-sheet
+),
 body[class*='ptheme-'] .app-shell :is(
   .pv2-card, .pv2-inset, .pv2-sheet, .ptheme-board-card, .ptheme-sheet
 ) {
