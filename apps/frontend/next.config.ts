@@ -1,4 +1,8 @@
 import type {NextConfig} from 'next';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -86,6 +90,9 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  turbopack: {
+    root: __dirname,
+  },
   experimental: {
     optimizePackageImports: ['lucide-react', 'date-fns', 'motion'],
   },
@@ -95,6 +102,16 @@ const nextConfig: NextConfig = {
     if (dev && process.env.DISABLE_HMR === 'true') {
       config.watchOptions = {
         ignored: /.*/,
+      };
+    } else if (dev) {
+      config.watchOptions = {
+        ignored: [
+          '**/node_modules/**',
+          '**/.next*/**',
+          '**/test-results/**',
+          '**/playwright-report/**',
+          '**/docs/**',
+        ],
       };
     }
     return config;

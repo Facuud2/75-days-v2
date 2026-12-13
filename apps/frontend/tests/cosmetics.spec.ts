@@ -65,6 +65,7 @@ interface MockCosmeticsOptions {
     cardFinish: string;
     banner: string;
     globalTheme: string | null;
+    profileTheme?: string;
     title: string | null;
     pinnedAchievementCodes: string[];
   };
@@ -103,7 +104,7 @@ async function setupCosmeticsMockState(page: Page, opts: MockCosmeticsOptions = 
       globalTheme: opts.equipped?.globalTheme ?? null,
       title: opts.equipped?.title ?? null,
       pinnedAchievementCodes: [...(opts.equipped?.pinnedAchievementCodes ?? [])],
-      profileTheme: 'none',
+      profileTheme: opts.equipped?.profileTheme ?? 'none',
       profileThemeConfig: null,
       paletteMode: 'palette',
     },
@@ -290,8 +291,10 @@ async function setupCosmeticsMockState(page: Page, opts: MockCosmeticsOptions = 
   return { state, equipCalls };
 }
 
-/** Settings mounts its sections progressively on mobile, so wait for the grid. */
-async function openAppearanceSection(page: Page) {
+/** Opens the Paleta de colores sheet from the Profile edit menu (pencil). */
+async function openColorsSection(page: Page) {
+  await page.getByRole('button', { name: 'Editar perfil' }).first().click();
+  await page.getByRole('button', { name: 'Paleta de colores' }).click();
   await expect(page.getByRole('heading', { name: 'Paleta de colores' })).toBeVisible();
 }
 
@@ -329,8 +332,8 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
     await expect(dialog.getByText('400 pts')).toBeVisible();
     await expect(dialog.getByText('Nivel 4')).toBeVisible();
 
-    // Recorrer las 7 categorías desde el selector compacto, sin overflow horizontal
-    for (const tabName of ['Marcos', 'Temas', 'Colores', 'Acabados', 'Portadas', 'Títulos', 'Vitrina']) {
+    // Recorrer las 6 categorías desde el selector compacto, sin overflow horizontal
+    for (const tabName of ['Marcos', 'Temas', 'Acabados', 'Portadas', 'Títulos', 'Vitrina']) {
       await dialog.getByRole('button', { name: /Sección de tienda/ }).click();
       await dialog.getByRole('option', { name: tabName, exact: true }).click();
       await expectNoHorizontalOverflow(page, `tab-${tabName}`);
@@ -433,7 +436,7 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
     expect(equipCalls.length).toBe(callsBefore);
   });
 
-  test('AppearanceSection en Ajustes: temas exclusivos fusionados en la paleta, redirect si bloqueado y reset al volver a paleta base', async ({
+  test('ColorPaletteSection en Editar perfil: temas exclusivos fusionados en la paleta, compra directa y reset al volver a paleta base', async ({
     page,
   }) => {
     await suppressNextDevTools(page);
@@ -441,20 +444,20 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
     await mockSessionApis(page);
     const { equipCalls } = await setupCosmeticsMockState(page, {
       level: 8,
+      cosmeticPoints: 500,
       planTier: 'basico',
       ownedIds: ['track-sunset'],
       unlockedIds: ['track-sunset'],
     });
 
-    await page.goto('/settings');
-    await openAppearanceSection(page);
-    // Exclusives now live inside the colour palette grid, not a separate section
+    await page.goto('/profile');
+    await openColorsSection(page);
     await expect(page.getByRole('heading', { name: 'Paleta de colores' })).toBeVisible();
     await expect(page.getByText('Temas exclusivos')).toHaveCount(0);
     await expect(page.getByText('Personalizar colores')).toHaveCount(0);
-    await expectNoHorizontalOverflow(page, 'settings-exclusive-themes');
+    await expectNoHorizontalOverflow(page, 'profile-exclusive-themes');
 
-    // Activar tema exclusivo desbloqueado (siempre en modo "Mi paleta")
+    // Activar tema exclusivo desbloqueado
     await page.getByRole('button', { name: 'Atardecer de Pista', exact: true }).click();
     await expect
       .poll(async () => page.evaluate(() => document.documentElement.getAttribute('data-palette')))
@@ -467,12 +470,14 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
       .toBe('pink-neon');
     expect(equipCalls.some((c) => c.globalTheme === null)).toBe(true);
 
-    // Clic en tema bloqueado comprable (Ciber-Pulso) redirige a /profile?customize=globalTheme
-    await page.getByRole('button', { name: /Ciber-Pulso/i }).dispatchEvent('click');
-    await expect(page).toHaveURL(/\/profile/, { timeout: 15_000 });
+    // Clic en paleta exclusiva comprable (Ciber-Pulso, 300 pts) la desbloquea y activa directo
+    await page.getByRole('button', { name: /Ciber-Pulso/i }).click();
+    await expect
+      .poll(async () => page.evaluate(() => document.documentElement.getAttribute('data-palette')))
+      .toBe('cyber-pulse');
   });
 
-  test('AppearanceSection: modo estricto bloquea las paletas base y persiste la política', async ({
+  test('ColorPaletteSection: switch de alcance del tema y cambio directo de paleta sin candados falsos', async ({
     page,
   }) => {
     await suppressNextDevTools(page);
@@ -481,43 +486,37 @@ test.describe('Cosmetics E2E — Mobile (360x740)', () => {
     const { equipCalls } = await setupCosmeticsMockState(page, {
       level: 8,
       planTier: 'basico',
-      // Strict mode always shows the equipped theme's palette, so the tile must
-      // look equipped (unlocked + owned) or it renders as a locked shop item.
-      ownedIds: ['track-sunset'],
-      unlockedIds: ['track-sunset'],
+      ownedIds: ['track-sunset', 'synthwave-grid'],
+      unlockedIds: ['track-sunset', 'synthwave-grid'],
       equipped: {
         avatarFrame: 'neon-ring',
         cardFinish: 'matte',
         banner: 'none',
         globalTheme: 'track-sunset',
+        profileTheme: 'synthwave-grid',
         title: null,
         pinnedAchievementCodes: [],
       },
     });
 
-    await page.goto('/settings');
-    await openAppearanceSection(page);
+    await page.goto('/profile');
+    await openColorsSection(page);
     await expect(page.getByRole('heading', { name: 'Paleta de colores' })).toBeVisible();
 
-    // Activar el modo estricto: las paletas base quedan bloqueadas
-    await page.getByRole('radio', { name: /Tema estricto/i }).click();
+    // Activar el alcance global del tema desde el switch
+    const scopeSwitch = page.getByRole('switch', { name: /Aplicar .* en toda la app/i });
+    await expect(scopeSwitch).toHaveAttribute('aria-checked', 'false');
+    await scopeSwitch.click();
     await expect.poll(async () => equipCalls.some((c) => c.paletteMode === 'theme')).toBe(true);
-    await expect(page.getByText(/Paleta del tema equipado/i)).toBeVisible();
+    await expect(scopeSwitch).toHaveAttribute('aria-checked', 'true');
 
-    // Tocar Pink Neon bloqueada no cambia la paleta. El tile está `aria-disabled`
-    // (bloqueado, no inerte), así que se dispara el click sin esperar "enabled".
-    await page.getByRole('button', { name: 'Pink Neon', exact: true }).dispatchEvent('click');
-    await expect
-      .poll(async () => page.evaluate(() => document.documentElement.getAttribute('data-palette')))
-      .toBe('track-sunset');
-
-    // Volver a "Mi paleta" desbloquea las paletas base
-    await page.getByRole('radio', { name: /Mi paleta/i }).click();
-    await expect.poll(async () => equipCalls.some((c) => c.paletteMode === 'palette')).toBe(true);
+    // Las paletas propias NO quedan bloqueadas: tocar Pink Neon vuelve a modo paleta y la aplica
     await page.getByRole('button', { name: 'Pink Neon', exact: true }).click();
+    await expect.poll(async () => equipCalls.some((c) => c.paletteMode === 'palette')).toBe(true);
     await expect
       .poll(async () => page.evaluate(() => document.documentElement.getAttribute('data-palette')))
       .toBe('pink-neon');
+    await expect(scopeSwitch).toHaveAttribute('aria-checked', 'false');
   });
 
   test('ShareProgressModal renderiza tarjeta con cosméticos equipados sin errores', async ({ page }) => {
@@ -582,7 +581,7 @@ for (const appearance of ['dark', 'light'] as AppearanceSeed[]) {
           },
         });
 
-        await page.goto('/profile?customize=globalTheme');
+        await page.goto('/profile?customize=profileTheme');
         const dialog = page.getByRole('dialog', { name: /Personalizar perfil y Tienda/i });
         await expect(dialog).toBeVisible({ timeout: 15_000 });
 

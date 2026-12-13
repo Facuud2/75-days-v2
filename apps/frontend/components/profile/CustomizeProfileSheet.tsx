@@ -26,6 +26,7 @@ import { userService, type UserCosmeticsResponse } from '@/lib/api/users';
 import {
   canPurchaseCosmetic,
   COSMETICS_CATALOG,
+  getIncludedGlobalThemeForProfileTheme,
   getTitleDisplayLabel,
   isCosmeticUnlocked,
   type CosmeticCatalogItem,
@@ -40,15 +41,12 @@ import {
   getDefaultCustomForTheme,
   getProfileThemeById,
 } from '@/lib/themes/profileThemes';
-import {
-  getProfileThemePalettePreview,
-  PROFILE_THEME_PALETTE,
-} from '@/lib/themes/profileThemePalette';
+import { PROFILE_THEME_PALETTE } from '@/lib/themes/profileThemePalette';
 import { getInitial } from '@/lib/utils/display';
 import { isTierAtLeast } from '@/lib/plans/entitlements';
 import { usePlan } from '@/hooks/usePlan';
 import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
-import { useThemeStore } from '@/store/useThemeStore';
+import { PROFILE_THEME_PALETTES, useThemeStore } from '@/store/useThemeStore';
 import { useThemePreviewStore } from '@/store/useThemePreviewStore';
 import type { ProfileThemePreviewState } from './ProfileThemePreviewBar';
 import '@/styles/profile-themes-pack-a.css';
@@ -71,7 +69,6 @@ interface CustomizeProfileSheetProps {
 const TABS: Array<{ id: CustomizeTab; label: string; icon: typeof Frame }> = [
   { id: 'avatarFrame', label: 'Marcos', icon: Frame },
   { id: 'profileTheme', label: 'Temas', icon: Layers },
-  { id: 'globalTheme', label: 'Colores', icon: Palette },
   { id: 'cardFinish', label: 'Acabados', icon: Sparkles },
   { id: 'banner', label: 'Portadas', icon: ImageIcon },
   { id: 'title', label: 'Títulos', icon: Tag },
@@ -122,9 +119,6 @@ export default function CustomizeProfileSheet({
   const startGlobalThemePreview = useThemePreviewStore((s) => s.startPreview);
   const setProfileThemePreview = useThemePreviewStore((s) => s.setProfileThemePreview);
   const clearProfileThemePreview = useThemePreviewStore((s) => s.clearProfileThemePreview);
-  // When equipping a scene we first ask whether the user wants to adopt its
-  // colours or keep the current palette (the sheet keeps the pending theme).
-  const [pendingTheme, setPendingTheme] = useState<CosmeticCatalogItem | null>(null);
 
   const equipped = useMemo<EquippedCosmeticsState>(
     () =>
@@ -314,13 +308,7 @@ export default function CustomizeProfileSheet({
 
   const handleEquip = async (item: CosmeticCatalogItem) => {
     if (busyId) return;
-    // Equipping a scene asks which palette should paint the app before we
-    // persist anything, so the user never gets a silent colour change.
-    if (item.category === 'profileTheme' && item.id !== 'none') {
-      setPendingTheme(item);
-      return;
-    }
-    await equipItem(item, 'keep');
+    await equipItem(item, item.category === 'profileTheme' && item.id !== 'none' ? 'adopt' : 'keep');
   };
 
   const equipItem = async (item: CosmeticCatalogItem, paletteChoice: 'adopt' | 'keep') => {
@@ -350,11 +338,10 @@ export default function CustomizeProfileSheet({
                             ),
                           }
                         : {}),
-                      // The scene never paints colours on its own: the palette
-                      // always decides. Adopting the scene colours also equips
-                      // the closest exclusive global theme so the shop and
-                      // `data-palette` stay consistent.
-                      paletteMode: 'palette' as const,
+                      // Al equipar un tema (distinto de 'none'), activamos
+                      // automáticamente el modo 'theme' para que pinte toda la app
+                      // salvo que el usuario lo desactive luego en Ajustes/Paletas.
+                      paletteMode: (item.id !== 'none' ? 'theme' : 'palette') as 'theme' | 'palette',
                       ...(adoptedPalette ? { globalTheme: adoptedPalette } : {}),
                     }
                   : { title: equipped.title === item.id ? null : item.id };
@@ -362,7 +349,6 @@ export default function CustomizeProfileSheet({
       const updated = await userService.equipCosmetics(payload);
       onCosmeticsUpdated(updated);
       setPreviewItem(null);
-      setPendingTheme(null);
 
       if (item.category === 'globalTheme') {
         useThemePreviewStore.getState().clearPreview();
@@ -371,38 +357,26 @@ export default function CustomizeProfileSheet({
       }
       if (item.category === 'profileTheme') {
         clearProfileThemePreview();
+        setPaletteMode(item.id !== 'none' ? 'theme' : 'palette');
       }
       if (adoptedPalette) {
-        setPaletteMode('palette');
+        if (item.category !== 'profileTheme') {
+          setPaletteMode('palette');
+        }
         setColorPalette(adoptedPalette);
       }
       toast.success(
         item.category === 'title' && equipped.title === item.id
           ? 'Título desequipado.'
-          : `${item.name} equipado.`
+          : adoptedPalette
+            ? `${item.name} equipado con su paleta.`
+            : `${item.name} equipado.`
       );
+      if (item.category === 'profileTheme' || item.category === 'globalTheme') {
+        onClose();
+      }
     } catch (error: any) {
       toast.error(error?.message || 'No pudimos equipar este cosmético.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleResetTheme = async () => {
-    if (busyId) return;
-    setBusyId('reset-theme');
-    try {
-      const updated = await userService.equipCosmetics({
-        globalTheme: null,
-        paletteMode: 'palette',
-      });
-      onCosmeticsUpdated(updated);
-      useThemePreviewStore.getState().clearPreview();
-      setPaletteMode('palette');
-      setColorPalette('pink-neon');
-      toast.success('Volviste a la paleta base.');
-    } catch (error: any) {
-      toast.error(error?.message || 'No pudimos restaurar el tema.');
     } finally {
       setBusyId(null);
     }
@@ -414,7 +388,15 @@ export default function CustomizeProfileSheet({
     try {
       const purchased = await userService.purchaseCosmetic(item.id);
       onCosmeticsUpdated(purchased);
-      toast.success(`¡Compraste ${item.name}!`);
+      toast.success(
+        item.category === 'profileTheme' && item.id !== 'none'
+          ? `¡Compraste ${item.name} y sus colores!`
+          : `¡Compraste ${item.name}!`
+      );
+      const adoptedPalette =
+        item.category === 'profileTheme' && item.id !== 'none'
+          ? PROFILE_THEME_PALETTE[item.id as Exclude<ProfileThemeId, 'none'>] ?? null
+          : null;
       // Auto-equipar tras comprar para gratificación inmediata
       const equipPayload =
         item.category === 'avatarFrame'
@@ -435,6 +417,8 @@ export default function CustomizeProfileSheet({
                             ),
                           }
                         : {}),
+                      paletteMode: (item.id !== 'none' ? 'theme' : 'palette') as 'theme' | 'palette',
+                      ...(adoptedPalette ? { globalTheme: adoptedPalette } : {}),
                     }
                   : { title: item.id };
       const equippedRes = await userService.equipCosmetics(equipPayload);
@@ -445,10 +429,13 @@ export default function CustomizeProfileSheet({
         setColorPalette(item.id as any);
       }
       if (item.category === 'profileTheme' && item.id !== 'none') {
-        // A freshly bought scene behaves like equipping one: ask about colours.
         clearProfileThemePreview();
+        setPaletteMode('theme');
+        if (adoptedPalette) {
+          setColorPalette(adoptedPalette);
+        }
         setPreviewItem(null);
-        setPendingTheme(item);
+        onClose();
       } else {
         setPreviewItem(null);
       }
@@ -491,7 +478,6 @@ export default function CustomizeProfileSheet({
   const previewTitleLabel = getTitleDisplayLabel(previewEquipped.title);
 
   return (
-    <>
     <BottomSheet
       open={open}
       onClose={onClose}
@@ -749,22 +735,6 @@ export default function CustomizeProfileSheet({
           </div>
         ) : (
           <div className="space-y-2.5">
-            {activeTab === 'globalTheme' && equipped.globalTheme ? (
-              <button
-                type="button"
-                disabled={busyId !== null}
-                onClick={handleResetTheme}
-                className="w-full rounded-xl border px-3 py-2 text-xs font-medium transition-colors"
-                style={{
-                  backgroundColor: 'var(--surface-inset)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                Usar paleta base de Ajustes (desequipar paleta exclusiva)
-              </button>
-            ) : null}
-
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {categoryItems.map((item) => {
                 const unlocked = isCosmeticUnlocked(item, unlockCtx);
@@ -805,7 +775,7 @@ export default function CustomizeProfileSheet({
                           <div className="flex items-center gap-1.5">
                             {item.previewColors?.length ? (
                               <span className="flex gap-0.5">
-                                {item.previewColors.slice(0, 4).map((hex, i) => (
+                                {item.previewColors.slice(0, 3).map((hex, i) => (
                                   <span
                                     key={i}
                                     className="h-2.5 w-2.5 rounded-full border border-[var(--border-subtle)]"
@@ -821,6 +791,23 @@ export default function CustomizeProfileSheet({
                           <p className="mt-1 text-xs leading-snug" style={{ color: 'var(--text-muted)' }}>
                             {item.description}
                           </p>
+                          {item.category === 'profileTheme' && item.id !== 'none' ? (
+                            (() => {
+                              const includedId = getIncludedGlobalThemeForProfileTheme(item.id);
+                              const includedLabel = includedId
+                                ? PROFILE_THEME_PALETTES[includedId]?.label
+                                : null;
+                              return includedLabel ? (
+                                <p
+                                  className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium"
+                                  style={{ color: 'var(--accent-text)' }}
+                                >
+                                  <Palette size={11} aria-hidden="true" />
+                                  Incluye paleta: {includedLabel}
+                                </p>
+                              ) : null;
+                            })()
+                          ) : null}
                         </div>
                         <span
                           className={`shrink-0 text-[10px] font-bold uppercase tracking-wider ${rarity.className}`}
@@ -950,81 +937,5 @@ export default function CustomizeProfileSheet({
         </div>
       </div>
     </BottomSheet>
-
-    {/* Palette decision after equipping a scene */}
-    <BottomSheet
-      open={pendingTheme !== null}
-      onClose={() => setPendingTheme(null)}
-      title="¿Qué paleta usamos?"
-      description={
-        pendingTheme
-          ? `Vas a equipar ${pendingTheme.name}. Elegí si la app toma los colores del tema o mantiene tu paleta actual.`
-          : undefined
-      }
-    >
-      {pendingTheme ? (
-        <div className="space-y-3 pb-2">
-          <div
-            className="flex items-center gap-3 rounded-xl border p-3"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--surface-inset)' }}
-          >
-            <div className="flex gap-1.5" aria-hidden="true">
-              {getProfileThemePalettePreview(pendingTheme.id).map((color, i) => (
-                <span
-                  key={i}
-                  className="h-6 w-6 rounded-full border border-black/15 dark:border-white/15"
-                  style={{ backgroundColor: color }}
-                />
-              ))}
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                Paleta de {pendingTheme.name}
-              </p>
-              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                Colores del tema
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={busyId !== null}
-            onClick={() => void equipItem(pendingTheme, 'adopt')}
-            className="flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors hover:opacity-90 disabled:opacity-50"
-            style={{ borderColor: 'var(--accent-fill)', backgroundColor: 'var(--surface-card)' }}
-          >
-            <span>
-              <span className="block text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                Usar la paleta del tema
-              </span>
-              <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
-                La app toma los colores de {pendingTheme.name}
-              </span>
-            </span>
-            <Check size={18} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            disabled={busyId !== null}
-            onClick={() => void equipItem(pendingTheme, 'keep')}
-            className="flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors hover:opacity-90 disabled:opacity-50"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--surface-card)' }}
-          >
-            <span>
-              <span className="block text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                Mantener mi paleta
-              </span>
-              <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
-                El tema aporta solo texturas y atmósfera
-              </span>
-            </span>
-            <Palette size={18} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
-          </button>
-        </div>
-      ) : null}
-    </BottomSheet>
-    </>
   );
 }

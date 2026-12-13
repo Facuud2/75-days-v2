@@ -22,7 +22,7 @@ export function AiQuotaPill({ className = '' }: AiQuotaPillProps) {
         openUpgrade(
           exhausted
             ? `Usaste ${used}/${limit} consultas IA hoy en tu plan ${tierLabel}. Cambiá de plan para ampliar tu cuota diaria.`
-            : undefined
+            : `Tenés ${remaining} de ${limit} usos de IA hoy en tu plan ${tierLabel}. Cada escaneo por foto, transcripción por voz, recomendación o rutina IA consume 1 uso.`
         )
       }
       className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${

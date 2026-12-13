@@ -5,6 +5,7 @@ import type {
   ExclusiveThemeId,
   ProfileThemeConfig,
   ProfileThemeId,
+  ProfileThemePaletteId,
 } from '@/lib/utils/cosmeticsCatalog';
 import { PROFILE_THEME_PALETTE } from '@/lib/themes/profileThemePalette';
 
@@ -12,7 +13,12 @@ import { PROFILE_THEME_PALETTE } from '@/lib/themes/profileThemePalette';
 export type AppearanceMode = 'dark' | 'light' | 'system';
 
 // ─── Named colour palettes ──────────────────────────────────────────────────
-export type ColorPalette = 'pink-neon' | 'fitness' | 'bamboo-green' | ExclusiveThemeId;
+export type ColorPalette =
+  | 'pink-neon'
+  | 'fitness'
+  | 'bamboo-green'
+  | ExclusiveThemeId
+  | ProfileThemePaletteId;
 
 /**
  * Cómo conviven la paleta elegida en Ajustes y el tema de perfil equipado.
@@ -116,12 +122,72 @@ export const EXCLUSIVE_PALETTES: Record<ExclusiveThemeId, PaletteConfig> = {
   },
 };
 
+export const PROFILE_THEME_PALETTES: Record<ProfileThemePaletteId, PaletteConfig> = {
+  'vice-sunset': {
+    label: 'Vice Sunset',
+    primary: '#ec4899',
+    secondary: '#fb923c',
+    accent: '#67e8f9',
+    gradient: ['#ec4899', '#fb923c'],
+    preview: ['#ec4899', '#fb923c', '#67e8f9'],
+    isExclusive: true,
+  },
+  'synthwave-grid': {
+    label: 'Synthwave Grid',
+    primary: '#d946ef',
+    secondary: '#22d3ee',
+    accent: '#10b981',
+    gradient: ['#d946ef', '#22d3ee'],
+    preview: ['#d946ef', '#22d3ee', '#10b981'],
+    isExclusive: true,
+  },
+  'obsidian-tribal': {
+    label: 'Obsidian Tribal',
+    primary: '#e11d48',
+    secondary: '#f4f4f5',
+    accent: '#a1a1aa',
+    gradient: ['#e11d48', '#fb7185'],
+    preview: ['#e11d48', '#f4f4f5', '#a1a1aa'],
+    isExclusive: true,
+  },
+  'neotokyo-kitsune': {
+    label: 'Neo-Tokyo Kitsune',
+    primary: '#f43f5e',
+    secondary: '#22d3ee',
+    accent: '#e879f9',
+    gradient: ['#f43f5e', '#22d3ee'],
+    preview: ['#f43f5e', '#22d3ee', '#e879f9'],
+    isExclusive: true,
+  },
+  'candlelit-occult': {
+    label: 'Candlelit Occult',
+    primary: '#991b1b',
+    secondary: '#d6cfc2',
+    accent: '#dc2626',
+    gradient: ['#991b1b', '#dc2626'],
+    preview: ['#991b1b', '#d6cfc2', '#dc2626'],
+    isExclusive: true,
+  },
+  'chromatic-glitch': {
+    label: 'Chromatic Glitch',
+    primary: '#22c55e',
+    secondary: '#ec4899',
+    accent: '#e4e4e7',
+    gradient: ['#22c55e', '#ec4899'],
+    preview: ['#22c55e', '#ec4899', '#e4e4e7'],
+    isExclusive: true,
+  },
+};
+
 export function getPaletteConfig(palette: ColorPalette): PaletteConfig | null {
   if (palette in PALETTES) {
     return PALETTES[palette as keyof typeof PALETTES];
   }
   if (palette in EXCLUSIVE_PALETTES) {
     return EXCLUSIVE_PALETTES[palette as ExclusiveThemeId];
+  }
+  if (palette in PROFILE_THEME_PALETTES) {
+    return PROFILE_THEME_PALETTES[palette as ProfileThemePaletteId];
   }
   return PALETTES['pink-neon'];
 }
@@ -130,7 +196,7 @@ export function getPaletteConfig(palette: ColorPalette): PaletteConfig | null {
  * Paleta que debe pintarse realmente según el modo activo.
  *
  * En modo `theme` (estricto) el tema equipado manda: si hay un `profileTheme`
- * equipado se usa su paleta representativa; si no, si `colorPalette` es una
+ * equipado se usa su paleta propia; si no, si `colorPalette` es una
  * paleta exclusiva se mantiene; si no, cae a la paleta elegida en Ajustes.
  */
 export function getEffectivePalette(
@@ -141,11 +207,11 @@ export function getEffectivePalette(
   if (paletteMode === 'theme') {
     if (profileTheme && profileTheme !== 'none') {
       return (
-        PROFILE_THEME_PALETTE[profileTheme as Exclude<ProfileThemeId, 'none'>] ??
-        colorPalette
+        PROFILE_THEME_PALETTE[profileTheme as ProfileThemePaletteId] ??
+        (profileTheme as ColorPalette)
       );
     }
-    if (colorPalette in EXCLUSIVE_PALETTES) {
+    if (colorPalette in EXCLUSIVE_PALETTES || colorPalette in PROFILE_THEME_PALETTES) {
       return colorPalette;
     }
   }
@@ -220,8 +286,8 @@ export const useThemeStore = create<ThemeState>()(
     }),
     {
       name: 'theme-storage',
-      version: 5,
-      migrate: (persistedState) => {
+      version: 6,
+      migrate: (persistedState, version) => {
         const state = persistedState as ThemeState & { customPalette?: unknown };
         // Soft Blue Neon was replaced by Fitness. Keep existing users on the
         // new palette instead of leaving them with an unsupported data attr.
@@ -233,14 +299,33 @@ export const useThemeStore = create<ThemeState>()(
         if (state.colorPalette === ('custom' as ColorPalette)) {
           return { ...state, colorPalette: 'pink-neon' };
         }
+        const profileTheme = state.profileTheme ?? 'none';
+        let colorPalette = state.colorPalette;
+        // v6 gives each profile theme its own dedicated palette ID. Migrate
+        // users who previously adopted the legacy shoehorned exclusive palette
+        // (e.g. vice-sunset -> track-sunset) to their theme's real palette.
+        if (version < 6 && profileTheme !== 'none') {
+          const legacyMapped: Record<ProfileThemePaletteId, ExclusiveThemeId> = {
+            'synthwave-grid': 'cyber-pulse',
+            'obsidian-tribal': 'obsidian-gold',
+            'neotokyo-kitsune': 'cyber-pulse',
+            'candlelit-occult': 'track-sunset',
+            'vice-sunset': 'track-sunset',
+            'chromatic-glitch': 'prism-holo',
+          };
+          if (colorPalette === legacyMapped[profileTheme as ProfileThemePaletteId]) {
+            colorPalette = profileTheme as ColorPalette;
+          }
+        }
         // v4 adds the equipped profile scene. Older payloads simply start
         // neutral until Layout reconciles the server copy.
         // v5 adds `paletteMode`: default to `palette` so the equipped scene no
         // longer overrides the user's colour choice after visiting /profile.
         return {
           ...state,
+          colorPalette,
           paletteMode: state.paletteMode ?? 'palette',
-          profileTheme: state.profileTheme ?? 'none',
+          profileTheme,
           profileThemeConfig: state.profileThemeConfig ?? null,
         };
       },

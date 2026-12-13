@@ -48,6 +48,21 @@ interface AuthState {
 
 let authEpoch = 0;
 
+function resetSessionVisualState() {
+  useThemeStore.getState().resetTheme();
+  import('./useThemePreviewStore')
+    .then(({ useThemePreviewStore }) => {
+      useThemePreviewStore.getState().clearPreview();
+      useThemePreviewStore.getState().clearProfileThemePreview();
+    })
+    .catch(() => {});
+  import('../lib/api/users')
+    .then(({ invalidateCosmeticsCache }) => {
+      invalidateCosmeticsCache();
+    })
+    .catch(() => {});
+}
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
@@ -63,6 +78,7 @@ export const useAuthStore = create<AuthState>()(
         try {
           const { user, token } = await authService.login(credentials);
           if (epoch !== authEpoch) return;
+          resetSessionVisualState();
           set({ user, token, isAuthenticated: true, isLoading: false });
         } catch (error: any) {
           if (epoch === authEpoch) {
@@ -78,6 +94,7 @@ export const useAuthStore = create<AuthState>()(
         try {
           const { user, token } = await authService.register(data);
           if (epoch !== authEpoch) return;
+          resetSessionVisualState();
           set({ user, token, isAuthenticated: true, isLoading: false });
         } catch (error: any) {
           if (epoch === authEpoch) {
@@ -99,6 +116,7 @@ export const useAuthStore = create<AuthState>()(
             return response;
           }
 
+          resetSessionVisualState();
           set({
             user: response.user,
             token: response.token,
@@ -131,7 +149,7 @@ export const useAuthStore = create<AuthState>()(
           useAuthStore.persist?.clearStorage?.();
           localStorage.removeItem('auth-storage');
         }
-        useThemeStore.getState().resetTheme();
+        resetSessionVisualState();
         // F-37: limpiar el reto, misiones y salud del usuario anterior. Se usan
         // imports dinámicos para no crear ciclos con otros stores.
         import('./useChallengeStore').then(({ useChallengeStore }) => {

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --turbopack",
     "build": "npm run db:generate && next build",
     "start": "node .next/standalone/server.js",
     "lint": "eslint .",

@@ -28,7 +28,7 @@ import { useUIStore } from '@/store/useUIStore';
 import { useThemeStore, type ColorPalette } from '@/store/useThemeStore';
 import { useThemePreviewStore } from '@/store/useThemePreviewStore';
 import { healthService, Meal } from '@/lib/api/health';
-import { userService, type UserCosmeticsResponse } from '@/lib/api/users';
+import { getCachedCosmetics, userService, type UserCosmeticsResponse } from '@/lib/api/users';
 import { apiClient } from '@/lib/api/client';
 import type { CustomizeTab } from '@/components/profile/CustomizeProfileSheet';
 import { syncCoreStores } from '@/lib/api/sync';
@@ -47,7 +47,8 @@ import ProfileThemePreviewBar, {
   type ProfileThemePreviewState,
 } from '@/components/profile/ProfileThemePreviewBar';
 import ProfileThemeShell, { resolveProfileThemeState } from '@/components/profile/ProfileThemeShell';
-import { getDefaultCustomForTheme } from '@/lib/themes/profileThemes';
+import { getDefaultCustomForTheme, getProfileThemeById } from '@/lib/themes/profileThemes';
+import { getIncludedGlobalThemeForProfileTheme } from '@/lib/utils/cosmeticsCatalog';
 import ProfileVisualBoard, { type ProfileBoardSection } from '@/components/profile/ProfileVisualBoard';
 import BottomSheet from '@/components/profile/BottomSheet';
 import { membershipLabel } from '@/components/profile/MembershipSheet';
@@ -80,6 +81,7 @@ const ShareProgressModal = dynamic(() => import('@/components/ShareProgressModal
 const ProgressionSheet = dynamic(() => import('@/components/profile/ProgressionSheet'), { ssr: false });
 const CustomizeProfileSheet = dynamic(() => import('@/components/profile/CustomizeProfileSheet'), { ssr: false });
 const PublicProfileSheet = dynamic(() => import('@/components/profile/PublicProfileSheet'), { ssr: false });
+const ColorPaletteSection = dynamic(() => import('@/components/profile/ColorPaletteSection'), { ssr: false });
 
 const IS_DEV_BUILD = process.env.NODE_ENV === 'development';
 import type {
@@ -174,6 +176,7 @@ export default function Profile() {
   const [activeDetailSheet, setActiveDetailSheet] = useState<ProfileBoardSection | null>(null);
   const [isProgressionSheetOpen, setIsProgressionSheetOpen] = useState(false);
   const [isCustomizeSheetOpen, setIsCustomizeSheetOpen] = useState(false);
+  const [isColorsSheetOpen, setIsColorsSheetOpen] = useState(false);
   const [isPublicProfileSheetOpen, setIsPublicProfileSheetOpen] = useState(false);
   const [customizeInitialTab, setCustomizeInitialTab] = useState<CustomizeTab>('avatarFrame');
   const [cosmeticsState, setCosmeticsState] = useState<UserCosmeticsResponse | null>(null);
@@ -195,11 +198,12 @@ export default function Profile() {
   const isTelemetryUnlocked = hasFeature('advancedTelemetry');
   const appearance = useResolvedAppearance();
 
-  const refreshCosmetics = useCallback(() => {
+  const refreshCosmetics = useCallback((force = false) => {
     if (!user) return;
-    userService
-      .getCosmetics()
-      .then((res) => setCosmeticsState(res))
+    getCachedCosmetics({ force })
+      .then((res) => {
+        if (res) setCosmeticsState(res);
+      })
       .catch(() => {});
   }, [user]);
 
@@ -232,8 +236,12 @@ export default function Profile() {
     if (customizeParam) {
       queueMicrotask(() => {
         if (!cancelled) {
-          setCustomizeInitialTab(customizeParam);
-          setIsCustomizeSheetOpen(true);
+          if ((customizeParam as string) === 'globalTheme') {
+            setIsColorsSheetOpen(true);
+          } else {
+            setCustomizeInitialTab(customizeParam);
+            setIsCustomizeSheetOpen(true);
+          }
           window.history.replaceState({}, document.title, window.location.pathname);
         }
       });
@@ -602,13 +610,25 @@ export default function Profile() {
     if (themePreviewBusy) return;
     setThemePreviewBusy(true);
     try {
+      const adoptedPalette = getIncludedGlobalThemeForProfileTheme(preview.themeId);
       const updated = await userService.equipCosmetics({
         profileTheme: preview.themeId,
         profileThemeConfig: preview.config,
+        paletteMode: 'palette',
+        ...(adoptedPalette ? { globalTheme: adoptedPalette } : {}),
       });
       applyCosmeticsResponse(updated);
+      useThemeStore.getState().setPaletteMode('palette');
+      if (adoptedPalette) {
+        useThemeStore.getState().setColorPalette(adoptedPalette);
+      }
       clearProfileThemePreview();
-      toast.success('Tema equipado.');
+      const themeName = getProfileThemeById(preview.themeId)?.name ?? 'Tema';
+      toast.success(
+        adoptedPalette
+          ? `${themeName} equipado con su paleta.`
+          : `${themeName} equipado.`
+      );
     } catch (error: any) {
       toast.error(error?.message || 'No pudimos equipar el tema.');
     } finally {
@@ -622,14 +642,23 @@ export default function Profile() {
     if (themePreviewBusy) return;
     setThemePreviewBusy(true);
     try {
-      await userService.purchaseCosmetic(preview.themeId);
+      const adoptedPalette = getIncludedGlobalThemeForProfileTheme(preview.themeId);
+      const purchased = await userService.purchaseCosmetic(preview.themeId);
+      applyCosmeticsResponse(purchased);
       const updated = await userService.equipCosmetics({
         profileTheme: preview.themeId,
         profileThemeConfig: preview.config,
+        paletteMode: 'palette',
+        ...(adoptedPalette ? { globalTheme: adoptedPalette } : {}),
       });
       applyCosmeticsResponse(updated);
+      useThemeStore.getState().setPaletteMode('palette');
+      if (adoptedPalette) {
+        useThemeStore.getState().setColorPalette(adoptedPalette);
+      }
       clearProfileThemePreview();
-      toast.success('¡Tema comprado y equipado!');
+      const themeName = getProfileThemeById(preview.themeId)?.name ?? 'Tema';
+      toast.success(`¡Compraste ${themeName} y sus colores!`);
     } catch (error: any) {
       toast.error(error?.message || 'No pudimos completar la compra.');
     } finally {
@@ -678,7 +707,7 @@ export default function Profile() {
             onOpenMembership={() => openUpgrade()}
             onOpenProgression={() => setIsProgressionSheetOpen(true)}
             onStatClick={(section) => setActiveDetailSheet(section)}
-            loading={headerLoading}
+            loading={!user}
           />
         </aside>
 
@@ -740,7 +769,7 @@ export default function Profile() {
                   className="pv2-chip"
                   style={{ color: 'var(--accent-text)' }}
                 >
-                  Elite
+                  Pro
                 </span>
               </div>
               <div className="pv2-card flex flex-col items-start gap-3 p-4">
@@ -756,18 +785,18 @@ export default function Profile() {
                   style={{ color: 'var(--text-muted)' }}
                 >
                   El tablero visual con Reto 75, peso, nutrición y logros está
-                  disponible en el plan Elite.
+                  disponible a partir del plan Pro.
                 </p>
                 <button
                   type="button"
                   onClick={() =>
                     openUpgrade(
-                      'La telemetría avanzada del tablero visual requiere el plan Elite.',
+                      'La telemetría avanzada del tablero visual requiere el plan Pro.',
                     )
                   }
                   className="pv2-button self-start"
                 >
-                  Disponible en Elite
+                  Disponible en Pro
                 </button>
               </div>
             </section>
@@ -922,8 +951,21 @@ export default function Profile() {
           setCustomizeInitialTab(tab ?? 'avatarFrame');
           setIsCustomizeSheetOpen(true);
         }}
+        onOpenColors={() => setIsColorsSheetOpen(true)}
         onOpenPublicProfile={() => setIsPublicProfileSheetOpen(true)}
       />
+
+      <BottomSheet
+        open={isColorsSheetOpen}
+        onClose={() => setIsColorsSheetOpen(false)}
+        title="Paleta de colores"
+        description="Elegí los colores de la app."
+      >
+        <ColorPaletteSection
+          cosmeticsState={cosmeticsState}
+          onCosmeticsUpdated={applyCosmeticsResponse}
+        />
+      </BottomSheet>
 
       {isPublicProfileSheetOpen ? (
         <PublicProfileSheet

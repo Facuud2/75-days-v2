@@ -48,6 +48,10 @@ export type ProfileThemeId =
   | 'vice-sunset'
   | 'chromatic-glitch';
 
+export type ProfileThemePaletteId = Exclude<ProfileThemeId, 'none'>;
+
+export type EquippedGlobalPaletteId = ExclusiveThemeId | ProfileThemePaletteId;
+
 /**
  * Precedencia entre la paleta elegida y el tema equipado. Se persiste con el
  * resto de cosméticos para que la elección viaje entre dispositivos.
@@ -85,7 +89,7 @@ export interface EquippedCosmeticsState {
   avatarFrame: ProfileAvatarFrame;
   cardFinish: ProfileCardFinish;
   banner: ProfileBannerId;
-  globalTheme: ExclusiveThemeId | null;
+  globalTheme: EquippedGlobalPaletteId | null;
   title: string | null;
   pinnedAchievementCodes: string[];
   profileTheme: ProfileThemeId;
@@ -528,7 +532,7 @@ export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
     rarity: 'rare',
     price: 460,
     requiredLevel: 6,
-    previewColors: ['#311042', '#ec4899', '#fb923c', '#67e8f9'],
+    previewColors: ['#ec4899', '#fb923c', '#67e8f9'],
   },
   {
     id: 'synthwave-grid',
@@ -538,7 +542,7 @@ export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
     rarity: 'epic',
     price: 550,
     requiredLevel: 8,
-    previewColors: ['#090314', '#10b981', '#ec4899', '#22d3ee'],
+    previewColors: ['#d946ef', '#22d3ee', '#10b981'],
   },
   {
     id: 'obsidian-tribal',
@@ -548,7 +552,7 @@ export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
     rarity: 'epic',
     price: 580,
     requiredLevel: 10,
-    previewColors: ['#050507', '#f4f4f5', '#e11d48', '#a1a1aa'],
+    previewColors: ['#e11d48', '#f4f4f5', '#a1a1aa'],
   },
   {
     id: 'neotokyo-kitsune',
@@ -558,7 +562,7 @@ export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
     rarity: 'epic',
     price: 620,
     requiredLevel: 11,
-    previewColors: ['#09070c', '#f43f5e', '#22d3ee', '#e879f9'],
+    previewColors: ['#f43f5e', '#22d3ee', '#e879f9'],
   },
   {
     id: 'candlelit-occult',
@@ -568,7 +572,7 @@ export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
     rarity: 'legendary',
     price: 740,
     requiredLevel: 14,
-    previewColors: ['#080709', '#7f1d1d', '#d6d3d1', '#f59e0b'],
+    previewColors: ['#991b1b', '#d6cfc2', '#dc2626'],
   },
   {
     id: 'chromatic-glitch',
@@ -579,7 +583,7 @@ export const COSMETICS_CATALOG: CosmeticCatalogItem[] = [
     price: 780,
     requiredLevel: 15,
     includedInTier: 'elite',
-    previewColors: ['#16161a', '#22c55e', '#ec4899', '#e4e4e7'],
+    previewColors: ['#22c55e', '#ec4899', '#e4e4e7'],
   },
 ];
 
@@ -593,18 +597,40 @@ export function getCosmeticById(
   );
 }
 
+export const PROFILE_THEME_INCLUDED_PALETTE: Record<
+  ProfileThemePaletteId,
+  ProfileThemePaletteId
+> = {
+  'synthwave-grid': 'synthwave-grid',
+  'obsidian-tribal': 'obsidian-tribal',
+  'neotokyo-kitsune': 'neotokyo-kitsune',
+  'candlelit-occult': 'candlelit-occult',
+  'vice-sunset': 'vice-sunset',
+  'chromatic-glitch': 'chromatic-glitch',
+};
+
+export function getIncludedGlobalThemeForProfileTheme(
+  profileThemeId: string | null | undefined
+): ProfileThemePaletteId | null {
+  if (!profileThemeId || profileThemeId === 'none') return null;
+  return (
+    PROFILE_THEME_INCLUDED_PALETTE[profileThemeId as ProfileThemePaletteId] ??
+    null
+  );
+}
+
 export function isCosmeticUnlocked(
   item: CosmeticCatalogItem,
   ctx: CosmeticUnlockContext
 ): boolean {
   if (item.isDefault) return true;
+  if (ctx.ownedIds.has(item.id)) return true;
   if (item.requiredTier && !isTierAtLeast(ctx.planTier, item.requiredTier)) {
     return false;
   }
   if (item.includedInTier && isTierAtLeast(ctx.planTier, item.includedInTier)) {
     return true;
   }
-  if (ctx.ownedIds.has(item.id)) return true;
   if (item.autoUnlockLevel !== undefined && ctx.level >= item.autoUnlockLevel) {
     return true;
   }
@@ -661,7 +687,11 @@ export function resolveEffectiveCosmetics(
   const frameItem = getCosmeticById(equipped?.avatarFrame, 'avatarFrame');
   const finishItem = getCosmeticById(equipped?.cardFinish, 'cardFinish');
   const bannerItem = getCosmeticById(equipped?.banner, 'banner');
-  const themeItem = getCosmeticById(equipped?.globalTheme, 'globalTheme');
+  const themeItem =
+    getCosmeticById(equipped?.globalTheme, 'globalTheme') ??
+    (equipped?.globalTheme && (equipped.globalTheme as string) !== 'none'
+      ? getCosmeticById(equipped.globalTheme, 'profileTheme')
+      : undefined);
   const titleItem = getCosmeticById(equipped?.title, 'title');
   const profileThemeItem = getCosmeticById(equipped?.profileTheme, 'profileTheme');
 
@@ -682,7 +712,7 @@ export function resolveEffectiveCosmetics(
 
   const validTheme =
     themeItem && isCosmeticUnlocked(themeItem, ctx)
-      ? (themeItem.id as ExclusiveThemeId)
+      ? (themeItem.id as EquippedGlobalPaletteId)
       : null;
 
   const validTitle =

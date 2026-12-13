@@ -322,7 +322,11 @@ export const equipCosmetics = async (
       if (payload.globalTheme === null) {
         updateData.equippedTheme = null;
       } else {
-        const item = getCosmeticById(payload.globalTheme, 'globalTheme');
+        const item =
+          getCosmeticById(payload.globalTheme, 'globalTheme') ??
+          (payload.globalTheme !== 'none'
+            ? getCosmeticById(payload.globalTheme, 'profileTheme')
+            : undefined);
         if (!item || !isCosmeticUnlocked(item, state.ctx)) {
           return res.status(403).json({ error: 'No tenés desbloqueado ese tema global.' });
         }

@@ -15,6 +15,13 @@ export interface DevProgressionState {
   cosmeticPoints: number;
 }
 
+export interface AdjustProgressionPayload {
+  cosmeticPoints?: number;
+  experience?: number;
+  setCosmeticPoints?: number;
+  setExperience?: number;
+}
+
 export const devService = {
   timeTravel: (days: number, fillMode: TimeTravelFillMode = 'success') => {
     return apiClient<ChallengeState>('/dev/time-travel', {
@@ -43,10 +50,17 @@ export const devService = {
     });
   },
 
-  adjustProgression: (cosmeticPoints = 0, experience = 0) => {
+  adjustProgression: (
+    payloadOrPoints: number | AdjustProgressionPayload = 0,
+    experience = 0
+  ) => {
+    const body: AdjustProgressionPayload =
+      typeof payloadOrPoints === 'number'
+        ? { cosmeticPoints: payloadOrPoints, experience }
+        : payloadOrPoints;
     return apiClient<DevProgressionState>('/dev/adjust-progression', {
       method: 'POST',
-      body: JSON.stringify({ cosmeticPoints, experience }),
+      body: JSON.stringify(body),
     });
   },
 

@@ -2947,6 +2947,221 @@ html[data-appearance="light"][data-palette="prism-holo"] {
   --on-accent: #ffffff;
 }
 
+/* ══════════════════════════════════════════════════════════════════════════════
+   PALETAS FIJAS DE TEMAS DE PERFIL (1-a-1 con cada .ptheme-* para evitar saltos
+   de color entre modo paleta y modo tema estricto)
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+html[data-palette="vice-sunset"] {
+  --color-rose-50: #fdf2f8;
+  --color-rose-100: #fce7f3;
+  --color-rose-200: #fbcfe8;
+  --color-rose-300: #a5f3fc;
+  --color-rose-400: #67e8f9;
+  --color-rose-500: #ec4899;
+  --color-rose-600: #db2777;
+  --color-rose-700: #be185d;
+  --color-rose-800: #9d174d;
+  --color-rose-900: #831843;
+  --color-rose-950: #500724;
+  --accent-fill: #ec4899;
+  --accent-fill-hover: #f472b6;
+  --accent-soft: rgba(236, 72, 153, 0.16);
+  --accent-text: #67e8f9;
+  --on-accent: #ffffff;
+  --progress-fill: #ec4899;
+  --focus-ring: #67e8f9;
+  --app-accent: #ec4899;
+  --app-accent-strong: #f472b6;
+  --accent-gradient: linear-gradient(135deg, #ec4899 0%, #fb923c 100%);
+}
+html[data-appearance="light"][data-palette="vice-sunset"] {
+  --accent-fill: #be185d;
+  --accent-fill-hover: #9d174d;
+  --accent-soft: rgba(190, 24, 93, 0.14);
+  --accent-text: #0e7490;
+  --on-accent: #ffffff;
+  --progress-fill: #be185d;
+  --focus-ring: #0e7490;
+  --app-accent: #be185d;
+  --app-accent-strong: #9d174d;
+}
+
+html[data-palette="synthwave-grid"] {
+  --color-rose-50: #fdf4ff;
+  --color-rose-100: #fae8ff;
+  --color-rose-200: #f5d0fe;
+  --color-rose-300: #67e8f9;
+  --color-rose-400: #22d3ee;
+  --color-rose-500: #d946ef;
+  --color-rose-600: #c026d3;
+  --color-rose-700: #a21caf;
+  --color-rose-800: #86198f;
+  --color-rose-900: #701a75;
+  --color-rose-950: #4a044e;
+  --accent-fill: #d946ef;
+  --accent-fill-hover: #e879f9;
+  --accent-soft: rgba(217, 70, 239, 0.16);
+  --accent-text: #22d3ee;
+  --on-accent: #ffffff;
+  --progress-fill: #22d3ee;
+  --focus-ring: #22d3ee;
+  --app-accent: #d946ef;
+  --app-accent-strong: #e879f9;
+  --accent-gradient: linear-gradient(135deg, #d946ef 0%, #22d3ee 100%);
+}
+html[data-appearance="light"][data-palette="synthwave-grid"] {
+  --accent-fill: #a21caf;
+  --accent-fill-hover: #86198f;
+  --accent-soft: rgba(162, 28, 175, 0.14);
+  --accent-text: #0e7490;
+  --on-accent: #ffffff;
+  --progress-fill: #0e7490;
+  --focus-ring: #0e7490;
+  --app-accent: #a21caf;
+  --app-accent-strong: #86198f;
+}
+
+html[data-palette="obsidian-tribal"] {
+  --color-rose-50: #fff1f2;
+  --color-rose-100: #ffe4e6;
+  --color-rose-200: #fecdd3;
+  --color-rose-300: #fda4af;
+  --color-rose-400: #fb7185;
+  --color-rose-500: #e11d48;
+  --color-rose-600: #be123c;
+  --color-rose-700: #9f1239;
+  --color-rose-800: #881337;
+  --color-rose-900: #6b0f2b;
+  --color-rose-950: #4c0519;
+  --accent-fill: #e11d48;
+  --accent-fill-hover: #f43f5e;
+  --accent-soft: rgba(225, 29, 72, 0.16);
+  --accent-text: #fb7185;
+  --on-accent: #ffffff;
+  --progress-fill: #e11d48;
+  --focus-ring: #f43f5e;
+  --app-accent: #e11d48;
+  --app-accent-strong: #f43f5e;
+  --accent-gradient: linear-gradient(135deg, #e11d48 0%, #fb7185 100%);
+}
+html[data-appearance="light"][data-palette="obsidian-tribal"] {
+  --accent-fill: #be123c;
+  --accent-fill-hover: #9f1239;
+  --accent-soft: rgba(190, 18, 60, 0.14);
+  --accent-text: #be123c;
+  --on-accent: #ffffff;
+  --progress-fill: #be123c;
+  --focus-ring: #be123c;
+  --app-accent: #be123c;
+  --app-accent-strong: #9f1239;
+}
+
+html[data-palette="neotokyo-kitsune"] {
+  --color-rose-50: #fff1f2;
+  --color-rose-100: #ffe4e6;
+  --color-rose-200: #fecdd3;
+  --color-rose-300: #67e8f9;
+  --color-rose-400: #22d3ee;
+  --color-rose-500: #f43f5e;
+  --color-rose-600: #e11d48;
+  --color-rose-700: #be123c;
+  --color-rose-800: #9f1239;
+  --color-rose-900: #881337;
+  --color-rose-950: #4c0519;
+  --accent-fill: #f43f5e;
+  --accent-fill-hover: #fb7185;
+  --accent-soft: rgba(244, 63, 94, 0.16);
+  --accent-text: #22d3ee;
+  --on-accent: #ffffff;
+  --progress-fill: #f43f5e;
+  --focus-ring: #22d3ee;
+  --app-accent: #f43f5e;
+  --app-accent-strong: #fb7185;
+  --accent-gradient: linear-gradient(135deg, #f43f5e 0%, #22d3ee 100%);
+}
+html[data-appearance="light"][data-palette="neotokyo-kitsune"] {
+  --accent-fill: #e11d48;
+  --accent-fill-hover: #be123c;
+  --accent-soft: rgba(225, 29, 72, 0.14);
+  --accent-text: #0369a1;
+  --on-accent: #ffffff;
+  --progress-fill: #e11d48;
+  --focus-ring: #0369a1;
+  --app-accent: #e11d48;
+  --app-accent-strong: #be123c;
+}
+
+html[data-palette="candlelit-occult"] {
+  --color-rose-50: #fef2f2;
+  --color-rose-100: #fee2e2;
+  --color-rose-200: #fecaca;
+  --color-rose-300: #fca5a5;
+  --color-rose-400: #fca5a5;
+  --color-rose-500: #991b1b;
+  --color-rose-600: #7f1d1d;
+  --color-rose-700: #6b1515;
+  --color-rose-800: #571010;
+  --color-rose-900: #450a0a;
+  --color-rose-950: #2a0606;
+  --accent-fill: #991b1b;
+  --accent-fill-hover: #b91c1c;
+  --accent-soft: rgba(153, 27, 27, 0.18);
+  --accent-text: #fca5a5;
+  --on-accent: #ffffff;
+  --progress-fill: #991b1b;
+  --focus-ring: #fca5a5;
+  --app-accent: #991b1b;
+  --app-accent-strong: #b91c1c;
+  --accent-gradient: linear-gradient(135deg, #991b1b 0%, #dc2626 100%);
+}
+html[data-appearance="light"][data-palette="candlelit-occult"] {
+  --accent-fill: #991b1b;
+  --accent-fill-hover: #7f1d1d;
+  --accent-soft: rgba(153, 27, 27, 0.14);
+  --accent-text: #991b1b;
+  --on-accent: #ffffff;
+  --progress-fill: #991b1b;
+  --focus-ring: #991b1b;
+  --app-accent: #991b1b;
+  --app-accent-strong: #7f1d1d;
+}
+
+html[data-palette="chromatic-glitch"] {
+  --color-rose-50: #f0fdf4;
+  --color-rose-100: #dcfce7;
+  --color-rose-200: #bbf7d0;
+  --color-rose-300: #86efac;
+  --color-rose-400: #86efac;
+  --color-rose-500: #22c55e;
+  --color-rose-600: #16a34a;
+  --color-rose-700: #15803d;
+  --color-rose-800: #166534;
+  --color-rose-900: #14532d;
+  --color-rose-950: #052e16;
+  --accent-fill: #22c55e;
+  --accent-fill-hover: #4ade80;
+  --accent-soft: rgba(34, 197, 94, 0.16);
+  --accent-text: #86efac;
+  --on-accent: #052e16;
+  --progress-fill: #22c55e;
+  --focus-ring: #86efac;
+  --app-accent: #22c55e;
+  --app-accent-strong: #4ade80;
+  --accent-gradient: linear-gradient(135deg, #22c55e 0%, #ec4899 100%);
+}
+html[data-appearance="light"][data-palette="chromatic-glitch"] {
+  --accent-fill: #15803d;
+  --accent-fill-hover: #166534;
+  --accent-soft: rgba(21, 128, 61, 0.14);
+  --accent-text: #15803d;
+  --on-accent: #ffffff;
+  --progress-fill: #15803d;
+  --focus-ring: #15803d;
+  --app-accent: #15803d;
+  --app-accent-strong: #166534;
+}
+
 /* ── Global theme design layer ──────────────────────────────────────────────
    Palette tokens handle colour; this layer adds each cosmetic's visual
    language to every real container in the app, so the theme is not limited to
@@ -2954,7 +3169,7 @@ html[data-appearance="light"][data-palette="prism-holo"] {
 
    Containers: [data-theme-surface], [data-theme-slot], .surface-card,
    .pv2-card, .dashboard-card, plus the inline utility combinations used across
-   the product (bg-[var(--surface-card|surface-inset)] with border tokens).
+   the product (`bg-[var(--surface-card)]` / `bg-[var(--surface-inset)]` with border tokens).
    Opt-out: [data-theme-plain] keeps a subtree neutral (sheets, modals).
    ─────────────────────────────────────────────────────────────────────────── */
 
@@ -3351,9 +3566,49 @@ body.ptheme-chromatic-glitch .app-shell {
     radial-gradient(ellipse at 8% 96%, rgba(236, 72, 153, 0.14), transparent 34%) !important;
 }
 
-/* 5. Container treatment for every themed surface, including the ones the
-      profile pack never touched (dashboard cards, generic surface slots). */
-body[class*='ptheme-'] .app-shell :is(
+html[data-appearance='light'] body.ptheme-synthwave-grid .app-shell {
+  background-image:
+    linear-gradient(rgba(8, 145, 178, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(219, 39, 119, 0.07) 1px, transparent 1px),
+    radial-gradient(ellipse at 82% 2%, rgba(162, 28, 175, 0.14), transparent 40%),
+    radial-gradient(ellipse at 8% 96%, rgba(8, 145, 178, 0.12), transparent 36%) !important;
+  background-size: 34px 34px, 34px 34px, 100% 100%, 100% 100%;
+}
+html[data-appearance='light'] body.ptheme-obsidian-tribal .app-shell {
+  background-image:
+    radial-gradient(ellipse at 88% 0%, rgba(190, 18, 60, 0.12), transparent 34%),
+    radial-gradient(ellipse at 10% 100%, rgba(24, 24, 27, 0.06), transparent 38%) !important;
+}
+html[data-appearance='light'] body.ptheme-neotokyo-kitsune .app-shell {
+  background-image:
+    radial-gradient(ellipse at 84% 4%, rgba(225, 29, 72, 0.12), transparent 36%),
+    radial-gradient(ellipse at 12% 98%, rgba(2, 132, 199, 0.12), transparent 36%) !important;
+}
+html[data-appearance='light'] body.ptheme-candlelit-occult .app-shell {
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(87, 76, 66, 0.08), transparent 42%),
+    radial-gradient(ellipse at 82% 100%, rgba(153, 27, 27, 0.12), transparent 38%) !important;
+}
+html[data-appearance='light'] body.ptheme-vice-sunset .app-shell {
+  background-image:
+    radial-gradient(ellipse at 86% 2%, rgba(219, 39, 119, 0.14), transparent 40%),
+    radial-gradient(ellipse at 10% 96%, rgba(14, 116, 144, 0.12), transparent 38%),
+    linear-gradient(165deg, rgba(168, 85, 247, 0.08) 0%, rgba(255, 251, 254, 0.02) 58%, rgba(234, 88, 12, 0.1) 100%) !important;
+}
+html[data-appearance='light'] body.ptheme-chromatic-glitch .app-shell {
+  background-image:
+    radial-gradient(ellipse at 88% 0%, rgba(22, 163, 74, 0.1), transparent 34%),
+    radial-gradient(ellipse at 8% 96%, rgba(219, 39, 119, 0.1), transparent 36%) !important;
+}
+
+/* 5. Container treatment (2-tier architecture):
+      - Tier 1 (Primary cards): receive border/shadow polish + a marked,
+        corner/edge-masked `::after` theme texture.
+      - Tier 2 (Nested insets & stat strips): receive border/shadow polish only,
+        never `::after` textures, so stats, charts and nested boxes stay crisp.
+      - Applies both in global `theme` mode (`body.ptheme-* .app-shell`) and
+        `/profile` previews (`.ptheme-stage.ptheme-*`). */
+:is(body[class*='ptheme-'] .app-shell, .ptheme-stage[class*='ptheme-']) :is(
   [data-theme-surface],
   [data-theme-slot],
   .surface-card,
@@ -3361,88 +3616,360 @@ body[class*='ptheme-'] .app-shell :is(
   .dashboard-card,
   [class*='bg-[var(--surface-card)]'],
   [class*='bg-[var(--surface-inset)]']
-):not([data-theme-plain], [data-theme-plain] *) {
+):not([data-theme-plain], [data-theme-plain] *, .animate-pulse, button, input, select, textarea) {
   position: relative;
   border-color: color-mix(in srgb, var(--border-subtle) 78%, var(--accent-fill) 22%);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
     0 16px 36px -28px color-mix(in srgb, var(--accent-fill) 60%, transparent);
 }
+html[data-appearance='light'] :is(body[class*='ptheme-'] .app-shell, .ptheme-stage[class*='ptheme-']) :is(
+  [data-theme-surface],
+  [data-theme-slot],
+  .surface-card,
+  .pv2-inset,
+  .dashboard-card,
+  [class*='bg-[var(--surface-card)]'],
+  [class*='bg-[var(--surface-inset)]']
+):not([data-theme-plain], [data-theme-plain] *, .animate-pulse, button, input, select, textarea) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 14px 30px -22px color-mix(in srgb, var(--accent-fill) 32%, rgba(15, 23, 42, 0.18));
+}
 
-/* 5a. Vice Sunset — subtle violet sheen. The old halftone dot grid read as
-      frosted glass over the scene, so it is gone. The sheen stays very faint:
-      at higher alphas it turned the whole board card into a lighter pane that
-      looked detached from the scene. */
-body.ptheme-vice-sunset .app-shell :is(
-  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card,
-  [class*='bg-[var(--surface-card)]'], [class*='bg-[var(--surface-inset)]']
-):not([data-theme-plain], [data-theme-plain] *)::after {
+/* Shared Tier 1 `::after` layer — excludes nested cards, stat strips, charts,
+   skeletons, interactive form controls and `[data-theme-plain]` subtrees. */
+:is(body[class*='ptheme-'] .app-shell, .ptheme-stage[class*='ptheme-']) :is(
+  [data-theme-surface],
+  .surface-card,
+  .pv2-card,
+  .ptheme-board-card,
+  .dashboard-card,
+  [class*='bg-[var(--surface-card)]']
+):not(
+  [data-theme-plain],
+  [data-theme-plain] *,
+  .animate-pulse,
+  .ptheme-stat-strip,
+  .ptheme-stat-strip *,
+  .recharts-wrapper,
+  .recharts-wrapper *,
+  button,
+  input,
+  select,
+  textarea,
+  :is([data-theme-surface], .surface-card, .pv2-card, .ptheme-board-card, .dashboard-card) *
+)::after {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
   border-radius: inherit;
-  opacity: calc(0.16 + 0.12 * var(--pt-card-depth, 0.75));
-  background-image: linear-gradient(165deg, rgba(253, 244, 255, 0.06) 0%, transparent 38%);
-  -webkit-mask-image: linear-gradient(145deg, black 0%, transparent 62%);
-  mask-image: linear-gradient(145deg, black 0%, transparent 62%);
+  opacity: var(--pt-box-fx-alpha, 0.72);
+  mix-blend-mode: var(--pt-box-blend, screen);
 }
 
-/* 5b. Synthwave Grid — the neon mesh used to be painted over every surface,
-      which made opaque cards look like glass panes over the scene grid. The
-      scene keeps its grid in the backdrop; the surfaces stay flat. */
-body.ptheme-synthwave-grid .app-shell :is(
-  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card,
-  [class*='bg-[var(--surface-card)]'], [class*='bg-[var(--surface-inset)]']
-):not([data-theme-plain], [data-theme-plain] *)::after {
-  content: none;
-}
-
-/* 5c. Neo-Tokyo Kitsune — HUD corner brackets. */
-body.ptheme-neotokyo-kitsune .app-shell :is(
-  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
-):not([data-theme-plain], [data-theme-plain] *) {
+/* 5a. Vice Sunset — marked halftone dot matrix in top-right corner + warm rim. */
+:is(body.ptheme-vice-sunset .app-shell, .ptheme-stage.ptheme-vice-sunset) :is(
+  [data-theme-surface],
+  .surface-card,
+  .pv2-card,
+  .ptheme-board-card,
+  .dashboard-card,
+  [class*='bg-[var(--surface-card)]']
+):not(
+  [data-theme-plain],
+  [data-theme-plain] *,
+  .animate-pulse,
+  .ptheme-stat-strip,
+  .ptheme-stat-strip *,
+  .recharts-wrapper,
+  .recharts-wrapper *,
+  button,
+  input,
+  select,
+  textarea,
+  :is([data-theme-surface], .surface-card, .pv2-card, .ptheme-board-card, .dashboard-card) *
+)::after {
   background-image:
-    linear-gradient(to right, rgba(34, 211, 238, 0.7), rgba(34, 211, 238, 0.7)),
-    linear-gradient(to bottom, rgba(34, 211, 238, 0.7), rgba(34, 211, 238, 0.7)),
-    linear-gradient(to left, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.55)),
-    linear-gradient(to top, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.55));
-  background-size: 12px 1.5px, 1.5px 12px, 12px 1.5px, 1.5px 12px;
-  background-position: left 6px top 6px, left 6px top 6px, right 6px bottom 6px, right 6px bottom 6px;
+    radial-gradient(circle, var(--pt-box-fx-1, rgba(244, 114, 182, 0.56)) 1.25px, transparent 1.7px),
+    radial-gradient(circle, var(--pt-box-fx-2, rgba(251, 146, 60, 0.44)) 1.05px, transparent 1.5px);
+  background-size: 8px 8px, 8px 8px;
+  background-position: 0 0, 4px 4px;
+  -webkit-mask-image: radial-gradient(ellipse 56% 52% at 100% 0%, black 0%, rgba(0, 0, 0, 0.65) 45%, transparent 80%);
+  mask-image: radial-gradient(ellipse 56% 52% at 100% 0%, black 0%, rgba(0, 0, 0, 0.65) 45%, transparent 80%);
+}
+
+/* 5b. Synthwave Grid — marked cyber-neon orthogonal grid in bottom-right corner
+      + cyan/magenta top-bottom laser hairlines. */
+:is(body.ptheme-synthwave-grid .app-shell, .ptheme-stage.ptheme-synthwave-grid) :is(
+  [data-theme-surface],
+  [data-theme-slot],
+  .surface-card,
+  .pv2-inset,
+  .dashboard-card
+):not([data-theme-plain], [data-theme-plain] *, .animate-pulse) {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--accent-text) 32%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent-fill) 24%, transparent),
+    0 16px 36px -26px color-mix(in srgb, var(--accent-fill) 55%, transparent);
+}
+:is(body.ptheme-synthwave-grid .app-shell, .ptheme-stage.ptheme-synthwave-grid) :is(
+  [data-theme-surface],
+  .surface-card,
+  .pv2-card,
+  .ptheme-board-card,
+  .dashboard-card,
+  [class*='bg-[var(--surface-card)]']
+):not(
+  [data-theme-plain],
+  [data-theme-plain] *,
+  .animate-pulse,
+  .ptheme-stat-strip,
+  .ptheme-stat-strip *,
+  .recharts-wrapper,
+  .recharts-wrapper *,
+  button,
+  input,
+  select,
+  textarea,
+  :is([data-theme-surface], .surface-card, .pv2-card, .ptheme-board-card, .dashboard-card) *
+)::after {
+  background-image:
+    linear-gradient(var(--pt-box-fx-1, rgba(34, 211, 238, 0.34)) 1px, transparent 1px),
+    linear-gradient(90deg, var(--pt-box-fx-2, rgba(236, 72, 153, 0.3)) 1px, transparent 1px);
+  background-size: 16px 16px;
+  -webkit-mask-image: radial-gradient(ellipse 58% 54% at 100% 100%, black 0%, rgba(0, 0, 0, 0.6) 46%, transparent 82%);
+  mask-image: radial-gradient(ellipse 58% 54% at 100% 100%, black 0%, rgba(0, 0, 0, 0.6) 46%, transparent 82%);
+}
+
+/* 5c. Neo-Tokyo Kitsune — 4-corner HUD brackets + subtle top-right telemetry hatch. */
+:is(body.ptheme-neotokyo-kitsune .app-shell, .ptheme-stage.ptheme-neotokyo-kitsune) :is(
+  [data-theme-surface],
+  .surface-card,
+  .pv2-card,
+  .ptheme-board-card,
+  .dashboard-card,
+  [class*='bg-[var(--surface-card)]']
+):not(
+  [data-theme-plain],
+  [data-theme-plain] *,
+  .animate-pulse,
+  .ptheme-stat-strip,
+  .ptheme-stat-strip *,
+  .recharts-wrapper,
+  .recharts-wrapper *,
+  button,
+  input,
+  select,
+  textarea,
+  :is([data-theme-surface], .surface-card, .pv2-card, .ptheme-board-card, .dashboard-card) *
+)::after {
+  background-image:
+    linear-gradient(to right, var(--pt-box-fx-1, rgba(34, 211, 238, 0.78)), var(--pt-box-fx-1, rgba(34, 211, 238, 0.78))),
+    linear-gradient(to bottom, var(--pt-box-fx-1, rgba(34, 211, 238, 0.78)), var(--pt-box-fx-1, rgba(34, 211, 238, 0.78))),
+    linear-gradient(to left, var(--pt-box-fx-1, rgba(34, 211, 238, 0.78)), var(--pt-box-fx-1, rgba(34, 211, 238, 0.78))),
+    linear-gradient(to bottom, var(--pt-box-fx-1, rgba(34, 211, 238, 0.78)), var(--pt-box-fx-1, rgba(34, 211, 238, 0.78))),
+    linear-gradient(to right, var(--pt-box-fx-1, rgba(34, 211, 238, 0.78)), var(--pt-box-fx-1, rgba(34, 211, 238, 0.78))),
+    linear-gradient(to top, var(--pt-box-fx-1, rgba(34, 211, 238, 0.78)), var(--pt-box-fx-1, rgba(34, 211, 238, 0.78))),
+    linear-gradient(to left, var(--pt-box-fx-1, rgba(34, 211, 238, 0.78)), var(--pt-box-fx-1, rgba(34, 211, 238, 0.78))),
+    linear-gradient(to top, var(--pt-box-fx-1, rgba(34, 211, 238, 0.78)), var(--pt-box-fx-1, rgba(34, 211, 238, 0.78))),
+    repeating-linear-gradient(-45deg, var(--pt-box-fx-2, rgba(244, 63, 94, 0.28)) 0 1px, transparent 1px 6px);
+  background-size:
+    12px 1.5px, 1.5px 12px,
+    12px 1.5px, 1.5px 12px,
+    12px 1.5px, 1.5px 12px,
+    12px 1.5px, 1.5px 12px,
+    56px 56px;
+  background-position:
+    left 6px top 6px, left 6px top 6px,
+    right 6px top 6px, right 6px top 6px,
+    left 6px bottom 6px, left 6px bottom 6px,
+    right 6px bottom 6px, right 6px bottom 6px,
+    right 0 top 0;
   background-repeat: no-repeat;
 }
 
-/* 5d. Obsidian Tribal — engraved metallic highlight. */
-body.ptheme-obsidian-tribal .app-shell :is(
+/* 5d. Obsidian Tribal — engraved metallic highlight + 4-corner notches & crimson edge glint. */
+:is(body.ptheme-obsidian-tribal .app-shell, .ptheme-stage.ptheme-obsidian-tribal) :is(
   [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
-):not([data-theme-plain], [data-theme-plain] *) {
+):not([data-theme-plain], [data-theme-plain] *, .animate-pulse) {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 4%, transparent),
     0 18px 38px -26px rgba(0, 0, 0, 0.9),
     0 10px 26px -22px rgba(225, 29, 72, 0.5);
 }
-
-/* 5e. Candlelit Occult — warm candle bloom from the top edge. */
-body.ptheme-candlelit-occult .app-shell :is(
+html[data-appearance='light'] :is(body.ptheme-obsidian-tribal .app-shell, .ptheme-stage.ptheme-obsidian-tribal) :is(
   [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
-):not([data-theme-plain], [data-theme-plain] *) {
+):not([data-theme-plain], [data-theme-plain] *, .animate-pulse) {
   box-shadow:
-    inset 0 1px 0 rgba(231, 223, 211, 0.18),
-    inset 0 -1px 0 rgba(127, 29, 29, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1px rgba(24, 24, 27, 0.06),
+    0 14px 30px -20px rgba(24, 24, 27, 0.2),
+    0 8px 22px -18px rgba(190, 18, 60, 0.28);
+}
+:is(body.ptheme-obsidian-tribal .app-shell, .ptheme-stage.ptheme-obsidian-tribal) :is(
+  [data-theme-surface],
+  .surface-card,
+  .pv2-card,
+  .ptheme-board-card,
+  .dashboard-card,
+  [class*='bg-[var(--surface-card)]']
+):not(
+  [data-theme-plain],
+  [data-theme-plain] *,
+  .animate-pulse,
+  .ptheme-stat-strip,
+  .ptheme-stat-strip *,
+  .recharts-wrapper,
+  .recharts-wrapper *,
+  button,
+  input,
+  select,
+  textarea,
+  :is([data-theme-surface], .surface-card, .pv2-card, .ptheme-board-card, .dashboard-card) *
+)::after {
+  background-image:
+    linear-gradient(to right, var(--pt-box-fx-1, rgba(255, 255, 255, 0.42)), var(--pt-box-fx-1, rgba(255, 255, 255, 0.42))),
+    linear-gradient(to bottom, var(--pt-box-fx-1, rgba(255, 255, 255, 0.42)), var(--pt-box-fx-1, rgba(255, 255, 255, 0.42))),
+    linear-gradient(to left, var(--pt-box-fx-1, rgba(255, 255, 255, 0.42)), var(--pt-box-fx-1, rgba(255, 255, 255, 0.42))),
+    linear-gradient(to bottom, var(--pt-box-fx-1, rgba(255, 255, 255, 0.42)), var(--pt-box-fx-1, rgba(255, 255, 255, 0.42))),
+    linear-gradient(to right, var(--pt-box-fx-1, rgba(255, 255, 255, 0.42)), var(--pt-box-fx-1, rgba(255, 255, 255, 0.42))),
+    linear-gradient(to top, var(--pt-box-fx-1, rgba(255, 255, 255, 0.42)), var(--pt-box-fx-1, rgba(255, 255, 255, 0.42))),
+    linear-gradient(to left, var(--pt-box-fx-1, rgba(255, 255, 255, 0.42)), var(--pt-box-fx-1, rgba(255, 255, 255, 0.42))),
+    linear-gradient(to top, var(--pt-box-fx-1, rgba(255, 255, 255, 0.42)), var(--pt-box-fx-1, rgba(255, 255, 255, 0.42))),
+    radial-gradient(ellipse 46% 36% at 100% 100%, var(--pt-box-fx-2, rgba(225, 29, 72, 0.34)) 0%, transparent 72%);
+  background-size:
+    10px 1px, 1px 10px,
+    10px 1px, 1px 10px,
+    10px 1px, 1px 10px,
+    10px 1px, 1px 10px,
+    100% 100%;
+  background-position:
+    left 7px top 7px, left 7px top 7px,
+    right 7px top 7px, right 7px top 7px,
+    left 7px bottom 7px, left 7px bottom 7px,
+    right 7px bottom 7px, right 7px bottom 7px,
+    0 0;
+  background-repeat: no-repeat;
+}
+
+/* 5e. Candlelit Occult — warm candle bloom + inner corner filigree pips. */
+:is(body.ptheme-candlelit-occult .app-shell, .ptheme-stage.ptheme-candlelit-occult) :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
+):not([data-theme-plain], [data-theme-plain] *, .animate-pulse) {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 16%, transparent),
+    inset 0 -1px 0 rgba(127, 29, 29, 0.18),
     0 18px 40px -26px rgba(0, 0, 0, 0.9),
     0 8px 26px -20px rgba(153, 27, 27, 0.5);
 }
-
-/* 5f. Chromatic Glitch — 1px RGB split on the edges. */
-body.ptheme-chromatic-glitch .app-shell :is(
+html[data-appearance='light'] :is(body.ptheme-candlelit-occult .app-shell, .ptheme-stage.ptheme-candlelit-occult) :is(
   [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
-):not([data-theme-plain], [data-theme-plain] *) {
+):not([data-theme-plain], [data-theme-plain] *, .animate-pulse) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(153, 27, 27, 0.1),
+    0 14px 32px -20px rgba(87, 76, 66, 0.22),
+    0 6px 20px -14px rgba(153, 27, 27, 0.22);
+}
+:is(body.ptheme-candlelit-occult .app-shell, .ptheme-stage.ptheme-candlelit-occult) :is(
+  [data-theme-surface],
+  .surface-card,
+  .pv2-card,
+  .ptheme-board-card,
+  .dashboard-card,
+  [class*='bg-[var(--surface-card)]']
+):not(
+  [data-theme-plain],
+  [data-theme-plain] *,
+  .animate-pulse,
+  .ptheme-stat-strip,
+  .ptheme-stat-strip *,
+  .recharts-wrapper,
+  .recharts-wrapper *,
+  button,
+  input,
+  select,
+  textarea,
+  :is([data-theme-surface], .surface-card, .pv2-card, .ptheme-board-card, .dashboard-card) *
+)::after {
+  inset: 4px;
+  border: 1px solid color-mix(in srgb, var(--pt-box-fx-1, rgba(214, 207, 194, 0.42)) 26%, transparent);
+  background-image:
+    radial-gradient(circle, var(--pt-box-fx-1, rgba(214, 207, 194, 0.42)) 1.6px, transparent 2px),
+    radial-gradient(circle, var(--pt-box-fx-1, rgba(214, 207, 194, 0.42)) 1.6px, transparent 2px),
+    radial-gradient(circle, var(--pt-box-fx-1, rgba(214, 207, 194, 0.42)) 1.6px, transparent 2px),
+    radial-gradient(circle, var(--pt-box-fx-1, rgba(214, 207, 194, 0.42)) 1.6px, transparent 2px),
+    radial-gradient(ellipse 65% 28% at 50% 100%, var(--pt-box-fx-2, rgba(185, 28, 28, 0.32)) 0%, transparent 72%);
+  background-size: 8px 8px, 8px 8px, 8px 8px, 8px 8px, 100% 100%;
+  background-position: left 4px top 4px, right 4px top 4px, left 4px bottom 4px, right 4px bottom 4px, 0 0;
+  background-repeat: no-repeat;
+}
+
+/* 5f. Chromatic Glitch — 1px RGB split on the edges + right-edge VHS scanline strip. */
+:is(body.ptheme-chromatic-glitch .app-shell, .ptheme-stage.ptheme-chromatic-glitch) :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
+):not([data-theme-plain], [data-theme-plain] *, .animate-pulse) {
   box-shadow:
     -1.5px 0 0 rgba(236, 72, 153, 0.42),
     1.5px 0 0 rgba(34, 197, 94, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 14%, transparent),
     0 18px 40px -24px rgba(0, 0, 0, 0.85);
+}
+html[data-appearance='light'] :is(body.ptheme-chromatic-glitch .app-shell, .ptheme-stage.ptheme-chromatic-glitch) :is(
+  [data-theme-surface], [data-theme-slot], .surface-card, .pv2-inset, .dashboard-card
+):not([data-theme-plain], [data-theme-plain] *, .animate-pulse) {
+  box-shadow:
+    -1.5px 0 0 rgba(219, 39, 119, 0.45),
+    1.5px 0 0 rgba(22, 163, 74, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 14px 30px -20px rgba(24, 24, 27, 0.18);
+}
+:is(body.ptheme-chromatic-glitch .app-shell, .ptheme-stage.ptheme-chromatic-glitch) :is(
+  [data-theme-surface],
+  .surface-card,
+  .pv2-card,
+  .ptheme-board-card,
+  .dashboard-card,
+  [class*='bg-[var(--surface-card)]']
+):not(
+  [data-theme-plain],
+  [data-theme-plain] *,
+  .animate-pulse,
+  .ptheme-stat-strip,
+  .ptheme-stat-strip *,
+  .recharts-wrapper,
+  .recharts-wrapper *,
+  button,
+  input,
+  select,
+  textarea,
+  :is([data-theme-surface], .surface-card, .pv2-card, .ptheme-board-card, .dashboard-card) *
+)::after {
+  background-image: repeating-linear-gradient(
+    0deg,
+    var(--pt-box-fx-1, rgba(236, 72, 153, 0.24)) 0 1px,
+    transparent 1px 3px,
+    var(--pt-box-fx-2, rgba(34, 197, 94, 0.24)) 3px 4px,
+    transparent 4px 6px
+  );
+  -webkit-mask-image: linear-gradient(270deg, black 0%, rgba(0, 0, 0, 0.5) 18%, transparent 38%);
+  mask-image: linear-gradient(270deg, black 0%, rgba(0, 0, 0, 0.5) 18%, transparent 38%);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :is(body[class*='ptheme-'] .app-shell, .ptheme-stage[class*='ptheme-']) :is(
+    [data-theme-surface],
+    .surface-card,
+    .pv2-card,
+    .ptheme-board-card,
+    .dashboard-card,
+    [class*='bg-[var(--surface-card)]']
+  )::after {
+    content: none !important;
+  }
 }
 
 /* 6. Chrome follows the scene: header tint, bottom nav and section rhythm. */

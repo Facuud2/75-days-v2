@@ -494,4 +494,134 @@ describe('cosmeticsController', () => {
     );
     expect(res.body.equipped.paletteMode).toBe('theme');
   });
+
+  it('purchaseCosmetic de un profileTheme incluye su paleta global y permite equiparla sin 403', async () => {
+    let points = 1000;
+    const owned: Array<{ cosmeticId: string }> = [];
+    const userState: any = {
+      id: 'u-1',
+      totalXp: 2000,
+      cosmeticPoints: points,
+      level: 10,
+      planTier: 'basico',
+      equippedAvatarFrame: 'none',
+      equippedCardFinish: 'matte',
+      equippedBanner: 'none',
+      equippedTheme: null,
+      equippedTitle: null,
+      equippedProfileTheme: 'none',
+      profileThemeConfig: null,
+      paletteMode: 'palette',
+      pinnedAchievementCodes: [],
+    };
+
+    const txClient = {
+      user: {
+        findUnique: vi.fn().mockImplementation(async () => ({ ...userState, cosmeticPoints: points })),
+        updateMany: vi.fn().mockImplementation(async ({ where, data }: any) => {
+          if (points < where.cosmeticPoints.gte) return { count: 0 };
+          points -= data.cosmeticPoints.decrement;
+          userState.cosmeticPoints = points;
+          return { count: 1 };
+        }),
+        update: vi.fn().mockImplementation(async ({ data }: any) => {
+          Object.assign(userState, data);
+          return userState;
+        }),
+      },
+      userCosmetic: {
+        findMany: vi.fn().mockImplementation(async () => [...owned]),
+        create: vi.fn().mockImplementation(async ({ data }: any) => {
+          if (owned.some((o) => o.cosmeticId === data.cosmeticId)) {
+            throw { code: 'P2002' };
+          }
+          owned.push({ cosmeticId: data.cosmeticId });
+          return data;
+        }),
+      },
+      achievement: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+
+    const prismaMock = {
+      ...txClient,
+      $transaction: vi.fn().mockImplementation(async (fn: any) => fn(txClient)),
+    };
+    vi.spyOn(dbMod, 'getCorePrisma').mockReturnValue(prismaMock as any);
+
+    const purchaseRes = createMockRes();
+    await purchaseCosmetic(makeReq({ cosmeticId: 'vice-sunset' }), purchaseRes);
+
+    expect(purchaseRes.statusCode).toBe(200);
+    expect(purchaseRes.body.ownedIds).toContain('vice-sunset');
+    expect(purchaseRes.body.ownedIds).not.toContain('track-sunset');
+    expect(purchaseRes.body.unlockedIds).toContain('vice-sunset');
+
+    const equipRes = createMockRes();
+    await equipCosmetics(
+      makeReq({
+        profileTheme: 'vice-sunset',
+        globalTheme: 'vice-sunset',
+        paletteMode: 'palette',
+      }),
+      equipRes
+    );
+
+    expect(equipRes.statusCode).toBe(200);
+    expect(equipRes.body.equipped.profileTheme).toBe('vice-sunset');
+    expect(equipRes.body.equipped.globalTheme).toBe('vice-sunset');
+  });
+
+  it('purchaseCosmetic de un profileTheme no altera otros temas globales que ya poseía el usuario', async () => {
+    let points = 1000;
+    const owned: Array<{ cosmeticId: string }> = [{ cosmeticId: 'track-sunset' }];
+
+    const txClient = {
+      user: {
+        findUnique: vi.fn().mockImplementation(async () => ({
+          id: 'u-1',
+          totalXp: 2000,
+          cosmeticPoints: points,
+          level: 10,
+          planTier: 'basico',
+          equippedAvatarFrame: 'none',
+          equippedCardFinish: 'matte',
+          equippedBanner: 'none',
+          equippedTheme: null,
+          equippedTitle: null,
+          equippedProfileTheme: 'none',
+          profileThemeConfig: null,
+          paletteMode: 'palette',
+          pinnedAchievementCodes: [],
+        })),
+        updateMany: vi.fn().mockImplementation(async ({ data }: any) => {
+          points -= data.cosmeticPoints.decrement;
+          return { count: 1 };
+        }),
+        update: vi.fn(),
+      },
+      userCosmetic: {
+        findMany: vi.fn().mockImplementation(async () => [...owned]),
+        create: vi.fn().mockImplementation(async ({ data }: any) => {
+          if (owned.some((o) => o.cosmeticId === data.cosmeticId)) {
+            throw { code: 'P2002' };
+          }
+          owned.push({ cosmeticId: data.cosmeticId });
+          return data;
+        }),
+      },
+      achievement: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+
+    const prismaMock = {
+      ...txClient,
+      $transaction: vi.fn().mockImplementation(async (fn: any) => fn(txClient)),
+    };
+    vi.spyOn(dbMod, 'getCorePrisma').mockReturnValue(prismaMock as any);
+
+    const purchaseRes = createMockRes();
+    await purchaseCosmetic(makeReq({ cosmeticId: 'vice-sunset' }), purchaseRes);
+
+    expect(purchaseRes.statusCode).toBe(200);
+    expect(purchaseRes.body.ownedIds).toEqual(['track-sunset', 'vice-sunset']);
+  });
 });

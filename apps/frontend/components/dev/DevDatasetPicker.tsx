@@ -56,7 +56,7 @@ export default function DevDatasetPicker({
         positionClassName ?? 'bottom-20 sm:bottom-4'
       }`}
     >
-      <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 px-2">
+      <div className="pointer-events-auto relative flex max-w-full flex-wrap items-center justify-center gap-2 px-2">
         <DatasetToggle
           selected={selected}
           options={DEV_DATASET_OPTIONS}
@@ -76,6 +76,7 @@ export default function DevDatasetPicker({
         {showProgression && (
           <DevProgressionPanel
             onUpdated={onProgressionUpdated}
+            onClose={() => setShowProgression(false)}
             visible={true}
             showNotifications={true}
           />

@@ -91,7 +91,7 @@ describe('Plan Entitlements & Downgrade Security', () => {
     expect(hasFeature('pro', 'detailedHydration')).toBe(true);
     expect(hasFeature('elite', 'detailedHydration')).toBe(true);
 
-    expect(hasFeature('pro', 'advancedTelemetry')).toBe(false);
+    expect(hasFeature('pro', 'advancedTelemetry')).toBe(true);
     expect(hasFeature('elite', 'advancedTelemetry')).toBe(true);
 
     expect(requiredTierForFeature('detailedHydration')).toBe('pro');

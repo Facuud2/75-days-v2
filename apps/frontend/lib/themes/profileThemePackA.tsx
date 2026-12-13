@@ -33,7 +33,7 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
     rarity: 'epic',
     price: 550,
     requiredLevel: 8,
-    previewSwatches: ['#090314', '#10b981', '#ec4899', '#22d3ee', '#84cc16'],
+    previewSwatches: ['#d946ef', '#22d3ee', '#10b981'],
     className: 'ptheme-synthwave-grid',
     defaultCustom: {
       cardDepth: 78,
@@ -280,7 +280,7 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
     rarity: 'epic',
     price: 580,
     requiredLevel: 10,
-    previewSwatches: ['#050507', '#141418', '#f4f4f5', '#e11d48', '#a1a1aa'],
+    previewSwatches: ['#e11d48', '#f4f4f5', '#a1a1aa'],
     className: 'ptheme-obsidian-tribal',
     defaultCustom: {
       cardDepth: 80,
@@ -445,7 +445,7 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
     rarity: 'epic',
     price: 620,
     requiredLevel: 11,
-    previewSwatches: ['#09070c', '#f43f5e', '#22d3ee', '#e879f9', '#1e293b'],
+    previewSwatches: ['#f43f5e', '#22d3ee', '#e879f9'],
     className: 'ptheme-neotokyo-kitsune',
     defaultCustom: {
       cardDepth: 76,

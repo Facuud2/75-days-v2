@@ -353,4 +353,30 @@ describe('cosmeticsCatalog', () => {
       ornaments: true,
     });
   });
+
+  it('cada profileTheme usa su propia paleta sin desbloquear temas globales ajenos', () => {
+    const trackSunset = getCosmeticById('track-sunset', 'globalTheme')!;
+    const obsidianGold = getCosmeticById('obsidian-gold', 'globalTheme')!;
+    const cyberPulse = getCosmeticById('cyber-pulse', 'globalTheme')!;
+
+    const ctx = {
+      level: 10,
+      planTier: 'basico' as const,
+      ownedIds: new Set(['vice-sunset', 'obsidian-tribal']),
+      unlockedAchievementTitles: new Set<string>(),
+      cosmeticPoints: 1000,
+    };
+
+    expect(isCosmeticUnlocked(trackSunset, ctx)).toBe(false);
+    expect(isCosmeticUnlocked(obsidianGold, ctx)).toBe(false);
+    expect(isCosmeticUnlocked(cyberPulse, ctx)).toBe(false);
+    expect(canPurchaseCosmetic(trackSunset, ctx).ok).toBe(true);
+
+    const effective = resolveEffectiveCosmetics(
+      { profileTheme: 'vice-sunset', globalTheme: 'vice-sunset', paletteMode: 'palette' },
+      ctx
+    );
+    expect(effective.profileTheme).toBe('vice-sunset');
+    expect(effective.globalTheme).toBe('vice-sunset');
+  });
 });

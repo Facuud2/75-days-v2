@@ -1,9 +1,15 @@
 'use client';
 
 import { useAuthStore } from '@/store/useAuthStore';
-import { EXCLUSIVE_PALETTES, getEffectivePalette, useThemeStore, type ColorPalette } from '@/store/useThemeStore';
+import {
+  EXCLUSIVE_PALETTES,
+  getEffectivePalette,
+  PROFILE_THEME_PALETTES,
+  useThemeStore,
+  type ColorPalette,
+} from '@/store/useThemeStore';
 import { useThemePreviewStore } from '@/store/useThemePreviewStore';
-import { userService, type UserCosmeticsResponse } from '@/lib/api/users';
+import { getCachedCosmetics } from '@/lib/api/users';
 import { useUIStore } from '@/store/useUIStore';
 import { useChallengeStore } from '@/store/useChallengeStore';
 import { useActiveWorkoutStore } from '@/store/useActiveWorkoutStore';
@@ -20,29 +26,9 @@ import { getLocalDateString } from '@/lib/utils/date';
 import HeaderCountdownTimer from '@/components/HeaderCountdownTimer';
 import { RouteContentSkeleton } from '@/components/auth/RouteBootSkeleton';
 import GlobalThemePreviewBar from '@/components/profile/GlobalThemePreviewBar';
-import AppThemeSync from '@/components/AppThemeSync';
 
-// Module-level cosmetics cache shared across Layout re-mounts so navigating
-// between authenticated routes doesn't refetch the equipped theme every time.
-const COSMETICS_CACHE_TTL_MS = 5 * 60 * 1000;
-let cosmeticsCache: { data: UserCosmeticsResponse; timestamp: number } | null = null;
-
-async function getCachedCosmetics(): Promise<UserCosmeticsResponse | null> {
-  const now = Date.now();
-  if (cosmeticsCache && now - cosmeticsCache.timestamp < COSMETICS_CACHE_TTL_MS) {
-    return cosmeticsCache.data;
-  }
-  try {
-    const res = await userService.getCosmetics();
-    cosmeticsCache = { data: res, timestamp: now };
-    return res;
-  } catch {
-    // Keep serving stale data if the request fails so the theme doesn't flicker.
-    return cosmeticsCache?.data ?? null;
-  }
-}
-
-// Lazy-loaded modal/sheet components to keep root bundle light (vercel-react-best-practices: bundle-dynamic-imports)
+// Lazy-loaded theme sync & modal/sheet components to keep root bundle light
+const AppThemeSync = dynamic(() => import('@/components/AppThemeSync'), { ssr: false });
 const PlansModal = dynamic(() => import('@/components/PlansModal'), { ssr: false });
 const LogMealModal = dynamic(() => import('@/components/LogMealModal'), { ssr: false });
 const LogWorkoutModal = dynamic(() => import('@/components/LogWorkoutModal'), { ssr: false });
@@ -59,17 +45,31 @@ const FloatingAssistantSheet = dynamic(() => import('@/components/ai/FloatingAss
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const logout = useAuthStore((s) => s.logout);
   const onboardingCompleted = useAuthStore((s) => Boolean(s.user?.onboardingCompleted));
 
   const appearance = useThemeStore((s) => s.appearance);
   const equippedPalette = useThemeStore((s) => s.colorPalette);
   const paletteMode = useThemeStore((s) => s.paletteMode);
+  const profileTheme = useThemeStore((s) => s.profileTheme);
   const previewPalette = useThemePreviewStore((s) => s.previewPalette);
+  const previewProfileTheme = useThemePreviewStore((s) => s.previewProfileTheme);
   const colorPalette = previewPalette ?? equippedPalette;
+  const activeProfileTheme =
+    previewProfileTheme !== null && previewProfileTheme !== 'none'
+      ? previewProfileTheme
+      : profileTheme;
+  const hasActiveAppTheme =
+    (Boolean(profileTheme) && profileTheme !== 'none') ||
+    (previewProfileTheme !== null && previewProfileTheme !== 'none');
   // What actually paints the app. In strict mode the equipped theme's palette
   // wins; otherwise the user's chosen palette is the single source of colour.
-  const effectivePalette = getEffectivePalette(colorPalette, paletteMode);
+  const effectivePalette = getEffectivePalette(
+    colorPalette,
+    paletteMode,
+    activeProfileTheme,
+  );
   const setAppearance = useThemeStore((s) => s.setAppearance);
   const resetTheme = useThemeStore((s) => s.resetTheme);
 
@@ -95,6 +95,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const isMembershipSheetOpen = useUIStore((s) => s.isMembershipSheetOpen);
   const membershipSheetReason = useUIStore((s) => s.membershipSheetReason);
   const closeMembershipSheet = useUIStore((s) => s.closeMembershipSheet);
+  const isAiAssistantOpen = useUIStore((s) => s.isAiAssistantOpen);
 
   const {
     tier: currentPlanTier,
@@ -105,6 +106,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const difficulty = useChallengeStore((s) => s.difficulty);
   const isActive = useChallengeStore((s) => s.isActive);
   const hasMinimizedWorkout = useActiveWorkoutStore((s) => s.isActive && s.isMinimized);
+  const isWorkoutOverlayActive = useActiveWorkoutStore((s) => s.isActive || s.isPreStartPickerOpen);
+  const [hasActivatedWorkout, setHasActivatedWorkout] = useState(false);
+  const [hasOpenedAiAssistant, setHasOpenedAiAssistant] = useState(false);
+  const [hasOpenedLogWorkoutMenu, setHasOpenedLogWorkoutMenu] = useState(false);
+
+  if (isWorkoutOverlayActive && !hasActivatedWorkout) setHasActivatedWorkout(true);
+  if (isAiAssistantOpen && !hasOpenedAiAssistant) setHasOpenedAiAssistant(true);
+  if (isLogWorkoutMenuOpen && !hasOpenedLogWorkoutMenu) setHasOpenedLogWorkoutMenu(true);
   const pathname = usePathname();
   const router = useRouter();
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
@@ -167,14 +176,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
   }, [isAuthenticated, pathname, resetTheme]);
 
-  // Apply colour palette: data-palette attr for presets, data-global-theme for exclusives
+  // Apply colour palette: data-palette attr for presets & profile themes,
+  // data-global-theme only for standalone exclusive global themes
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-palette', effectivePalette);
-    if (effectivePalette === 'pink-neon' || effectivePalette === 'fitness' || effectivePalette === 'bamboo-green') {
-      root.removeAttribute('data-global-theme');
-    } else {
+    if (effectivePalette in EXCLUSIVE_PALETTES) {
       root.setAttribute('data-global-theme', effectivePalette);
+    } else {
+      root.removeAttribute('data-global-theme');
     }
     for (const s of ['400', '500', '600', '700', '900', '950']) {
       root.style.removeProperty(`--color-rose-${s}`);
@@ -206,19 +216,33 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       if (themeState.paletteMode !== equippedPaletteMode) {
         themeState.setPaletteMode(equippedPaletteMode);
       }
-      // Adopt the equipped exclusive theme as the active palette only in strict
-      // mode. In `palette` mode the user's choice stays untouched.
+      // Adopt the equipped theme's palette only in strict mode. In `palette`
+      // mode the user's choice stays untouched — unless it is an exclusive or
+      // profile-theme palette that the active user does not own/unlock.
+      const isSpecialPalette = (id: string) =>
+        id in EXCLUSIVE_PALETTES || id in PROFILE_THEME_PALETTES;
       const equippedGlobal = res.equipped?.globalTheme ?? null;
       if (
         equippedPaletteMode === 'theme' &&
+        equippedProfileTheme !== 'none' &&
+        themeState.colorPalette !== equippedProfileTheme
+      ) {
+        themeState.setColorPalette(equippedProfileTheme as ColorPalette);
+      } else if (
+        equippedPaletteMode === 'theme' &&
         equippedGlobal &&
-        equippedGlobal in EXCLUSIVE_PALETTES &&
+        isSpecialPalette(equippedGlobal) &&
         themeState.colorPalette !== equippedGlobal
       ) {
         themeState.setColorPalette(equippedGlobal as ColorPalette);
+      } else if (
+        isSpecialPalette(themeState.colorPalette) &&
+        !(res.unlockedIds ?? []).includes(themeState.colorPalette)
+      ) {
+        themeState.setColorPalette('pink-neon');
       }
     });
-  }, [isAuthenticated]);
+  }, [isAuthenticated, userId]);
 
   // Safety valve so an aborted/failed navigation never traps the UI on a skeleton
   useEffect(() => {
@@ -318,7 +342,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <MotionConfig reducedMotion="user">
-    <AppThemeSync sceneScope={paletteMode === 'theme' ? 'global' : 'profile'} />
+    {hasActiveAppTheme && (
+      <AppThemeSync sceneScope={paletteMode === 'theme' ? 'global' : 'profile'} />
+    )}
     <div className="app-shell min-h-dvh flex flex-col overflow-x-clip">
       <a
         href="#main-content"
@@ -463,10 +489,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
       {isAuthenticated && onboardingCompleted && (
         <>
-          <LiveWorkoutOverlay />
-          <ActiveWorkoutBanner />
+          {(hasActivatedWorkout || isWorkoutOverlayActive) && <LiveWorkoutOverlay />}
+          {hasMinimizedWorkout && <ActiveWorkoutBanner />}
           <FloatingAssistantButton />
-          <FloatingAssistantSheet />
+          {(hasOpenedAiAssistant || isAiAssistantOpen) && <FloatingAssistantSheet />}
         </>
       )}
       {isAuthenticated && isQuickActionsOpen && (
@@ -487,7 +513,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           onClose={closeLogStepsSheet}
         />
       )}
-      {isAuthenticated && (
+      {isAuthenticated && (hasOpenedLogWorkoutMenu || isLogWorkoutMenuOpen) && (
         <LogWorkoutMenu
           isOpen={isLogWorkoutMenuOpen}
           onClose={closeLogWorkoutMenu}

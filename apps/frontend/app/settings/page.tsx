@@ -73,7 +73,7 @@ const DESKTOP_CATEGORIES: {
   {
     id: 'appearance',
     label: 'Apariencia',
-    subtitle: 'Modo oscuro/claro y paleta de colores',
+    subtitle: 'Modo oscuro, claro o del sistema',
     icon: Palette,
     iconBg: 'bg-rose-500/15',
     iconColor: 'text-[var(--accent-text)]',
@@ -260,7 +260,7 @@ export default function SettingsPage() {
             </nav>
           </aside>
 
-          <main className="min-w-0 space-y-5">
+          <section aria-label={currentDesktopMeta.label} className="min-w-0 space-y-5">
             <div className="border-b border-[var(--divider)] pb-3">
               <h2 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
                 {currentDesktopMeta.label}
@@ -306,7 +306,7 @@ export default function SettingsPage() {
                 </div>
               </div>
             )}
-          </main>
+          </section>
         </div>
       </div>
 

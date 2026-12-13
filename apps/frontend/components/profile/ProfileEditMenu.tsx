@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Globe, Image as ImageIcon, PanelTop, Quote, Sparkles, UserRound } from 'lucide-react';
+import { ChevronRight, Globe, Image as ImageIcon, Palette, PanelTop, Quote, Sparkles, UserRound } from 'lucide-react';
 import BottomSheet from './BottomSheet';
 import type { ProfileEditMode } from '@/components/EditProfileSheet';
 import type { CustomizeTab } from './CustomizeProfileSheet';
@@ -10,6 +10,7 @@ interface ProfileEditMenuProps {
   onClose: () => void;
   onSelect: (mode: ProfileEditMode) => void;
   onOpenCustomize?: (tab?: CustomizeTab) => void;
+  onOpenColors?: () => void;
   onOpenPublicProfile?: () => void;
 }
 
@@ -25,6 +26,7 @@ export default function ProfileEditMenu({
   onClose,
   onSelect,
   onOpenCustomize,
+  onOpenColors,
   onOpenPublicProfile,
 }: ProfileEditMenuProps) {
   return (
@@ -49,6 +51,30 @@ export default function ProfileEditMenu({
               </span>
               <span className="min-w-0 flex-1 text-sm font-semibold" style={{ color: 'var(--accent-text)' }}>
                 Personalizar y Tienda
+              </span>
+              <ChevronRight size={16} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            </button>
+          </li>
+        ) : null}
+        {onOpenColors ? (
+          <li>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenColors();
+              }}
+              className="pv2-row pv2-row--interactive -mx-2"
+            >
+              <span
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                style={{ backgroundColor: 'var(--surface-inset)', color: 'var(--accent-text)' }}
+                aria-hidden="true"
+              >
+                <Palette size={20} strokeWidth={1.5} />
+              </span>
+              <span className="min-w-0 flex-1 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                Paleta de colores
               </span>
               <ChevronRight size={16} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
             </button>

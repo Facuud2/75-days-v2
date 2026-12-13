@@ -1,29 +1,23 @@
 import { PROFILE_THEME_BY_ID } from './profileThemes';
-import type { ProfileThemeId } from '@/lib/utils/cosmeticsCatalog';
+import {
+  PROFILE_THEME_INCLUDED_PALETTE,
+  type ProfileThemeId,
+} from '@/lib/utils/cosmeticsCatalog';
 import type { ColorPalette, PaletteConfig } from '@/store/useThemeStore';
 
 /**
- * A profile scene has its own colours but is not an exclusive *global* theme,
- * so it has no entry in `EXCLUSIVE_PALETTES`. This map gives each scene a
- * representative global palette so that adopting the scene's colours keeps
- * `data-palette`, the shop and the backend consistent.
+ * Each profile scene has its own dedicated `data-palette` ID matching its
+ * scene CSS tokens 1-to-1, so adopting a scene's palette or toggling strict
+ * `theme` mode keeps colours consistent without jumping to an unrelated palette.
  */
 export const PROFILE_THEME_PALETTE: Record<
   Exclude<ProfileThemeId, 'none'>,
   ColorPalette
-> = {
-  'synthwave-grid': 'cyber-pulse',
-  'obsidian-tribal': 'obsidian-gold',
-  'neotokyo-kitsune': 'cyber-pulse',
-  'candlelit-occult': 'track-sunset',
-  'vice-sunset': 'track-sunset',
-  'chromatic-glitch': 'prism-holo',
-};
+> = PROFILE_THEME_INCLUDED_PALETTE;
 
 /**
- * The three most representative colours of a scene, in the order the shop
- * prompt shows them. `previewSwatches` usually starts with the background, so
- * we skip the first entry to keep the accent colours.
+ * The three representative colours of a scene, matching its 3-colour palette
+ * in the shop and settings.
  */
 export function getProfileThemePalettePreview(
   themeId: ProfileThemeId | string | null | undefined,
@@ -31,9 +25,7 @@ export function getProfileThemePalettePreview(
   if (!themeId || themeId === 'none') return [];
   const theme = PROFILE_THEME_BY_ID[themeId as Exclude<ProfileThemeId, 'none'>];
   if (!theme) return [];
-  const swatches = theme.previewSwatches ?? [];
-  const accentSwatches = swatches.length > 3 ? swatches.slice(1, 4) : swatches.slice(0, 3);
-  return accentSwatches.slice(0, 3);
+  return (theme.previewSwatches ?? []).slice(0, 3);
 }
 
 /**

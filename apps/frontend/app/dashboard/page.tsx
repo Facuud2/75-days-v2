@@ -527,11 +527,11 @@ export default function Dashboard() {
     const accentBorder =
       pg.cadence === 'monthly'
         ? isCompleted
-          ? 'border-teal-400/40 bg-teal-500/10'
-          : 'border-teal-500/25 hover:border-teal-400/50 bg-teal-950/10'
+          ? 'border-teal-400/45 bg-[var(--surface-card)]'
+          : 'border-teal-500/30 hover:border-teal-400/55 bg-[var(--surface-card)]'
         : isCompleted
-          ? 'border-sky-400/40 bg-sky-500/10'
-          : 'border-sky-500/25 hover:border-sky-400/50 bg-sky-950/10';
+          ? 'border-sky-400/45 bg-[var(--surface-card)]'
+          : 'border-sky-500/30 hover:border-sky-400/55 bg-[var(--surface-card)]';
 
     const accentBar =
       isCompleted
@@ -1460,8 +1460,8 @@ export default function Dashboard() {
                               isQuestLocked
                                 ? 'border-[var(--border-subtle)] bg-[var(--surface-inset)] grayscale opacity-60'
                                 : todayDone
-                                  ? 'border-emerald-500/35 bg-emerald-500/[0.08] hover:border-emerald-400/55'
-                                  : 'border-amber-500/30 bg-amber-500/[0.06] hover:border-amber-400/55 hover:bg-amber-500/[0.10]'
+                                  ? 'border-emerald-500/40 bg-[var(--surface-card)] hover:border-emerald-400/60'
+                                  : 'border-amber-500/35 bg-[var(--surface-card)] hover:border-amber-400/60'
                             }`}
                           >
                             <button

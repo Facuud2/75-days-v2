@@ -439,9 +439,11 @@ test.describe('Membership Plans (Mobile 375x812)', () => {
     await expect(page.getByText('Misión 3 Excedente')).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
-    // Check /settings additional palettes unlocked in Pro (no upgrade sheet)
-    await page.goto('/settings');
-    await expect(page.getByText('Paleta de colores')).toBeVisible();
+    // Check /profile Paleta de colores additional palettes unlocked in Pro (no upgrade sheet)
+    await page.goto('/profile');
+    await page.getByRole('button', { name: 'Editar perfil' }).first().click();
+    await page.getByRole('button', { name: 'Paleta de colores' }).click();
+    await expect(page.getByRole('heading', { name: 'Paleta de colores' })).toBeVisible();
     await assertNoHorizontalOverflow(page);
     // Selecting an extra palette in Pro applies it instead of opening MembershipSheet
     await page.getByRole('button', { name: /Bamboo Green/i }).click();

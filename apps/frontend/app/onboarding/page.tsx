@@ -1409,7 +1409,7 @@ export default function Onboarding() {
                         className="text-xs mt-0.5 truncate"
                         style={{ color: 'var(--text-muted)' }}
                       >
-                        Diseñá tu propia misión paralela mediante chat y voz
+                        Diseñá tu propia misión paralela · Consume 1 uso de IA (máx. 2 activas en Básico)
                       </p>
                     </div>
                   </div>

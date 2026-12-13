@@ -447,7 +447,7 @@ export const PROFILE_THEME_PACK_B: ProfileThemeDefinition[] = [
     rarity: 'legendary',
     price: 740,
     requiredLevel: 14,
-    previewSwatches: ['#080709', '#7f1d1d', '#d6cfc2', '#dc2626'],
+    previewSwatches: ['#991b1b', '#d6cfc2', '#dc2626'],
     className: 'ptheme-candlelit-occult',
     defaultCustom: {
       cardDepth: 78,
@@ -481,7 +481,7 @@ export const PROFILE_THEME_PACK_B: ProfileThemeDefinition[] = [
     rarity: 'rare',
     price: 460,
     requiredLevel: 6,
-    previewSwatches: ['#1e1142', '#7e22ce', '#f472b6', '#67e8f9'],
+    previewSwatches: ['#ec4899', '#fb923c', '#67e8f9'],
     className: 'ptheme-vice-sunset',
     defaultCustom: {
       cardDepth: 75,
@@ -516,7 +516,7 @@ export const PROFILE_THEME_PACK_B: ProfileThemeDefinition[] = [
     price: 780,
     requiredLevel: 15,
     includedInTier: 'elite',
-    previewSwatches: ['#141418', '#22c55e', '#ec4899', '#e4e4e7'],
+    previewSwatches: ['#22c55e', '#ec4899', '#e4e4e7'],
     className: 'ptheme-chromatic-glitch',
     defaultCustom: {
       cardDepth: 76,

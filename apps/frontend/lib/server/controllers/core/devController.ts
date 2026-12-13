@@ -40,10 +40,16 @@ const simulateDaySchema = z.object({
 }).strict();
 
 const adjustProgressionSchema = z.object({
-  cosmeticPoints: z.number().int().min(-100_000).max(100_000).optional(),
-  experience: z.number().int().min(-100_000).max(100_000).optional(),
+  cosmeticPoints: z.number().int().min(-1_000_000).max(1_000_000).optional(),
+  experience: z.number().int().min(-1_000_000).max(1_000_000).optional(),
+  setCosmeticPoints: z.number().int().min(0).max(1_000_000).optional(),
+  setExperience: z.number().int().min(0).max(1_000_000).optional(),
 }).strict().refine(
-  (value) => value.cosmeticPoints !== undefined || value.experience !== undefined,
+  (value) =>
+    value.cosmeticPoints !== undefined ||
+    value.experience !== undefined ||
+    value.setCosmeticPoints !== undefined ||
+    value.setExperience !== undefined,
   { message: 'At least one progression value is required' },
 );
 
@@ -414,7 +420,12 @@ export const adjustProgression = async (
   try {
     const prisma = getCorePrisma();
     const userId = req.user!.id;
-    const { cosmeticPoints = 0, experience = 0 } = adjustProgressionSchema.parse(req.body ?? {});
+    const {
+      cosmeticPoints = 0,
+      experience = 0,
+      setCosmeticPoints,
+      setExperience,
+    } = adjustProgressionSchema.parse(req.body ?? {});
 
     const updated = await prisma.$transaction(async (tx) => {
       const user = await tx.user.findUnique({
@@ -423,14 +434,21 @@ export const adjustProgression = async (
       });
       if (!user) return null;
 
-      const totalXp = Math.max(0, user.totalXp + experience);
+      const totalXp =
+        setExperience !== undefined
+          ? Math.max(0, setExperience)
+          : Math.max(0, user.totalXp + experience);
+      const nextCosmeticPoints =
+        setCosmeticPoints !== undefined
+          ? Math.max(0, setCosmeticPoints)
+          : Math.max(0, user.cosmeticPoints + cosmeticPoints);
       const level = computeLevelProgress(totalXp).level;
       return tx.user.update({
         where: { id: userId },
         data: {
           totalXp,
           level,
-          cosmeticPoints: Math.max(0, user.cosmeticPoints + cosmeticPoints),
+          cosmeticPoints: nextCosmeticPoints,
         },
         select: { totalXp: true, level: true, cosmeticPoints: true },
       });

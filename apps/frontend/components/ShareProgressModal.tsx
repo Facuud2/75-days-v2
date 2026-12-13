@@ -112,13 +112,14 @@ export default function ShareProgressModal({
 
   const colorPalette = useThemeStore((s) => s.colorPalette);
   const paletteMode = useThemeStore((s) => s.paletteMode);
+  const profileTheme = useThemeStore((s) => s.profileTheme);
   const appearance = useThemeStore((s) => s.appearance);
 
   const accentHex = useMemo(() => {
     // Shared cards must follow whatever paints the app, including strict mode.
-    const effective = getEffectivePalette(colorPalette, paletteMode);
+    const effective = getEffectivePalette(colorPalette, paletteMode, profileTheme);
     return getPaletteConfig(effective)?.primary ?? '#F43F5E';
-  }, [colorPalette, paletteMode]);
+  }, [colorPalette, paletteMode, profileTheme]);
 
   const [fetchedCosmetics, setFetchedCosmetics] = useState<EquippedCosmeticsState | null>(null);
   const [selectedKind, setSelectedKind] = useState<ShareCardKind | null>(null);

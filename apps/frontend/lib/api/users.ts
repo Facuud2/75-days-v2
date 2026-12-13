@@ -214,17 +214,21 @@ export const userService = {
     getCosmetics: () => {
         return apiClient<UserCosmeticsResponse>('/users/cosmetics');
     },
-    purchaseCosmetic: (cosmeticId: string) => {
-        return apiClient<UserCosmeticsResponse & { purchasedId: string }>('/users/cosmetics/purchase', {
+    purchaseCosmetic: async (cosmeticId: string) => {
+        const res = await apiClient<UserCosmeticsResponse & { purchasedId: string }>('/users/cosmetics/purchase', {
             method: 'POST',
             body: JSON.stringify({ cosmeticId }),
         });
+        cosmeticsCache = { data: res, timestamp: Date.now() };
+        return res;
     },
-    equipCosmetics: (payload: EquipCosmeticsPayload) => {
-        return apiClient<UserCosmeticsResponse>('/users/cosmetics/equip', {
+    equipCosmetics: async (payload: EquipCosmeticsPayload) => {
+        const res = await apiClient<UserCosmeticsResponse>('/users/cosmetics/equip', {
             method: 'PATCH',
             body: JSON.stringify(payload),
         });
+        cosmeticsCache = { data: res, timestamp: Date.now() };
+        return res;
     },
     updatePublicProfile: (payload: UpdatePublicProfilePayload) => {
         return apiClient<{ publicProfile: PublicProfileSettings }>('/users/profile/public', {
@@ -233,3 +237,42 @@ export const userService = {
         });
     },
 };
+
+const COSMETICS_CACHE_TTL_MS = 5 * 60 * 1000;
+let cosmeticsCache: { data: UserCosmeticsResponse; timestamp: number } | null = null;
+let inflightCosmeticsPromise: Promise<UserCosmeticsResponse | null> | null = null;
+
+export async function getCachedCosmetics(options?: {
+    force?: boolean;
+}): Promise<UserCosmeticsResponse | null> {
+    const now = Date.now();
+    if (
+        !options?.force &&
+        cosmeticsCache &&
+        now - cosmeticsCache.timestamp < COSMETICS_CACHE_TTL_MS
+    ) {
+        return cosmeticsCache.data;
+    }
+    if (inflightCosmeticsPromise && !options?.force) {
+        return inflightCosmeticsPromise;
+    }
+    const promise = userService
+        .getCosmetics()
+        .then((res) => {
+            cosmeticsCache = { data: res, timestamp: Date.now() };
+            return res;
+        })
+        .catch(() => cosmeticsCache?.data ?? null)
+        .finally(() => {
+            if (inflightCosmeticsPromise === promise) {
+                inflightCosmeticsPromise = null;
+            }
+        });
+    inflightCosmeticsPromise = promise;
+    return promise;
+}
+
+export function invalidateCosmeticsCache(): void {
+    cosmeticsCache = null;
+    inflightCosmeticsPromise = null;
+}

@@ -35,6 +35,10 @@
   --progress-track: rgba(15, 7, 28, 0.85);
   --progress-fill: #22d3ee;
   --focus-ring: #22d3ee;
+  --pt-box-fx-1: rgba(34, 211, 238, 0.34);
+  --pt-box-fx-2: rgba(236, 72, 153, 0.3);
+  --pt-box-fx-alpha: 0.72;
+  --pt-box-blend: screen;
   color: var(--text-primary);
 }
 
@@ -115,6 +119,10 @@
   --progress-track: rgba(255, 255, 255, 0.1);
   --progress-fill: #e11d48;
   --focus-ring: #f43f5e;
+  --pt-box-fx-1: rgba(255, 255, 255, 0.42);
+  --pt-box-fx-2: rgba(225, 29, 72, 0.34);
+  --pt-box-fx-alpha: 0.78;
+  --pt-box-blend: screen;
   color: var(--text-primary);
 }
 
@@ -205,6 +213,10 @@
   --progress-track: rgba(30, 41, 59, 0.7);
   --progress-fill: #f43f5e;
   --focus-ring: #22d3ee;
+  --pt-box-fx-1: rgba(34, 211, 238, 0.78);
+  --pt-box-fx-2: rgba(244, 63, 94, 0.28);
+  --pt-box-fx-alpha: 0.78;
+  --pt-box-blend: screen;
   color: var(--text-primary);
 }
 
@@ -308,6 +320,10 @@ html[data-appearance="light"] .ptheme-synthwave-grid {
   --progress-track: rgba(221, 214, 254, 0.72);
   --progress-fill: #0891b2;
   --focus-ring: #0891b2;
+  --pt-box-fx-1: rgba(8, 145, 178, 0.24);
+  --pt-box-fx-2: rgba(192, 38, 211, 0.2);
+  --pt-box-fx-alpha: 0.65;
+  --pt-box-blend: multiply;
   color: var(--text-primary);
 }
 
@@ -391,6 +407,10 @@ html[data-appearance="light"] .ptheme-obsidian-tribal {
   --progress-track: rgba(24, 24, 27, 0.1);
   --progress-fill: #be123c;
   --focus-ring: #be123c;
+  --pt-box-fx-1: rgba(24, 24, 27, 0.34);
+  --pt-box-fx-2: rgba(190, 18, 60, 0.24);
+  --pt-box-fx-alpha: 0.7;
+  --pt-box-blend: multiply;
   color: var(--text-primary);
 }
 
@@ -464,6 +484,10 @@ html[data-appearance="light"] .ptheme-neotokyo-kitsune {
   --progress-track: rgba(15, 23, 42, 0.1);
   --progress-fill: #e11d48;
   --focus-ring: #0284c7;
+  --pt-box-fx-1: rgba(2, 132, 199, 0.68);
+  --pt-box-fx-2: rgba(225, 29, 72, 0.2);
+  --pt-box-fx-alpha: 0.72;
+  --pt-box-blend: multiply;
   color: var(--text-primary);
 }
 
