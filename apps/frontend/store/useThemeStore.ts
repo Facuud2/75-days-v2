@@ -222,11 +222,32 @@ export function isStrictThemeMode(paletteMode: PaletteMode): boolean {
   return paletteMode === 'theme';
 }
 
+export function isProfileThemePalette(
+  palette: ColorPalette,
+): palette is ProfileThemePaletteId {
+  return palette in PROFILE_THEME_PALETTES;
+}
+
+export function resolveClassicFallbackPalette(
+  currentPalette: ColorPalette,
+  lastNonThemePalette?: ColorPalette | null,
+): ColorPalette {
+  if (lastNonThemePalette && !(lastNonThemePalette in PROFILE_THEME_PALETTES)) {
+    return lastNonThemePalette;
+  }
+  if (!(currentPalette in PROFILE_THEME_PALETTES)) {
+    return currentPalette;
+  }
+  return 'pink-neon';
+}
+
 interface ThemeState {
   /** dark / light / system */
   appearance: AppearanceMode;
   /** named colour palette */
   colorPalette: ColorPalette;
+  /** Última paleta no-tema (base o exclusiva) para restaurar al salir de modo tema. */
+  lastNonThemePalette: ColorPalette;
   /** Precedencia entre la paleta elegida y el tema equipado. */
   paletteMode: PaletteMode;
   /** Steam-style profile scene currently equipped (drives the global design). */
@@ -256,12 +277,18 @@ export const useThemeStore = create<ThemeState>()(
     (set, get) => ({
       appearance: 'dark',
       colorPalette: 'pink-neon',
+      lastNonThemePalette: 'pink-neon',
       paletteMode: 'palette',
       profileTheme: 'none',
       profileThemeConfig: null,
 
       setAppearance: (mode) => set({ appearance: mode, theme: mode }),
-      setColorPalette: (palette) => set({ colorPalette: palette }),
+      setColorPalette: (palette) =>
+        set((state) => ({
+          colorPalette: palette,
+          lastNonThemePalette:
+            palette in PROFILE_THEME_PALETTES ? state.lastNonThemePalette : palette,
+        })),
       setPaletteMode: (mode) => set({ paletteMode: mode }),
       setProfileTheme: (theme, config = null) =>
         set({
@@ -271,6 +298,7 @@ export const useThemeStore = create<ThemeState>()(
       resetTheme: () =>
         set({
           colorPalette: 'pink-neon',
+          lastNonThemePalette: 'pink-neon',
           paletteMode: 'palette',
           profileTheme: 'none',
           profileThemeConfig: null,
@@ -286,18 +314,18 @@ export const useThemeStore = create<ThemeState>()(
     }),
     {
       name: 'theme-storage',
-      version: 6,
+      version: 7,
       migrate: (persistedState, version) => {
         const state = persistedState as ThemeState & { customPalette?: unknown };
         // Soft Blue Neon was replaced by Fitness. Keep existing users on the
         // new palette instead of leaving them with an unsupported data attr.
         if (state.colorPalette === ('soft-blue' as ColorPalette)) {
-          return { ...state, colorPalette: 'fitness' };
+          return { ...state, colorPalette: 'fitness', lastNonThemePalette: 'fitness' };
         }
         // The free-form "custom" palette was removed; everyone falls back to
         // the default palette so no stale `data-palette="custom"` survives.
         if (state.colorPalette === ('custom' as ColorPalette)) {
-          return { ...state, colorPalette: 'pink-neon' };
+          return { ...state, colorPalette: 'pink-neon', lastNonThemePalette: 'pink-neon' };
         }
         const profileTheme = state.profileTheme ?? 'none';
         let colorPalette = state.colorPalette;
@@ -321,9 +349,17 @@ export const useThemeStore = create<ThemeState>()(
         // neutral until Layout reconciles the server copy.
         // v5 adds `paletteMode`: default to `palette` so the equipped scene no
         // longer overrides the user's colour choice after visiting /profile.
+        // v7 adds `lastNonThemePalette` so leaving strict theme mode restores
+        // the user's previous base or exclusive palette.
         return {
           ...state,
           colorPalette,
+          lastNonThemePalette:
+            state.lastNonThemePalette && !(state.lastNonThemePalette in PROFILE_THEME_PALETTES)
+              ? state.lastNonThemePalette
+              : !(colorPalette in PROFILE_THEME_PALETTES)
+                ? colorPalette
+                : 'pink-neon',
           paletteMode: state.paletteMode ?? 'palette',
           profileTheme,
           profileThemeConfig: state.profileThemeConfig ?? null,

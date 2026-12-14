@@ -1,5 +1,11 @@
 import { apiClient } from './client';
-import { ChallengeState, Difficulty, GoalTemplate } from '../../store/useChallengeStore';
+import {
+  ChallengeState,
+  DailyLog,
+  Difficulty,
+  GoalTemplate,
+  PeriodGoalProgress,
+} from '../../store/useChallengeStore';
 
 // Maps to the backend Challenge API
 export interface StartChallengeData {
@@ -8,12 +14,33 @@ export interface StartChallengeData {
   breakStreakOnPeriodFail?: boolean;
 }
 
+export type ChallengeOutcome = 'completed' | 'active' | 'failed';
+
+export interface ChallengeHistoryItem {
+  id: string;
+  isActive: boolean;
+  difficulty: Difficulty;
+  startDate: string;
+  currentDay: number;
+  streak: number;
+  points: number;
+  challengesCompleted: number;
+  outcome: ChallengeOutcome;
+  completedDaysCount: number;
+  logs: Record<string, DailyLog>;
+  periodGoals: PeriodGoalProgress[];
+}
+
 export const challengeService = {
   getCurrentChallenge: () => {
     const timezoneOffset = new Date().getTimezoneOffset();
     return apiClient<ChallengeState>(
       `/challenges/current?timezoneOffset=${timezoneOffset}`
     );
+  },
+
+  getChallengeHistory: () => {
+    return apiClient<ChallengeHistoryItem[]>('/challenges/history');
   },
 
   startChallenge: (data: StartChallengeData) => {

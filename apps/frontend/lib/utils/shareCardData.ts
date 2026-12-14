@@ -116,6 +116,9 @@ export interface WeeklyShareDayItem {
 
 export interface WeeklySharePayload {
   weekNumber: number;
+  maxWeekNumber: number;
+  isCurrentWeek: boolean;
+  weekDateKeys: string[];
   dateRangeLabel: string;
   elapsedDaysCount: number;
   completedDaysCount: number;
@@ -158,6 +161,9 @@ export interface ChallengeSharePayload {
   progressPercent: number;
   consistencyPercent: number;
   difficultyLabel: string;
+  outcome: 'active' | 'completed' | 'failed';
+  statusBadgeLabel: string;
+  challengeLabel?: string | null;
   streak: number;
   completedDaysCount: number;
   points: number;
@@ -527,6 +533,7 @@ export function buildWeeklySharePayload(params: {
   referenceDate: string;
   currentDay: number;
   totalDays?: number;
+  selectedWeekNumber?: number;
   startDate: string | null;
   difficulty: string | null | undefined;
   streak: number;
@@ -540,7 +547,13 @@ export function buildWeeklySharePayload(params: {
 }): WeeklySharePayload {
   const totalDays = params.totalDays ?? 75;
   const clampedDay = Math.max(1, Math.min(totalDays, params.currentDay || 1));
-  const weekNumber = Math.floor((clampedDay - 1) / 7) + 1;
+  const currentWeekNumber = Math.floor((clampedDay - 1) / 7) + 1;
+  const maxWeekNumber = currentWeekNumber;
+  const weekNumber = Math.max(
+    1,
+    Math.min(currentWeekNumber, params.selectedWeekNumber ?? currentWeekNumber)
+  );
+  const isCurrentWeek = weekNumber === currentWeekNumber;
   const weekStartDay = (weekNumber - 1) * 7 + 1;
   const weekEndDay = weekStartDay + 6;
   const logs = params.logs || {};
@@ -571,7 +584,9 @@ export function buildWeeklySharePayload(params: {
     const log = dateKey ? logs[dateKey] : undefined;
 
     let status: ChallengeGridStatus;
-    if (dayNumber > clampedDay || dayNumber > totalDays) {
+    if (isCurrentWeek && (dayNumber > clampedDay || dayNumber > totalDays)) {
+      status = 'future';
+    } else if (!isCurrentWeek && dayNumber > totalDays) {
       status = 'future';
     } else if (log?.status === 'success') {
       status = 'success';
@@ -579,7 +594,7 @@ export function buildWeeklySharePayload(params: {
       status = 'fail';
     } else if (log?.status === 'rest') {
       status = 'rest';
-    } else if (isTargetDay) {
+    } else if (isCurrentWeek && isTargetDay) {
       status = 'current';
     } else {
       status = 'pending';
@@ -623,7 +638,9 @@ export function buildWeeklySharePayload(params: {
     });
   }
 
-  const elapsedDaysCount = Math.max(1, Math.min(7, clampedDay - weekStartDay + 1));
+  const elapsedDaysCount = isCurrentWeek
+    ? Math.max(1, Math.min(7, clampedDay - weekStartDay + 1))
+    : 7;
   const completedDaysCount = days.filter((d) => d.status === 'success').length;
   const consistencyPercent = Math.round((completedDaysCount / elapsedDaysCount) * 100);
 
@@ -737,6 +754,9 @@ export function buildWeeklySharePayload(params: {
 
   return {
     weekNumber,
+    maxWeekNumber,
+    isCurrentWeek,
+    weekDateKeys: dateKeysInWeek,
     dateRangeLabel,
     elapsedDaysCount,
     completedDaysCount,
@@ -759,6 +779,8 @@ export function buildChallengeSharePayload(params: {
   currentDay: number;
   totalDays?: number;
   difficulty: string | null | undefined;
+  challengeOutcome?: 'active' | 'completed' | 'failed';
+  challengeLabel?: string;
   streak: number;
   startDate: string | null;
   logs: Record<string, DailyLog>;
@@ -773,6 +795,13 @@ export function buildChallengeSharePayload(params: {
   const totalDays = params.totalDays ?? 75;
   const clampedDay = Math.max(0, Math.min(totalDays, params.currentDay || 0));
   const progressPercent = Math.round((clampedDay / totalDays) * 100);
+  const outcome: 'active' | 'completed' | 'failed' = params.challengeOutcome ?? 'active';
+  const statusBadgeLabel =
+    outcome === 'completed'
+      ? 'RETO COMPLETADO'
+      : outcome === 'failed'
+        ? 'RETO NO COMPLETADO'
+        : 'EN CURSO';
   const logs = params.logs || {};
 
   const dayGrid: ChallengeGridStatus[] = [];
@@ -869,6 +898,9 @@ export function buildChallengeSharePayload(params: {
     progressPercent,
     consistencyPercent,
     difficultyLabel: difficultyLabel(params.difficulty),
+    outcome,
+    statusBadgeLabel,
+    challengeLabel: params.challengeLabel?.trim() || null,
     streak: Math.max(0, params.streak || 0),
     completedDaysCount,
     points: Math.max(0, params.points || 0),

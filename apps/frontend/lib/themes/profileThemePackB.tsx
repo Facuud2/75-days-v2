@@ -46,9 +46,9 @@ function renderCandlelitBackdrop(
         style={{
           background: isLight
             ? [
-                `radial-gradient(ellipse 80% 52% at 50% 108%, rgba(${Math.round(153 + tone * 35)}, 27, 27, ${(0.09 + glow * 0.16).toFixed(3)}) 0%, rgba(127, 29, 29, ${(0.04 + glow * 0.08).toFixed(3)}) 45%, transparent 76%)`,
-                `radial-gradient(ellipse 64% 40% at 50% -6%, rgba(255, 252, 246, ${(0.36 + atmosphere * 0.24).toFixed(3)}) 0%, transparent 70%)`,
-                'linear-gradient(180deg, #faf6f0 0%, #f5efe6 55%, #f2eae0 100%)',
+                `radial-gradient(ellipse 76% 52% at 50% 104%, rgba(${Math.round(180 + tone * 35)}, 83, 9, ${(0.14 + glow * 0.18).toFixed(3)}) 0%, rgba(153, 27, 27, ${(0.1 + glow * 0.14).toFixed(3)}) 46%, transparent 78%)`,
+                `radial-gradient(ellipse 66% 42% at 50% -4%, rgba(254, 243, 199, ${(0.42 + atmosphere * 0.26).toFixed(3)}) 0%, transparent 72%)`,
+                'linear-gradient(180deg, #fbf5ea 0%, #f6ecdc 54%, #f1e3cf 100%)',
               ].join(', ')
             : [
                 `radial-gradient(ellipse 80% 52% at 50% 108%, rgba(${Math.round(136 + tone * 55)}, 20, 28, ${(0.22 + glow * 0.44).toFixed(3)}) 0%, rgba(74, 10, 18, ${(0.12 + glow * 0.22).toFixed(3)}) 45%, transparent 76%)`,
@@ -186,7 +186,7 @@ function renderViceSunsetBackdrop(
 
   const palmFill = isLight ? '#4c1d95' : '#120724';
   const palmOpacity = isLight
-    ? (0.16 + atmosphere * 0.26).toFixed(3)
+    ? (0.26 + atmosphere * 0.3).toFixed(3)
     : (0.45 + atmosphere * 0.45).toFixed(3);
 
   return (
@@ -200,15 +200,15 @@ function renderViceSunsetBackdrop(
         style={{
           background: isLight
             ? [
-                `radial-gradient(ellipse 78% 42% at 50% 88%, rgba(251, 146, 60, ${(0.18 + glow * 0.22).toFixed(3)}) 0%, rgba(244, 114, 182, ${(0.12 + tone * 0.14).toFixed(3)}) 44%, transparent 76%)`,
-                `linear-gradient(180deg, #eff6ff 0%, #fae8ff ${Math.round(36 - tone * 6)}%, #ffe4e6 ${Math.round(70 - tone * 6)}%, #ffedd5 100%)`,
+                `radial-gradient(ellipse 82% 46% at 50% 88%, rgba(251, 146, 60, ${(0.26 + glow * 0.24).toFixed(3)}) 0%, rgba(244, 114, 182, ${(0.18 + tone * 0.16).toFixed(3)}) 44%, transparent 76%)`,
+                `linear-gradient(180deg, #ede9fe 0%, #fbcfe8 ${Math.round(42 - tone * 6)}%, #fda4af ${Math.round(74 - tone * 6)}%, #fed7aa 100%)`,
               ].join(', ')
             : [
                 `radial-gradient(ellipse 78% 42% at 50% 88%, rgba(251, 146, 60, ${(0.22 + glow * 0.28).toFixed(3)}) 0%, rgba(244, 114, 182, ${(0.2 + tone * 0.2).toFixed(3)}) 42%, transparent 74%)`,
                 `linear-gradient(180deg, #160c35 0%, #3b1764 ${Math.round(42 - tone * 8)}%, #7e226b ${Math.round(74 - tone * 6)}%, #db6b8e 100%)`,
               ].join(', '),
           opacity: isLight
-            ? (0.88 + atmosphere * 0.12).toFixed(3)
+            ? (0.9 + atmosphere * 0.1).toFixed(3)
             : (0.78 + atmosphere * 0.22).toFixed(3),
         }}
       />
@@ -218,7 +218,7 @@ function renderViceSunsetBackdrop(
         className="absolute inset-x-0 bottom-0 h-24"
         style={{
           background: isLight
-            ? 'linear-gradient(to top, rgba(251, 146, 60, 0.22), transparent)'
+            ? 'linear-gradient(to top, rgba(251, 146, 60, 0.34), rgba(244, 114, 182, 0.14) 55%, transparent)'
             : 'linear-gradient(to top, rgba(253, 186, 116, 0.24), transparent)',
           opacity: (0.35 + glow * 0.55).toFixed(3),
         }}
@@ -330,10 +330,10 @@ function renderChromaticGlitchBackdrop(
         style={{
           background: isLight
             ? [
-                `radial-gradient(ellipse 68% 52% at 22% 18%, rgba(255, 255, 255, ${(0.35 + atmosphere * 0.25).toFixed(3)}) 0%, transparent 64%)`,
-                `radial-gradient(ellipse 64% 48% at 82% 76%, rgba(22, 163, 74, ${(0.05 + glow * 0.07 * (1 - tone * 0.4)).toFixed(3)}) 0%, transparent 62%)`,
-                `radial-gradient(ellipse 58% 44% at 18% 82%, rgba(219, 39, 119, ${(0.05 + glow * 0.07 * (0.6 + tone * 0.4)).toFixed(3)}) 0%, transparent 62%)`,
-                'linear-gradient(180deg, #f4f4f6 0%, #eeeef2 54%, #e8e8ec 100%)',
+                `radial-gradient(ellipse 68% 52% at 22% 18%, rgba(255, 255, 255, ${(0.4 + atmosphere * 0.25).toFixed(3)}) 0%, transparent 64%)`,
+                `radial-gradient(ellipse 64% 50% at 82% 76%, rgba(22, 163, 74, ${(0.09 + glow * 0.11 * (1 - tone * 0.4)).toFixed(3)}) 0%, transparent 62%)`,
+                `radial-gradient(ellipse 60% 46% at 18% 82%, rgba(219, 39, 119, ${(0.09 + glow * 0.11 * (0.6 + tone * 0.4)).toFixed(3)}) 0%, transparent 62%)`,
+                'linear-gradient(180deg, #f6f6f8 0%, #eeeef2 54%, #e6e6ec 100%)',
               ].join(', ')
             : [
                 `radial-gradient(ellipse 68% 52% at 22% 18%, rgba(228, 228, 231, ${(0.07 + atmosphere * 0.08).toFixed(3)}) 0%, transparent 64%)`,

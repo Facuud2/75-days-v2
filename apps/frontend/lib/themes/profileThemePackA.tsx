@@ -82,9 +82,9 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
           <div
             className="absolute inset-x-0 bottom-[18%] h-48 blur-3xl"
             style={{
-              opacity: isLight ? 0.22 + 0.35 * glow : 0.25 + 0.45 * glow,
+              opacity: isLight ? 0.34 + 0.38 * glow : 0.25 + 0.45 * glow,
               background: isLight
-                ? 'radial-gradient(ellipse 65% 55% at 50% 60%, rgba(219, 39, 119, 0.32), rgba(8, 145, 178, 0.16) 55%, transparent 78%)'
+                ? 'radial-gradient(ellipse 65% 55% at 50% 60%, rgba(219, 39, 119, 0.42), rgba(8, 145, 178, 0.24) 55%, transparent 78%)'
                 : 'radial-gradient(ellipse 65% 55% at 50% 60%, rgba(236, 72, 153, 0.55), rgba(34, 211, 238, 0.22) 55%, transparent 78%)',
             }}
           />
@@ -155,7 +155,7 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
               r="118"
               fill={isLight ? 'url(#pt-synth-sun-light)' : 'url(#pt-synth-sun)'}
               mask="url(#pt-synth-sun-slices)"
-              opacity={(isLight ? 0.5 : 0.35) + 0.45 * glow}
+              opacity={(isLight ? 0.65 : 0.35) + 0.45 * glow}
             />
 
             {/* Montañas wireframe izquierda y derecha */}
@@ -206,15 +206,15 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
             />
 
             {/* Líneas horizontales de perspectiva */}
-            <line x1="0" y1="266" x2="1200" y2="266" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="0.9" opacity={isLight ? '0.38' : '0.5'} />
-            <line x1="0" y1="281" x2="1200" y2="281" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1" opacity={isLight ? '0.45' : '0.6'} />
-            <line x1="0" y1="302" x2="1200" y2="302" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1.1" opacity={isLight ? '0.52' : '0.7'} />
-            <line x1="0" y1="330" x2="1200" y2="330" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1.2" opacity={isLight ? '0.6' : '0.8'} />
-            <line x1="0" y1="368" x2="1200" y2="368" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1.4" opacity={isLight ? '0.68' : '0.9'} />
-            <line x1="0" y1="416" x2="1200" y2="416" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1.6" opacity={isLight ? '0.78' : '1'} />
+            <line x1="0" y1="266" x2="1200" y2="266" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="0.9" opacity={isLight ? '0.54' : '0.5'} />
+            <line x1="0" y1="281" x2="1200" y2="281" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1" opacity={isLight ? '0.61' : '0.6'} />
+            <line x1="0" y1="302" x2="1200" y2="302" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1.1" opacity={isLight ? '0.68' : '0.7'} />
+            <line x1="0" y1="330" x2="1200" y2="330" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1.2" opacity={isLight ? '0.75' : '0.8'} />
+            <line x1="0" y1="368" x2="1200" y2="368" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1.4" opacity={isLight ? '0.83' : '0.9'} />
+            <line x1="0" y1="416" x2="1200" y2="416" stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1.6" opacity={isLight ? '0.92' : '1'} />
 
             {/* Rayos convergentes al punto de fuga (600, 255) */}
-            <g stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1.15" opacity={isLight ? '0.55' : '0.75'}>
+            <g stroke={isLight ? '#0891b2' : '#22d3ee'} strokeWidth="1.15" opacity={isLight ? '0.7' : '0.75'}>
               <line x1="600" y1="255" x2="600" y2="440" />
               <line x1="560" y1="255" x2="460" y2="440" />
               <line x1="640" y1="255" x2="740" y2="440" />
@@ -336,12 +336,12 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
                 className="absolute left-0 top-1/2 h-[88%] w-[260px] -translate-y-1/2 sm:w-[320px]"
                 viewBox="0 0 260 640"
                 fill="none"
-                style={{ opacity: (isLight ? 0.2 : 0.18) + 0.62 * atmo }}
+                style={{ opacity: (isLight ? 0.3 : 0.18) + 0.62 * atmo }}
               >
                 <path
                   d="M0 90 C65 110 120 155 155 215 C110 190 70 185 32 198 C92 218 145 258 188 320 C128 292 75 292 26 312 C90 330 142 365 170 422 C112 396 64 402 18 428 C68 446 105 478 122 528 C72 504 34 508 0 532 Z"
                   fill={wingStroke}
-                  opacity={isLight ? '0.1' : '0.14'}
+                  opacity={isLight ? '0.18' : '0.14'}
                 />
                 <path
                   d="M0 78 C78 102 142 156 184 228 C126 196 76 192 24 210 C102 232 162 276 210 348 C138 312 76 314 16 338 C98 356 156 396 188 462 C118 430 64 436 10 468 C74 486 116 520 136 576"
@@ -353,7 +353,7 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
                   d="M8 145 C58 164 98 196 124 242 M8 272 C68 286 118 322 150 374 M8 395 C60 408 98 438 120 482"
                   stroke={filigreeStroke}
                   strokeWidth="1.4"
-                  opacity={isLight ? '0.82' : '0.72'}
+                  opacity={isLight ? '0.92' : '0.72'}
                 />
               </svg>
 
@@ -361,12 +361,12 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
                 className="absolute right-0 top-1/2 h-[88%] w-[260px] -translate-y-1/2 -scale-x-100 sm:w-[320px]"
                 viewBox="0 0 260 640"
                 fill="none"
-                style={{ opacity: (isLight ? 0.2 : 0.18) + 0.62 * atmo }}
+                style={{ opacity: (isLight ? 0.3 : 0.18) + 0.62 * atmo }}
               >
                 <path
                   d="M0 90 C65 110 120 155 155 215 C110 190 70 185 32 198 C92 218 145 258 188 320 C128 292 75 292 26 312 C90 330 142 365 170 422 C112 396 64 402 18 428 C68 446 105 478 122 528 C72 504 34 508 0 532 Z"
                   fill={wingStroke}
-                  opacity={isLight ? '0.1' : '0.14'}
+                  opacity={isLight ? '0.18' : '0.14'}
                 />
                 <path
                   d="M0 78 C78 102 142 156 184 228 C126 196 76 192 24 210 C102 232 162 276 210 348 C138 312 76 314 16 338 C98 356 156 396 188 462 C118 430 64 436 10 468 C74 486 116 520 136 576"
@@ -378,7 +378,7 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
                   d="M8 145 C58 164 98 196 124 242 M8 272 C68 286 118 322 150 374 M8 395 C60 408 98 438 120 482"
                   stroke={filigreeStroke}
                   strokeWidth="1.4"
-                  opacity={isLight ? '0.82' : '0.72'}
+                  opacity={isLight ? '0.92' : '0.72'}
                 />
               </svg>
             </>
@@ -491,9 +491,9 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
             <div
               className="absolute -top-12 left-[8%] h-[115%] w-24 blur-2xl"
               style={{
-                opacity: isLight ? 0.24 + 0.32 * glow : 0.28 + 0.42 * glow,
+                opacity: isLight ? 0.32 + 0.36 * glow : 0.28 + 0.42 * glow,
                 background: isLight
-                  ? 'linear-gradient(180deg, rgba(2,132,199,0.28) 0%, rgba(2,132,199,0.06) 60%, transparent 100%)'
+                  ? 'linear-gradient(180deg, rgba(2,132,199,0.34) 0%, rgba(2,132,199,0.09) 60%, transparent 100%)'
                   : 'linear-gradient(180deg, rgba(34,211,238,0.55) 0%, rgba(34,211,238,0.12) 60%, transparent 100%)',
               }}
             />
@@ -501,9 +501,9 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
             <div
               className="absolute top-[6%] left-[22%] h-[92%] w-16 blur-2xl"
               style={{
-                opacity: (isLight ? 0.22 + 0.3 * glow : 0.24 + 0.36 * glow) * (0.6 + 0.4 * tone),
+                opacity: (isLight ? 0.3 + 0.34 * glow : 0.24 + 0.36 * glow) * (0.6 + 0.4 * tone),
                 background: isLight
-                  ? 'linear-gradient(180deg, transparent 0%, rgba(225,29,72,0.24) 42%, rgba(225,29,72,0.06) 85%, transparent 100%)'
+                  ? 'linear-gradient(180deg, transparent 0%, rgba(225,29,72,0.32) 42%, rgba(225,29,72,0.09) 85%, transparent 100%)'
                   : 'linear-gradient(180deg, transparent 0%, rgba(244,63,94,0.52) 42%, rgba(244,63,94,0.14) 85%, transparent 100%)',
               }}
             />
@@ -511,9 +511,9 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
             <div
               className="absolute -top-8 right-[14%] h-[108%] w-24 blur-2xl"
               style={{
-                opacity: isLight ? 0.2 + 0.3 * glow : 0.22 + 0.38 * glow,
+                opacity: isLight ? 0.28 + 0.34 * glow : 0.22 + 0.38 * glow,
                 background: isLight
-                  ? 'linear-gradient(180deg, rgba(162,28,175,0.22) 0%, rgba(225,29,72,0.1) 55%, transparent 100%)'
+                  ? 'linear-gradient(180deg, rgba(162,28,175,0.28) 0%, rgba(225,29,72,0.14) 55%, transparent 100%)'
                   : 'linear-gradient(180deg, rgba(232,121,249,0.48) 0%, rgba(244,63,94,0.22) 55%, transparent 100%)',
               }}
             />
@@ -521,9 +521,9 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
             <div
               className="absolute top-[10%] right-[5%] h-[88%] w-14 blur-xl"
               style={{
-                opacity: isLight ? 0.22 + 0.3 * glow : 0.24 + 0.4 * glow,
+                opacity: isLight ? 0.3 + 0.34 * glow : 0.24 + 0.4 * glow,
                 background: isLight
-                  ? 'linear-gradient(180deg, rgba(2,132,199,0.24) 0%, rgba(2,132,199,0.06) 75%, transparent 100%)'
+                  ? 'linear-gradient(180deg, rgba(2,132,199,0.3) 0%, rgba(2,132,199,0.09) 75%, transparent 100%)'
                   : 'linear-gradient(180deg, rgba(34,211,238,0.5) 0%, rgba(14,165,233,0.14) 75%, transparent 100%)',
               }}
             />
@@ -534,27 +534,27 @@ export const PROFILE_THEME_PACK_A: ProfileThemeDefinition[] = [
             className="absolute inset-0 h-full w-full"
             viewBox="0 0 1200 720"
             preserveAspectRatio="xMidYMid slice"
-            style={{ opacity: (isLight ? 0.32 : 0.2) + 0.65 * atmo }}
+            style={{ opacity: (isLight ? 0.38 : 0.2) + 0.65 * atmo }}
           >
-            <circle cx="135" cy="145" r="24" fill={isLight ? '#0284c7' : '#22d3ee'} opacity={isLight ? '0.12' : '0.16'} />
-            <circle cx="192" cy="240" r="14" fill={isLight ? '#e11d48' : '#f43f5e'} opacity={isLight ? '0.14' : '0.2'} />
-            <circle cx="1045" cy="180" r="28" fill={isLight ? '#a21caf' : '#e879f9'} opacity={isLight ? '0.11' : '0.15'} />
-            <circle cx="985" cy="310" r="16" fill={isLight ? '#0284c7' : '#22d3ee'} opacity={isLight ? '0.15' : '0.22'} />
-            <circle cx="1090" cy="430" r="20" fill={isLight ? '#e11d48' : '#f43f5e'} opacity={isLight ? '0.12' : '0.16'} />
-            <circle cx="118" cy="495" r="18" fill={isLight ? '#0284c7' : '#22d3ee'} opacity={isLight ? '0.13' : '0.18'} />
+            <circle cx="135" cy="145" r="24" fill={isLight ? '#0284c7' : '#22d3ee'} opacity={isLight ? '0.19' : '0.16'} />
+            <circle cx="192" cy="240" r="14" fill={isLight ? '#e11d48' : '#f43f5e'} opacity={isLight ? '0.22' : '0.2'} />
+            <circle cx="1045" cy="180" r="28" fill={isLight ? '#a21caf' : '#e879f9'} opacity={isLight ? '0.18' : '0.15'} />
+            <circle cx="985" cy="310" r="16" fill={isLight ? '#0284c7' : '#22d3ee'} opacity={isLight ? '0.24' : '0.22'} />
+            <circle cx="1090" cy="430" r="20" fill={isLight ? '#e11d48' : '#f43f5e'} opacity={isLight ? '0.2' : '0.16'} />
+            <circle cx="118" cy="495" r="18" fill={isLight ? '#0284c7' : '#22d3ee'} opacity={isLight ? '0.21' : '0.18'} />
             {/* Líneas HUD laterales sutiles */}
             <path
               d="M42 64 L42 180 M42 64 L84 64"
               stroke={isLight ? '#0284c7' : '#22d3ee'}
               strokeWidth={isLight ? '1.5' : '1.2'}
-              opacity={isLight ? '0.62' : '0.45'}
+              opacity={isLight ? '0.74' : '0.45'}
               fill="none"
             />
             <path
               d="M1158 656 L1158 540 M1158 656 L1116 656"
               stroke={isLight ? '#e11d48' : '#f43f5e'}
               strokeWidth={isLight ? '1.5' : '1.2'}
-              opacity={isLight ? '0.62' : '0.45'}
+              opacity={isLight ? '0.74' : '0.45'}
               fill="none"
             />
           </svg>

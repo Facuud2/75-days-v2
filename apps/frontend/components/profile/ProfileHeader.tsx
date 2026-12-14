@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { Camera, Crown, Pencil, Share2, Shield, Sparkles } from 'lucide-react';
+import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
 import { getInitial } from '@/lib/utils/display';
 import type { UserProgression } from '@/lib/utils/progression';
 import {
@@ -80,6 +81,8 @@ export default function ProfileHeader({
   // render vuelve a intentar la carga sin necesitar un efecto de reseteo.
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [failedBannerUrl, setFailedBannerUrl] = useState<string | null>(null);
+  const appearance = useResolvedAppearance();
+  const isLight = appearance === 'light';
 
   if (loading) {
     return (
@@ -124,7 +127,7 @@ export default function ProfileHeader({
     />
   ) : (
     <div
-      className="h-full w-full"
+      className="ptheme-hero-cover h-full w-full"
       style={{
         backgroundColor: 'var(--surface-inset)',
         backgroundImage:
@@ -132,6 +135,21 @@ export default function ProfileHeader({
       }}
     />
   );
+
+  const floatingButtonStyle =
+    isLight && !showBanner
+      ? {
+          backgroundColor: 'rgba(255, 255, 255, 0.84)',
+          borderColor: 'rgba(15, 23, 42, 0.14)',
+          color: '#18181b',
+          backdropFilter: 'blur(10px)',
+          boxShadow: '0 4px 12px -4px rgba(15, 23, 42, 0.18)',
+        }
+      : {
+          backgroundColor: 'rgba(13, 14, 16, 0.72)',
+          borderColor: 'rgba(255, 255, 255, 0.2)',
+          color: '#f4f4f5',
+        };
 
   const cardFinish = cosmetics?.cardFinish ?? 'matte';
   const finishClass = cardFinish !== 'matte' ? `pv2-finish-${cardFinish}` : '';
@@ -177,7 +195,12 @@ export default function ProfileHeader({
         {/* Scrim sutil superior para garantizar contraste de los botones flotantes */}
         <div
           className="pointer-events-none absolute inset-x-0 top-0 z-10 h-20"
-          style={{ background: 'linear-gradient(to bottom, rgba(13, 14, 16, 0.56), transparent)' }}
+          style={{
+            background:
+              isLight && !showBanner
+                ? 'linear-gradient(to bottom, rgba(255, 255, 255, 0.22), transparent)'
+                : 'linear-gradient(to bottom, rgba(13, 14, 16, 0.56), transparent)',
+          }}
           aria-hidden="true"
         />
 
@@ -188,11 +211,7 @@ export default function ProfileHeader({
               type="button"
               onClick={onShare}
               className="flex h-10 w-10 items-center justify-center rounded-full border transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2"
-              style={{
-                backgroundColor: 'rgba(13, 14, 16, 0.72)',
-                borderColor: 'rgba(255, 255, 255, 0.2)',
-                color: '#f4f4f5',
-              }}
+              style={floatingButtonStyle}
               aria-label="Compartir perfil"
             >
               <Share2 size={17} strokeWidth={1.85} aria-hidden="true" />
@@ -203,11 +222,7 @@ export default function ProfileHeader({
             type="button"
             onClick={onEdit}
             className="flex h-10 w-10 items-center justify-center rounded-full border transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2"
-            style={{
-              backgroundColor: 'rgba(13, 14, 16, 0.72)',
-              borderColor: 'rgba(255, 255, 255, 0.2)',
-              color: '#f4f4f5',
-            }}
+            style={floatingButtonStyle}
             aria-label="Editar perfil"
           >
             <Pencil size={17} strokeWidth={1.85} aria-hidden="true" />

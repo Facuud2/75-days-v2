@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { usePathname } from 'next/navigation';
 
 import { resolveProfileThemeState } from '@/lib/themes/resolveProfileThemeState';
 import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
@@ -36,7 +35,6 @@ interface AppThemeSyncProps {
  * on `<html>` and render `.app-theme-backdrop`.
  */
 export default function AppThemeSync({ sceneScope = 'global' }: AppThemeSyncProps) {
-  const pathname = usePathname();
   const profileTheme = useThemeStore((state) => state.profileTheme);
   const profileThemeConfig = useThemeStore((state) => state.profileThemeConfig);
   const previewProfileTheme = useThemePreviewStore(
@@ -47,10 +45,6 @@ export default function AppThemeSync({ sceneScope = 'global' }: AppThemeSyncProp
   );
   const hasProfilePreview =
     previewProfileTheme !== null && previewProfileTheme !== 'none';
-  // On `/profile`, ProfileThemeShell renders the full local scene preview;
-  // on every other route, AppThemeSync renders the previewed scene so it
-  // persists across navigation.
-  const isLocalProfilePreview = hasProfilePreview && pathname === '/profile';
   const activeThemeId = hasProfilePreview ? previewProfileTheme : profileTheme;
   const activeThemeConfig = hasProfilePreview
     ? previewProfileThemeConfig
@@ -76,7 +70,7 @@ export default function AppThemeSync({ sceneScope = 'global' }: AppThemeSyncProp
 
     PROFILE_THEME_CLASSES.forEach((className) => body.classList.remove(className));
 
-    if (isLocalProfilePreview || !resolved.theme || !resolved.mergedConfig) {
+    if (!resolved.theme || !resolved.mergedConfig) {
       root.removeAttribute('data-app-theme');
       return;
     }
@@ -107,9 +101,9 @@ export default function AppThemeSync({ sceneScope = 'global' }: AppThemeSyncProp
       root.removeAttribute('data-app-theme');
       appliedVars.forEach((key) => body.style.removeProperty(key));
     };
-  }, [isLocalProfilePreview, resolved, sceneScope]);
+  }, [resolved, sceneScope]);
 
-  if (isLocalProfilePreview || !mounted || !resolved.theme || !resolved.mergedConfig) {
+  if (!mounted || !resolved.theme || !resolved.mergedConfig) {
     return null;
   }
 

@@ -343,7 +343,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
     {hasActiveAppTheme && (
-      <AppThemeSync sceneScope={paletteMode === 'theme' ? 'global' : 'profile'} />
+      <AppThemeSync
+        sceneScope={
+          paletteMode === 'theme' ||
+          (previewProfileTheme !== null && previewProfileTheme !== 'none')
+            ? 'global'
+            : 'profile'
+        }
+      />
     )}
     <div className="app-shell min-h-dvh flex flex-col overflow-x-clip">
       <a

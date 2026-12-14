@@ -11,6 +11,7 @@ import {
   COSMETICS_CATALOG,
   type CosmeticCatalogItem,
   type ExclusiveThemeId,
+  type ProfileThemeId,
   type ProfileThemePaletteId,
 } from '@/lib/utils/cosmeticsCatalog';
 import {
@@ -23,7 +24,10 @@ import {
   PROFILE_THEME_PALETTES,
   useThemeStore,
 } from '@/store/useThemeStore';
-import { getProfileThemeById } from '@/lib/themes/profileThemes';
+import {
+  getDefaultCustomForTheme,
+  getProfileThemeById,
+} from '@/lib/themes/profileThemes';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import BottomSheet from '@/components/profile/BottomSheet';
 
@@ -73,6 +77,7 @@ export default function ColorPaletteSection({
     profileTheme,
     setColorPalette,
     setPaletteMode,
+    setProfileTheme,
   } = useThemeStore();
 
   const [fetchedCosmetics, setFetchedCosmetics] = useState<UserCosmeticsResponse | null>(null);
@@ -205,7 +210,7 @@ export default function ColorPaletteSection({
     {
       id: 'profileTheme',
       title: 'Paletas de temas',
-      subtitle: 'Se desbloquean al adquirir cada tema de perfil.',
+      subtitle: 'Activan el tema completo y sus colores en toda la app.',
       tiles: profileThemeTiles,
     },
   ];
@@ -250,6 +255,30 @@ export default function ColorPaletteSection({
       return;
     }
 
+    if (tile.kind === 'profileTheme') {
+      const themeId = tile.id as ProfileThemeId;
+      const defaultConfig = getDefaultCustomForTheme(themeId);
+      startCircularReveal(e, () => {
+        applyPaletteVariables(tile.id);
+        setProfileTheme(themeId, defaultConfig);
+        setPaletteMode('theme');
+        setColorPalette(tile.id);
+      });
+      void userService
+        .equipCosmetics({
+          profileTheme: tile.id,
+          profileThemeConfig: defaultConfig,
+          paletteMode: 'theme',
+          globalTheme: tile.id,
+        })
+        .then((res) => {
+          setFetchedCosmetics(res);
+          onCosmeticsUpdated?.(res);
+        })
+        .catch(() => {});
+      return;
+    }
+
     const isSpecialPalette = (id: ColorPalette) =>
       id in EXCLUSIVE_PALETTES || id in PROFILE_THEME_PALETTES;
     const wasSpecial = isSpecialPalette(colorPalette);
@@ -280,15 +309,32 @@ export default function ColorPaletteSection({
     setBusyId(tile.id);
     try {
       const purchased = await userService.purchaseCosmetic(tile.catalogItem.id);
-      const equipped = await userService.equipCosmetics({
-        globalTheme: tile.id as ExclusiveThemeId | ProfileThemePaletteId,
-        paletteMode: 'palette',
-      });
-      setFetchedCosmetics(equipped);
-      onCosmeticsUpdated?.(equipped ?? purchased);
-      applyPaletteVariables(tile.id);
-      setColorPalette(tile.id);
-      if (strictMode) setPaletteMode('palette');
+      if (tile.kind === 'profileTheme') {
+        const themeId = tile.id as ProfileThemeId;
+        const defaultConfig = getDefaultCustomForTheme(themeId);
+        const equipped = await userService.equipCosmetics({
+          profileTheme: tile.id,
+          profileThemeConfig: defaultConfig,
+          paletteMode: 'theme',
+          globalTheme: tile.id,
+        });
+        setFetchedCosmetics(equipped);
+        onCosmeticsUpdated?.(equipped ?? purchased);
+        applyPaletteVariables(tile.id);
+        setProfileTheme(themeId, defaultConfig);
+        setPaletteMode('theme');
+        setColorPalette(tile.id);
+      } else {
+        const equipped = await userService.equipCosmetics({
+          globalTheme: tile.id as ExclusiveThemeId | ProfileThemePaletteId,
+          paletteMode: 'palette',
+        });
+        setFetchedCosmetics(equipped);
+        onCosmeticsUpdated?.(equipped ?? purchased);
+        applyPaletteVariables(tile.id);
+        setColorPalette(tile.id);
+        if (strictMode) setPaletteMode('palette');
+      }
       setLockedModalTile(null);
       toast.success(`¡Desbloqueaste y activaste ${tile.catalogItem.name}!`);
     } catch (err: any) {
@@ -342,12 +388,12 @@ export default function ColorPaletteSection({
               {tile.config.preview.map((color, i) => (
                 <span
                   key={i}
-                  className="h-7 w-7 rounded-full border border-black/15 shadow-xs dark:border-white/20"
+                  className="h-7 w-7 rounded-full border border-[var(--border-subtle)] shadow-xs"
                   style={{ backgroundColor: color }}
                 />
               ))}
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-zinc-500/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
               <Lock className="h-3 w-3" aria-hidden="true" />
               {categoryLabel}
             </span>
@@ -371,7 +417,7 @@ export default function ColorPaletteSection({
             <div className="flex items-center justify-between text-xs">
               <span className="text-[var(--text-muted)]">Precio</span>
               <span className="inline-flex items-center gap-1 font-bold text-[var(--text-primary)]">
-                <Coins className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <Coins className="h-3.5 w-3.5 text-[var(--status-warning)]" aria-hidden="true" />
                 {catalogItem.price} pts
               </span>
             </div>
@@ -390,7 +436,7 @@ export default function ColorPaletteSection({
         ) : isPlanOnlyGate ? (
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5">
             <p className="flex items-start gap-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-              <Crown className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+              <Crown className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" aria-hidden="true" />
               <span>{upgradeReason}</span>
             </p>
           </div>
@@ -406,17 +452,17 @@ export default function ColorPaletteSection({
             {catalogItem ? (
               <div className="flex flex-wrap gap-2 pt-0.5 text-[11px] text-[var(--text-muted)]">
                 {catalogItem.requiredLevel ? (
-                  <span className="rounded-md bg-zinc-500/15 px-2 py-0.5 font-medium">
+                  <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2 py-0.5 font-medium">
                     Nivel {catalogItem.requiredLevel} requerido
                   </span>
                 ) : null}
                 {catalogItem.price > 0 ? (
-                  <span className="rounded-md bg-zinc-500/15 px-2 py-0.5 font-medium">
+                  <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2 py-0.5 font-medium">
                     {catalogItem.price} pts (tenés {currentPoints})
                   </span>
                 ) : null}
                 {tile.kind === 'profileTheme' ? (
-                  <span className="rounded-md bg-zinc-500/15 px-2 py-0.5 font-medium">
+                  <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2 py-0.5 font-medium">
                     Requiere tema {catalogItem.name}
                   </span>
                 ) : null}
@@ -527,11 +573,11 @@ export default function ColorPaletteSection({
                 aria-label={`Aplicar ${equippedThemeName} en toda la app`}
                 onClick={() => handlePaletteModeChange(strictMode ? 'palette' : 'theme')}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
-                  strictMode ? 'bg-[var(--accent-fill)]' : 'bg-zinc-400/40 dark:bg-zinc-600/60'
+                  strictMode ? 'bg-[var(--accent-fill)]' : 'bg-[var(--progress-track)]'
                 }`}
               >
                 <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  className={`inline-block h-4 w-4 transform rounded-full bg-[#ffffff] shadow transition-transform ${
                     strictMode ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
@@ -561,7 +607,10 @@ export default function ColorPaletteSection({
 
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {section.tiles.map((tile) => {
-                    const active = colorPalette === tile.id && !strictMode;
+                    const active =
+                      tile.kind === 'profileTheme'
+                        ? strictMode && profileTheme === tile.id
+                        : !strictMode && colorPalette === tile.id;
                     const locked = isTileLocked(tile);
                     const isBusy = busyId === tile.id;
 
@@ -575,7 +624,7 @@ export default function ColorPaletteSection({
                         data-locked={locked ? 'true' : 'false'}
                         className={`relative flex min-h-[86px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
                           locked
-                            ? 'border-dashed border-zinc-400/50 bg-zinc-200/65 hover:border-zinc-500/70 dark:border-zinc-700/80 dark:bg-zinc-900/70 dark:hover:border-zinc-600'
+                            ? 'border-dashed border-[var(--border-subtle)] bg-[var(--surface-raised)]/65 hover:border-[var(--border-control)] hover:bg-[var(--surface-raised)]'
                             : active
                               ? 'border-[var(--accent-fill)] bg-[var(--accent-soft)] shadow-sm'
                               : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)]'
@@ -586,14 +635,14 @@ export default function ColorPaletteSection({
                             {tile.config.preview.map((color, i) => (
                               <span
                                 key={i}
-                                className="h-3.5 w-3.5 rounded-full border border-black/15 shadow-2xs dark:border-white/20"
+                                className="h-3.5 w-3.5 rounded-full border border-[var(--border-subtle)] shadow-2xs"
                                 style={{ backgroundColor: color }}
                               />
                             ))}
                           </div>
                           {locked ? (
                             <span
-                              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-zinc-500/15 text-zinc-600 dark:bg-zinc-700/70 dark:text-zinc-400"
+                              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-muted)]"
                               aria-hidden="true"
                             >
                               <Lock className="h-2.5 w-2.5" strokeWidth={2.5} />
@@ -618,7 +667,7 @@ export default function ColorPaletteSection({
                           {locked ? (
                             <div className="mt-1 flex flex-wrap items-center gap-1">
                               {tile.kind === 'profileTheme' ? (
-                                <span className="rounded bg-zinc-500/15 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                                <span className="rounded border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
                                   Tema
                                 </span>
                               ) : null}
@@ -626,15 +675,15 @@ export default function ColorPaletteSection({
                                 <span
                                   className={`rounded px-1.5 py-px text-[9px] font-bold uppercase tracking-wide ${
                                     tile.tierBadge === 'ELITE'
-                                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400/80'
-                                      : 'bg-sky-500/15 text-sky-600 dark:text-sky-400/80'
+                                      ? 'bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[var(--status-warning)]'
+                                      : 'bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] text-[var(--status-info)]'
                                   }`}
                                 >
                                   {tile.tierBadge}
                                 </span>
                               ) : null}
                               {tile.badgeText ? (
-                                <span className="rounded bg-zinc-500/15 px-1.5 py-px text-[9px] font-semibold text-[var(--text-muted)]">
+                                <span className="rounded border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-1.5 py-px text-[9px] font-semibold text-[var(--text-muted)]">
                                   {tile.badgeText}
                                 </span>
                               ) : null}
@@ -644,8 +693,8 @@ export default function ColorPaletteSection({
                               <span
                                 className={`rounded px-1 py-px text-[9px] font-bold uppercase tracking-wide ${
                                   tile.tierBadge === 'ELITE'
-                                    ? 'bg-amber-500/20 text-amber-500'
-                                    : 'bg-sky-500/20 text-sky-500'
+                                    ? 'bg-[color-mix(in_srgb,var(--status-warning)_18%,transparent)] text-[var(--status-warning)]'
+                                    : 'bg-[color-mix(in_srgb,var(--status-info)_18%,transparent)] text-[var(--status-info)]'
                                 }`}
                               >
                                 {tile.tierBadge}

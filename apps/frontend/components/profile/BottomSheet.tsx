@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'motion/react';
 import { X } from 'lucide-react';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { lockBodyScroll } from '@/lib/utils/scrollLock';
 import {
   REDUCED_MOTION_TRANSITION,
   SHEET_ENTER_SPRING,
@@ -39,6 +40,10 @@ export default function BottomSheet({
   const sheetRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
   const dragControls = useDragControls();
   const isSidePanel = useMediaQuery('(min-width: 768px)');
   const reduceMotion = useReducedMotion();
@@ -47,8 +52,7 @@ export default function BottomSheet({
     if (!open) return;
 
     previousFocus.current = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
 
     const focusTimer = window.setTimeout(() => {
       closeButtonRef.current?.focus();
@@ -57,7 +61,7 @@ export default function BottomSheet({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -85,11 +89,11 @@ export default function BottomSheet({
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       window.clearTimeout(focusTimer);
-      document.body.style.overflow = previousOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', handleKeyDown);
       previousFocus.current?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (typeof document === 'undefined') return null;
 

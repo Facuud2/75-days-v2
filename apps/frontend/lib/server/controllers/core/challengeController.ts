@@ -48,6 +48,81 @@ export const getCurrentChallenge = async (
   }
 };
 
+export const getChallengeHistory = async (
+  req: ControllerRequest,
+  res: ControllerResponse
+) => {
+  try {
+    const userId = req.user!.id;
+    const prisma = getCorePrisma();
+
+    const challenges = await prisma.challenge.findMany({
+      where: { userId },
+      orderBy: { startDate: 'desc' },
+      include: {
+        dailyLogs: {
+          include: { goals: { orderBy: { id: 'asc' } } },
+          orderBy: { date: 'asc' },
+        },
+        periodGoals: {
+          orderBy: [{ periodNumber: 'asc' }, { cadence: 'asc' }, { id: 'asc' }],
+        },
+      },
+    });
+
+    const history = challenges.map((challenge) => {
+      const logs: Record<string, unknown> = {};
+      let completedDaysCount = 0;
+
+      for (const log of challenge.dailyLogs) {
+        if (log.status === 'success') {
+          completedDaysCount += 1;
+        }
+        logs[log.date] = {
+          date: log.date,
+          goals: log.goals,
+          weight: log.weight ?? undefined,
+          photoUrl: log.photoUrl ?? undefined,
+          notes: log.notes ?? undefined,
+          status: log.status,
+        };
+      }
+
+      const outcome =
+        challenge.challengesCompleted > 0 ||
+        (challenge.currentDay >= 75 && completedDaysCount >= 75)
+          ? 'completed'
+          : challenge.isActive
+            ? 'active'
+            : 'failed';
+
+      return {
+        id: challenge.id,
+        isActive: challenge.isActive,
+        difficulty: challenge.difficulty,
+        startDate: challenge.startDate,
+        currentDay: challenge.currentDay,
+        streak: challenge.streak,
+        points: challenge.points,
+        challengesCompleted: challenge.challengesCompleted,
+        outcome,
+        completedDaysCount,
+        logs,
+        periodGoals: challenge.periodGoals,
+      };
+    });
+
+    return res.json(history);
+  } catch (error) {
+    reportServerError(error, {
+      source: 'challengeController.getChallengeHistory',
+      requestId: req.headers?.['x-request-id'],
+      userId: req.user?.id,
+    });
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
 const goalTemplateInputSchema = z.object({
   id: z.string().max(100).optional(),
   title: z.string().min(1).max(120),

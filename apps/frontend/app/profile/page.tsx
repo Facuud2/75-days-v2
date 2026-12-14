@@ -232,7 +232,8 @@ export default function Profile() {
     // Manejo de callbacks de Strava OAuth y acceso directo a personalización
     let cancelled = false;
     const urlParams = new URLSearchParams(window.location.search);
-    const customizeParam = urlParams.get('customize') as CustomizeTab | null;
+    const pendingTab = useThemePreviewStore.getState().consumePendingCustomizeTab();
+    const customizeParam = (pendingTab ?? urlParams.get('customize')) as CustomizeTab | null;
     if (customizeParam) {
       queueMicrotask(() => {
         if (!cancelled) {
@@ -242,7 +243,9 @@ export default function Profile() {
             setCustomizeInitialTab(customizeParam);
             setIsCustomizeSheetOpen(true);
           }
-          window.history.replaceState({}, document.title, window.location.pathname);
+          if (urlParams.has('customize')) {
+            window.history.replaceState({}, document.title, window.location.pathname);
+          }
         }
       });
     }
@@ -614,11 +617,11 @@ export default function Profile() {
       const updated = await userService.equipCosmetics({
         profileTheme: preview.themeId,
         profileThemeConfig: preview.config,
-        paletteMode: 'palette',
+        paletteMode: 'theme',
         ...(adoptedPalette ? { globalTheme: adoptedPalette } : {}),
       });
       applyCosmeticsResponse(updated);
-      useThemeStore.getState().setPaletteMode('palette');
+      useThemeStore.getState().setPaletteMode('theme');
       if (adoptedPalette) {
         useThemeStore.getState().setColorPalette(adoptedPalette);
       }
@@ -648,11 +651,11 @@ export default function Profile() {
       const updated = await userService.equipCosmetics({
         profileTheme: preview.themeId,
         profileThemeConfig: preview.config,
-        paletteMode: 'palette',
+        paletteMode: 'theme',
         ...(adoptedPalette ? { globalTheme: adoptedPalette } : {}),
       });
       applyCosmeticsResponse(updated);
-      useThemeStore.getState().setPaletteMode('palette');
+      useThemeStore.getState().setPaletteMode('theme');
       if (adoptedPalette) {
         useThemeStore.getState().setColorPalette(adoptedPalette);
       }
@@ -670,14 +673,14 @@ export default function Profile() {
     <div className="pv2-page mx-auto w-full max-w-5xl pb-6">
       <h1 className="sr-only">Perfil</h1>
       {/*
-        The equipped scene is already applied globally by AppThemeSync. Wrapping
-        it again here would paint a second backdrop and inset the profile inside
-        its own panel. The local shell is only needed while previewing a theme
-        that is not equipped yet.
+        Both equipped and previewed scenes are applied globally by AppThemeSync.
+        Passing themeId={null} here avoids painting a second inset backdrop
+        on /profile during preview while keeping ProfileHeader's avatarOverlay
+        working via activeProfileTheme.
       */}
       <ProfileThemeShell
-        themeId={themePreview?.themeId ?? null}
-        themeConfig={themePreview?.config ?? null}
+        themeId={null}
+        themeConfig={null}
         className="p-3 sm:p-5"
       >
         <div className="lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-8">
@@ -1034,6 +1037,8 @@ export default function Profile() {
             if (typeof window !== 'undefined') {
               window.dispatchEvent(new CustomEvent('theme-preview:exit'));
             }
+            setCustomizeInitialTab('profileTheme');
+            setIsCustomizeSheetOpen(true);
           }}
         />
       ) : null}

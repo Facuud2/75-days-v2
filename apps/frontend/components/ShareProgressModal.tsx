@@ -3,11 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Calendar,
   Check,
+  ChevronDown,
   Copy,
   Download,
   Eye,
   EyeOff,
+  History,
+  Loader2,
   Moon,
   Share2,
   Smartphone,
@@ -18,11 +22,13 @@ import {
 import toast from 'react-hot-toast';
 import { format as formatDate, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { useChallengeStore, type Goal } from '@/store/useChallengeStore';
+import { useChallengeStore, type Difficulty, type Goal } from '@/store/useChallengeStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useHealthStore } from '@/store/useHealthStore';
-import { getEffectivePalette, getPaletteConfig, useThemeStore } from '@/store/useThemeStore';
+import { useThemeStore } from '@/store/useThemeStore';
 import { userService } from '@/lib/api/users';
+import { healthService, type DailyStats } from '@/lib/api/health';
+import { challengeService, type ChallengeHistoryItem } from '@/lib/api/challenges';
 import { computeLevelProgress } from '@/lib/utils/progression';
 import {
   buildChallengeSharePayload,
@@ -35,6 +41,10 @@ import {
   type ShareCardKind,
   type ShareCardTheme,
 } from '@/lib/utils/shareCardData';
+import {
+  resolveEffectiveSharePaletteId,
+  resolveShareThemeSpec,
+} from '@/lib/utils/shareCardTheme';
 import {
   getTitleDisplayLabel,
   type EquippedCosmeticsState,
@@ -85,6 +95,33 @@ interface ShareProgressModalProps {
   profileSource?: ProfileShareSource;
 }
 
+function resolveAppearanceMode(appearance: string): ShareCardTheme {
+  if (appearance === 'light') return 'light';
+  if (appearance === 'dark') return 'dark';
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+  return 'dark';
+}
+
+function formatDifficultyLabel(difficulty: Difficulty | null | undefined): string {
+  if (difficulty === 'Soft') return 'Suave';
+  if (difficulty === 'Medium') return 'Medio';
+  if (difficulty === 'Hard') return 'Duro';
+  return 'Personalizado';
+}
+
+function formatHistoryChallengeLabel(item: ChallengeHistoryItem): string {
+  const diffLabel = formatDifficultyLabel(item.difficulty);
+  if (item.outcome === 'completed') {
+    return `Completado · ${diffLabel} · ${item.completedDaysCount}/75`;
+  }
+  if (item.outcome === 'failed') {
+    return `Fallido · ${diffLabel} · Día ${item.currentDay}/75`;
+  }
+  return `Actual · ${diffLabel} · Día ${item.currentDay}/75`;
+}
+
 export default function ShareProgressModal({
   open,
   onClose,
@@ -115,20 +152,16 @@ export default function ShareProgressModal({
   const profileTheme = useThemeStore((s) => s.profileTheme);
   const appearance = useThemeStore((s) => s.appearance);
 
-  const accentHex = useMemo(() => {
-    // Shared cards must follow whatever paints the app, including strict mode.
-    const effective = getEffectivePalette(colorPalette, paletteMode, profileTheme);
-    return getPaletteConfig(effective)?.primary ?? '#F43F5E';
-  }, [colorPalette, paletteMode, profileTheme]);
-
   const [fetchedCosmetics, setFetchedCosmetics] = useState<EquippedCosmeticsState | null>(null);
   const [selectedKind, setSelectedKind] = useState<ShareCardKind | null>(null);
   const kind = open ? (selectedKind ?? initialKind) : initialKind;
-  const setKind = setSelectedKind;
+  const setKind = (next: ShareCardKind) => {
+    setSelectedKind(next);
+    setWeekMenuOpen(false);
+    setChallengeMenuOpen(false);
+  };
   const [format, setFormat] = useState<ShareCardFormat>('story');
-  const [theme, setTheme] = useState<ShareCardTheme>(
-    appearance === 'light' ? 'light' : 'dark'
-  );
+  const [theme, setTheme] = useState<ShareCardTheme>(() => resolveAppearanceMode(appearance));
   const [showGoalTitles, setShowGoalTitles] = useState(true);
   const [avatarFrameOverride, setAvatarFrameOverride] = useState<ProfileAvatarFrame | null>(null);
   const [cardFinishOverride, setCardFinishOverride] = useState<ProfileCardFinish | null>(null);
@@ -136,7 +169,56 @@ export default function ShareProgressModal({
   const [isExporting, setIsExporting] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // Weekly selector state (strictly current week backwards to Semana 1)
+  const [selectedWeekNumber, setSelectedWeekNumber] = useState<number | null>(null);
+  const [weekMenuOpen, setWeekMenuOpen] = useState(false);
+  const [fetchedStatsByDate, setFetchedStatsByDate] = useState<Record<string, DailyStats>>({});
+  const [isLoadingWeekStats, setIsLoadingWeekStats] = useState(false);
+  const requestedDatesRef = useRef<Set<string>>(new Set());
+
+  // Challenge history selector state (Actual + past completed/failed challenges)
+  const [challengeHistory, setChallengeHistory] = useState<ChallengeHistoryItem[]>([]);
+  const [hasLoadedHistory, setHasLoadedHistory] = useState(false);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null);
+  const [challengeMenuOpen, setChallengeMenuOpen] = useState(false);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const prevOpenRef = useRef(false);
+  const weekDropdownRef = useRef<HTMLDivElement | null>(null);
+  const challengeDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  const hasEquippedProfileTheme = Boolean(profileTheme && profileTheme !== 'none');
+  const preferProfileTheme =
+    Boolean(profileSource) ||
+    kind === 'profile' ||
+    paletteMode === 'theme' ||
+    (hasEquippedProfileTheme && colorPalette === 'pink-neon');
+
+  const effectivePaletteId = useMemo(
+    () =>
+      resolveEffectiveSharePaletteId({
+        colorPalette,
+        paletteMode,
+        profileTheme,
+        preferProfileTheme,
+      }),
+    [colorPalette, paletteMode, profileTheme, preferProfileTheme]
+  );
+
+  const themeSpec = useMemo(
+    () => resolveShareThemeSpec(effectivePaletteId, theme, profileTheme),
+    [effectivePaletteId, theme, profileTheme]
+  );
+
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      setTheme(resolveAppearanceMode(appearance));
+      setWeekMenuOpen(false);
+      setChallengeMenuOpen(false);
+    }
+    prevOpenRef.current = open;
+  }, [open, appearance]);
 
   useEffect(() => {
     if (!open || profileSource || fetchedCosmetics) return;
@@ -157,9 +239,39 @@ export default function ShareProgressModal({
   }, [open, profileSource, fetchedCosmetics]);
 
   useEffect(() => {
+    if (!open || kind !== 'challenge' || hasLoadedHistory) return;
+    let active = true;
+    setIsLoadingHistory(true);
+    challengeService
+      .getChallengeHistory()
+      .then((items) => {
+        if (active && Array.isArray(items)) {
+          setChallengeHistory(items);
+          setHasLoadedHistory(true);
+        }
+      })
+      .catch(() => {
+        if (active) setHasLoadedHistory(true);
+      })
+      .finally(() => {
+        if (active) setIsLoadingHistory(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, kind, hasLoadedHistory]);
+
+  useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        if (weekMenuOpen || challengeMenuOpen) {
+          setWeekMenuOpen(false);
+          setChallengeMenuOpen(false);
+          return;
+        }
+        onClose();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     const prevOverflow = document.body.style.overflow;
@@ -168,7 +280,34 @@ export default function ShareProgressModal({
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = prevOverflow;
     };
-  }, [open, onClose]);
+  }, [open, onClose, weekMenuOpen, challengeMenuOpen]);
+
+  useEffect(() => {
+    if (!weekMenuOpen && !challengeMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (
+        weekMenuOpen &&
+        weekDropdownRef.current &&
+        target &&
+        !weekDropdownRef.current.contains(target)
+      ) {
+        setWeekMenuOpen(false);
+      }
+      if (
+        challengeMenuOpen &&
+        challengeDropdownRef.current &&
+        target &&
+        !challengeDropdownRef.current.contains(target)
+      ) {
+        setChallengeMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [weekMenuOpen, challengeMenuOpen]);
 
   const levelProgress = useMemo(() => computeLevelProgress(points), [points]);
 
@@ -289,8 +428,13 @@ export default function ShareProgressModal({
     [activeFasting, fastingHistory]
   );
 
+  const mergedDailyStatsByDate = useMemo(
+    () => ({ ...dailyStatsByDate, ...fetchedStatsByDate }),
+    [dailyStatsByDate, fetchedStatsByDate]
+  );
+
   const dailyPayload = useMemo(() => {
-    const dayStats = dailyStatsByDate[effectiveDailySource.date] ?? null;
+    const dayStats = mergedDailyStatsByDate[effectiveDailySource.date] ?? null;
     return buildDailySharePayload({
       date: effectiveDailySource.date,
       dayNumber: effectiveDailySource.dayNumber,
@@ -313,7 +457,7 @@ export default function ShareProgressModal({
     streak,
     logs,
     userName,
-    dailyStatsByDate,
+    mergedDailyStatsByDate,
     recentWorkouts,
     combinedFasting,
     gamificationMeta,
@@ -323,12 +467,13 @@ export default function ShareProgressModal({
     return buildWeeklySharePayload({
       referenceDate,
       currentDay: effectiveDailySource.dayNumber,
+      selectedWeekNumber: selectedWeekNumber ?? undefined,
       startDate,
       difficulty,
       streak,
       logs,
       periodGoals,
-      dailyStatsByDate,
+      dailyStatsByDate: mergedDailyStatsByDate,
       recentWorkouts,
       fastingHistory: combinedFasting,
       userName,
@@ -337,19 +482,76 @@ export default function ShareProgressModal({
   }, [
     referenceDate,
     effectiveDailySource.dayNumber,
+    selectedWeekNumber,
     startDate,
     difficulty,
     streak,
     logs,
     periodGoals,
-    dailyStatsByDate,
+    mergedDailyStatsByDate,
     recentWorkouts,
     combinedFasting,
     userName,
     gamificationMeta,
   ]);
 
-  const challengePayload = useMemo(() => {
+  // Fetch any missing DailyStats entries for the selected week's date keys
+  useEffect(() => {
+    if (!open || kind !== 'weekly') return;
+    const missingKeys = weeklyPayload.weekDateKeys.filter(
+      (dateKey) => !mergedDailyStatsByDate[dateKey] && !requestedDatesRef.current.has(dateKey)
+    );
+    if (missingKeys.length === 0) return;
+
+    missingKeys.forEach((key) => requestedDatesRef.current.add(key));
+    let active = true;
+    setIsLoadingWeekStats(true);
+
+    Promise.all(
+      missingKeys.map(async (dateKey) => {
+        try {
+          const stats = await healthService.getDailyStats(dateKey);
+          return [dateKey, stats] as const;
+        } catch {
+          return null;
+        }
+      })
+    )
+      .then((results) => {
+        if (!active) return;
+        const patch: Record<string, DailyStats> = {};
+        for (const entry of results) {
+          if (entry && entry[1]) {
+            patch[entry[0]] = entry[1];
+          }
+        }
+        if (Object.keys(patch).length > 0) {
+          setFetchedStatsByDate((prev) => ({ ...prev, ...patch }));
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingWeekStats(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [open, kind, weeklyPayload.weekDateKeys, mergedDailyStatsByDate]);
+
+  const pastChallenges = useMemo(
+    () => challengeHistory.filter((item) => !item.isActive && item.outcome !== 'active'),
+    [challengeHistory]
+  );
+
+  const selectedHistoryChallenge = useMemo(
+    () =>
+      selectedChallengeId
+        ? pastChallenges.find((item) => item.id === selectedChallengeId) ?? null
+        : null,
+    [selectedChallengeId, pastChallenges]
+  );
+
+  const activeChallengePayload = useMemo(() => {
     return buildChallengeSharePayload({
       currentDay,
       difficulty,
@@ -359,10 +561,11 @@ export default function ShareProgressModal({
       points,
       periodGoals,
       userName,
-      dailyStatsByDate,
+      dailyStatsByDate: mergedDailyStatsByDate,
       recentWorkouts,
       achievementsCount: effectiveProfileSource.unlockedAchievements,
       gamification: gamificationMeta,
+      challengeOutcome: 'active',
     });
   }, [
     currentDay,
@@ -373,7 +576,35 @@ export default function ShareProgressModal({
     points,
     periodGoals,
     userName,
-    dailyStatsByDate,
+    mergedDailyStatsByDate,
+    recentWorkouts,
+    effectiveProfileSource.unlockedAchievements,
+    gamificationMeta,
+  ]);
+
+  const challengePayload = useMemo(() => {
+    if (!selectedHistoryChallenge) return activeChallengePayload;
+    return buildChallengeSharePayload({
+      currentDay: selectedHistoryChallenge.currentDay,
+      difficulty: selectedHistoryChallenge.difficulty,
+      streak: selectedHistoryChallenge.streak,
+      startDate: selectedHistoryChallenge.startDate,
+      logs: selectedHistoryChallenge.logs,
+      points: selectedHistoryChallenge.points,
+      periodGoals: selectedHistoryChallenge.periodGoals,
+      userName,
+      dailyStatsByDate: mergedDailyStatsByDate,
+      recentWorkouts,
+      achievementsCount: effectiveProfileSource.unlockedAchievements,
+      gamification: gamificationMeta,
+      challengeOutcome: selectedHistoryChallenge.outcome,
+      challengeLabel: formatHistoryChallengeLabel(selectedHistoryChallenge),
+    });
+  }, [
+    selectedHistoryChallenge,
+    activeChallengePayload,
+    userName,
+    mergedDailyStatsByDate,
     recentWorkouts,
     effectiveProfileSource.unlockedAchievements,
     gamificationMeta,
@@ -398,7 +629,7 @@ export default function ShareProgressModal({
       difficulty,
       unlockedAchievements: effectiveProfileSource.unlockedAchievements,
       totalAchievements: effectiveProfileSource.totalAchievements,
-      dayGrid: isActive ? challengePayload.dayGrid : [],
+      dayGrid: isActive ? activeChallengePayload.dayGrid : [],
       cosmetics: {
         avatarFrame: equippedAvatarFrame,
         cardFinish: equippedCardFinish,
@@ -416,7 +647,7 @@ export default function ShareProgressModal({
     currentDay,
     isActive,
     difficulty,
-    challengePayload.dayGrid,
+    activeChallengePayload.dayGrid,
     equippedAvatarFrame,
     equippedCardFinish,
     equippedTitleLabel,
@@ -434,13 +665,11 @@ export default function ShareProgressModal({
       if (dailyPayload.fastingSummary) tags.push('Ayuno');
       if (dailyPayload.weightKg !== null) tags.push('Peso');
     } else if (kind === 'weekly') {
-      tags.push(`Semana ${weeklyPayload.weekNumber}`);
       if (weeklyPayload.workoutSummary) tags.push('Entreno');
       if (weeklyPayload.stepsSummary) tags.push('Pasos');
       if (weeklyPayload.weeklyGoals) tags.push('Metas');
       if (weeklyPayload.nutritionSummary || weeklyPayload.fastingSummary) tags.push('Salud');
     } else if (kind === 'challenge') {
-      tags.push('Matriz 75D');
       if (challengePayload.totalWorkoutMinutes > 0) tags.push('Entrenos');
       if (challengePayload.totalSteps > 0) tags.push('Pasos');
       if (challengePayload.weightDeltaKg !== null) tags.push('Peso');
@@ -471,7 +700,9 @@ export default function ShareProgressModal({
       void renderProfileShareCard(canvas, profilePayload, {
         format,
         theme,
-        accentHex,
+        themeSpec,
+        accentHex: themeSpec.primary,
+        accentGradient: themeSpec.gradient,
         isCancelled: () => cancelled,
       });
     } else if (kind === 'daily') {
@@ -479,19 +710,24 @@ export default function ShareProgressModal({
         format,
         theme,
         showGoalTitles,
-        accentHex,
+        themeSpec,
+        accentHex: themeSpec.primary,
       });
     } else if (kind === 'weekly') {
       renderWeeklyShareCard(canvas, weeklyPayload, {
         format,
         theme,
-        accentHex,
+        themeSpec,
+        accentHex: themeSpec.primary,
+        accentGradient: themeSpec.gradient,
       });
     } else {
       renderChallengeShareCard(canvas, challengePayload, {
         format,
         theme,
-        accentHex,
+        themeSpec,
+        accentHex: themeSpec.primary,
+        accentGradient: themeSpec.gradient,
       });
     }
 
@@ -504,7 +740,7 @@ export default function ShareProgressModal({
     format,
     theme,
     showGoalTitles,
-    accentHex,
+    themeSpec,
     dailyPayload,
     weeklyPayload,
     challengePayload,
@@ -592,6 +828,19 @@ export default function ShareProgressModal({
   if (!open || typeof document === 'undefined') return null;
 
   const clipboardSupported = canCopyImageToClipboard();
+  const maxWeekNumber = Math.max(1, weeklyPayload.maxWeekNumber);
+  const weekOptions = Array.from({ length: maxWeekNumber }, (_, idx) => maxWeekNumber - idx);
+  const primaryGradient = `linear-gradient(135deg, ${themeSpec.gradient[0]}, ${themeSpec.gradient[1]})`;
+  const stageBackdrop =
+    themeSpec.mode === 'dark'
+      ? `radial-gradient(circle at 50% 0%, ${themeSpec.glowTop}, transparent 65%), ${themeSpec.bgBase}`
+      : `radial-gradient(circle at 50% 0%, ${themeSpec.glowTop}, transparent 65%), ${themeSpec.bgGradientBottom}`;
+
+  const activeChallengePillLabel = selectedHistoryChallenge
+    ? selectedHistoryChallenge.outcome === 'completed'
+      ? 'Matriz 75D · Completado'
+      : 'Matriz 75D · Fallido'
+    : 'Matriz 75D · Actual';
 
   return createPortal(
     <div
@@ -602,32 +851,53 @@ export default function ShareProgressModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#120b0e] text-white shadow-2xl sm:rounded-3xl"
-        style={{ '--color-white': '#ffffff' } as React.CSSProperties}
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border shadow-2xl sm:rounded-3xl"
+        style={
+          {
+            backgroundColor: themeSpec.modalBg,
+            borderColor: themeSpec.modalBorder,
+            color: themeSpec.textPrimary,
+            '--color-white': '#ffffff',
+          } as React.CSSProperties
+        }
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header + 4-Mode Switcher */}
-        <div className="shrink-0 space-y-2.5 border-b border-white/10 px-4 py-3 sm:px-5">
-          <div className="flex items-center justify-between">
-            <h2
-              id="share-modal-title"
-              className="text-base font-bold text-white"
-              style={{ color: '#ffffff' }}
-            >
-              {kind === 'profile'
-                ? 'Compartir perfil'
-                : kind === 'weekly'
-                  ? 'Compartir semana'
-                  : kind === 'challenge'
-                    ? 'Compartir reto completo'
-                    : 'Compartir día'}
-            </h2>
+        <div
+          className="shrink-0 space-y-2.5 border-b px-4 py-3 sm:px-5"
+          style={{ borderColor: themeSpec.modalBorder }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span
+                className="inline-block h-4 w-1 rounded-full"
+                style={{ background: primaryGradient }}
+                aria-hidden="true"
+              />
+              <h2
+                id="share-modal-title"
+                className="text-base font-bold tracking-tight"
+                style={{ color: themeSpec.textPrimary }}
+              >
+                {kind === 'profile'
+                  ? 'Compartir perfil'
+                  : kind === 'weekly'
+                    ? 'Compartir semana'
+                    : kind === 'challenge'
+                      ? 'Compartir reto completo'
+                      : 'Compartir día'}
+              </h2>
+            </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Cerrar modal de compartir"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-              style={{ color: 'rgba(255, 255, 255, 0.85)', borderColor: 'rgba(255, 255, 255, 0.14)' }}
+              className="flex h-8 w-8 items-center justify-center rounded-full border transition-opacity hover:opacity-90"
+              style={{
+                backgroundColor: themeSpec.pillBg,
+                borderColor: themeSpec.pillBorder,
+                color: themeSpec.textSecondary,
+              }}
             >
               <X className="h-4 w-4" />
             </button>
@@ -636,7 +906,11 @@ export default function ShareProgressModal({
           <div
             role="tablist"
             aria-label="Tipo de tarjeta para compartir"
-            className="grid grid-cols-4 gap-1 rounded-2xl bg-white/5 p-1"
+            className="grid grid-cols-4 gap-1 rounded-2xl border p-1"
+            style={{
+              backgroundColor: themeSpec.cardBg,
+              borderColor: themeSpec.cardBorder,
+            }}
           >
             {(
               [
@@ -654,12 +928,18 @@ export default function ShareProgressModal({
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => setKind(tab.id)}
-                  className={`rounded-xl px-2 py-1.5 text-xs font-semibold transition-all ${
+                  className="rounded-xl px-2 py-1.5 text-xs font-semibold transition-all"
+                  style={
                     isSelected
-                      ? 'text-white shadow-sm'
-                      : 'text-white/65 hover:text-white'
-                  }`}
-                  style={isSelected ? { backgroundColor: accentHex } : undefined}
+                      ? {
+                          background: primaryGradient,
+                          color: themeSpec.onPrimary,
+                          boxShadow: `0 4px 14px ${themeSpec.primarySoft}`,
+                        }
+                      : {
+                          color: themeSpec.textSecondary,
+                        }
+                  }
                 >
                   {tab.label}
                 </button>
@@ -668,14 +948,214 @@ export default function ShareProgressModal({
           </div>
         </div>
 
-        {/* Preview Stage + Floating Inline Toolbar */}
-        <div className="relative flex min-h-0 flex-1 flex-col items-center justify-between gap-2.5 overflow-y-auto bg-black/45 px-3 py-3 sm:px-5 sm:py-4">
-          {detectedModules.length > 0 && (
-            <div className="flex max-w-full flex-wrap items-center justify-center gap-1 text-[10px] text-white/60">
+        {/* Preview Stage + Interactive Pills + Floating Inline Toolbar */}
+        <div
+          className="relative flex min-h-0 flex-1 flex-col items-center justify-between gap-2.5 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4"
+          style={{ background: stageBackdrop }}
+        >
+          {(kind === 'weekly' || kind === 'challenge' || detectedModules.length > 0) && (
+            <div className="relative z-20 flex max-w-full flex-wrap items-center justify-center gap-1.5 text-[11px]">
+              {kind === 'weekly' && (
+                <div ref={weekDropdownRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setWeekMenuOpen((prev) => !prev)}
+                    aria-haspopup="listbox"
+                    aria-expanded={weekMenuOpen}
+                    aria-label="Seleccionar semana"
+                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold transition-all hover:brightness-110"
+                    style={{
+                      backgroundColor: themeSpec.primarySoft,
+                      borderColor: themeSpec.primary,
+                      color: themeSpec.textPrimary,
+                    }}
+                  >
+                    <Calendar className="h-3 w-3" style={{ color: themeSpec.primary }} aria-hidden="true" />
+                    <span>
+                      Semana {weeklyPayload.weekNumber}
+                      {weeklyPayload.isCurrentWeek ? ' (Actual)' : ''}
+                    </span>
+                    {isLoadingWeekStats ? (
+                      <Loader2 className="h-3 w-3 animate-spin" style={{ color: themeSpec.primary }} aria-hidden="true" />
+                    ) : (
+                      <ChevronDown
+                        className={`h-3 w-3 transition-transform ${weekMenuOpen ? 'rotate-180' : ''}`}
+                        style={{ color: themeSpec.primary }}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+
+                  {weekMenuOpen && (
+                    <div
+                      role="listbox"
+                      aria-label="Semanas disponibles"
+                      className="absolute left-1/2 top-full z-30 mt-1.5 max-h-56 w-52 -translate-x-1/2 overflow-y-auto rounded-2xl border p-1 shadow-2xl backdrop-blur-xl"
+                      style={{
+                        backgroundColor: themeSpec.cardBgElevated,
+                        borderColor: themeSpec.cardBorder,
+                        color: themeSpec.textPrimary,
+                      }}
+                    >
+                      {weekOptions.map((weekNum) => {
+                        const isCurrentOption = weekNum === maxWeekNumber;
+                        const isActiveOption = weekNum === weeklyPayload.weekNumber;
+                        return (
+                          <button
+                            key={weekNum}
+                            type="button"
+                            role="option"
+                            aria-selected={isActiveOption}
+                            onClick={() => {
+                              setSelectedWeekNumber(isCurrentOption ? null : weekNum);
+                              setWeekMenuOpen(false);
+                            }}
+                            className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs font-medium transition-colors"
+                            style={
+                              isActiveOption
+                                ? {
+                                    backgroundColor: themeSpec.primarySoft,
+                                    color: themeSpec.textPrimary,
+                                  }
+                                : { color: themeSpec.textSecondary }
+                            }
+                          >
+                            <span>
+                              Semana {weekNum}
+                              {isCurrentOption ? ' (Actual)' : ''}
+                            </span>
+                            {isActiveOption && (
+                              <Check className="h-3.5 w-3.5" style={{ color: themeSpec.primary }} aria-hidden="true" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {kind === 'challenge' && (
+                <div ref={challengeDropdownRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setChallengeMenuOpen((prev) => !prev)}
+                    aria-haspopup="listbox"
+                    aria-expanded={challengeMenuOpen}
+                    aria-label="Seleccionar reto para la matriz 75D"
+                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold transition-all hover:brightness-110"
+                    style={{
+                      backgroundColor: themeSpec.primarySoft,
+                      borderColor: themeSpec.primary,
+                      color: themeSpec.textPrimary,
+                    }}
+                  >
+                    <History className="h-3 w-3" style={{ color: themeSpec.primary }} aria-hidden="true" />
+                    <span>{activeChallengePillLabel}</span>
+                    {isLoadingHistory ? (
+                      <Loader2 className="h-3 w-3 animate-spin" style={{ color: themeSpec.primary }} aria-hidden="true" />
+                    ) : (
+                      <ChevronDown
+                        className={`h-3 w-3 transition-transform ${challengeMenuOpen ? 'rotate-180' : ''}`}
+                        style={{ color: themeSpec.primary }}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+
+                  {challengeMenuOpen && (
+                    <div
+                      role="listbox"
+                      aria-label="Historial de retos"
+                      className="absolute left-1/2 top-full z-30 mt-1.5 max-h-60 w-64 -translate-x-1/2 overflow-y-auto rounded-2xl border p-1 shadow-2xl backdrop-blur-xl"
+                      style={{
+                        backgroundColor: themeSpec.cardBgElevated,
+                        borderColor: themeSpec.cardBorder,
+                        color: themeSpec.textPrimary,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selectedChallengeId === null}
+                        onClick={() => {
+                          setSelectedChallengeId(null);
+                          setChallengeMenuOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs font-medium transition-colors"
+                        style={
+                          selectedChallengeId === null
+                            ? {
+                                backgroundColor: themeSpec.primarySoft,
+                                color: themeSpec.textPrimary,
+                              }
+                            : { color: themeSpec.textSecondary }
+                        }
+                      >
+                        <span>
+                          Actual · {formatDifficultyLabel(difficulty)} · Día {currentDay}/75
+                        </span>
+                        {selectedChallengeId === null && (
+                          <Check className="h-3.5 w-3.5" style={{ color: themeSpec.primary }} aria-hidden="true" />
+                        )}
+                      </button>
+
+                      {pastChallenges.length > 0 ? (
+                        pastChallenges.map((item) => {
+                          const isSelectedItem = selectedChallengeId === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelectedItem}
+                              onClick={() => {
+                                setSelectedChallengeId(item.id);
+                                setChallengeMenuOpen(false);
+                              }}
+                              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs font-medium transition-colors"
+                              style={
+                                isSelectedItem
+                                  ? {
+                                      backgroundColor: themeSpec.primarySoft,
+                                      color: themeSpec.textPrimary,
+                                    }
+                                  : { color: themeSpec.textSecondary }
+                              }
+                            >
+                              <span className="truncate">{formatHistoryChallengeLabel(item)}</span>
+                              {isSelectedItem && (
+                                <Check
+                                  className="ml-2 h-3.5 w-3.5 shrink-0"
+                                  style={{ color: themeSpec.primary }}
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <div
+                          className="px-2.5 py-1.5 text-[11px]"
+                          style={{ color: themeSpec.textMuted }}
+                        >
+                          {isLoadingHistory ? 'Cargando historial…' : 'Sin retos anteriores'}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {detectedModules.map((mod) => (
                 <span
                   key={mod}
-                  className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-medium text-white/75"
+                  className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                  style={{
+                    backgroundColor: themeSpec.pillBg,
+                    borderColor: themeSpec.pillBorder,
+                    color: themeSpec.textSecondary,
+                  }}
                 >
                   {mod}
                 </span>
@@ -686,21 +1166,35 @@ export default function ShareProgressModal({
           <div className="flex min-h-0 flex-1 items-center justify-center">
             <canvas
               ref={canvasRef}
-              className="max-h-[45dvh] w-auto max-w-full rounded-2xl border border-white/15 shadow-2xl sm:max-h-[52vh]"
+              className="max-h-[45dvh] w-auto max-w-full rounded-2xl border shadow-2xl sm:max-h-[52vh]"
+              style={{ borderColor: themeSpec.modalBorder }}
               aria-label="Vista previa de la imagen para compartir"
             />
           </div>
 
           {/* Sleek Compact Floating Toolbar */}
-          <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#191015]/90 px-2 py-1.5 shadow-xl backdrop-blur-md">
-            <div className="inline-flex items-center rounded-full bg-white/5 p-0.5">
+          <div
+            className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border px-2 py-1.5 shadow-xl backdrop-blur-md"
+            style={{
+              backgroundColor: themeSpec.modalToolbarBg,
+              borderColor: themeSpec.modalBorder,
+              color: themeSpec.textPrimary,
+            }}
+          >
+            <div
+              className="inline-flex items-center rounded-full p-0.5"
+              style={{ backgroundColor: themeSpec.pillBg }}
+            >
               <button
                 type="button"
                 onClick={() => setFormat('story')}
                 aria-label="Formato Story 9:16"
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  format === 'story' ? 'bg-white/15 text-white' : 'text-white/60 hover:text-white'
-                }`}
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                style={
+                  format === 'story'
+                    ? { backgroundColor: themeSpec.primarySoft, color: themeSpec.textPrimary }
+                    : { color: themeSpec.textSecondary }
+                }
               >
                 <Smartphone className="h-3 w-3" aria-hidden="true" />
                 <span>9:16</span>
@@ -709,31 +1203,39 @@ export default function ShareProgressModal({
                 type="button"
                 onClick={() => setFormat('post')}
                 aria-label="Formato Post 4:5"
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  format === 'post' ? 'bg-white/15 text-white' : 'text-white/60 hover:text-white'
-                }`}
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                style={
+                  format === 'post'
+                    ? { backgroundColor: themeSpec.primarySoft, color: themeSpec.textPrimary }
+                    : { color: themeSpec.textSecondary }
+                }
               >
                 <Square className="h-3 w-3" aria-hidden="true" />
                 <span>4:5</span>
               </button>
             </div>
 
-            <span className="h-4 w-px bg-white/10" aria-hidden="true" />
+            <span
+              className="h-4 w-px"
+              style={{ backgroundColor: themeSpec.modalBorder }}
+              aria-hidden="true"
+            />
 
             <button
               type="button"
               onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
               aria-label={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
-              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white/80 transition-colors hover:bg-white/10"
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85"
+              style={{ color: themeSpec.textPrimary }}
             >
               {theme === 'dark' ? (
                 <>
-                  <Moon className="h-3 w-3 text-rose-300" aria-hidden="true" />
+                  <Moon className="h-3 w-3" style={{ color: themeSpec.primary }} aria-hidden="true" />
                   <span>Oscuro</span>
                 </>
               ) : (
                 <>
-                  <Sun className="h-3 w-3 text-amber-300" aria-hidden="true" />
+                  <Sun className="h-3 w-3" style={{ color: themeSpec.warning }} aria-hidden="true" />
                   <span>Claro</span>
                 </>
               )}
@@ -741,16 +1243,21 @@ export default function ShareProgressModal({
 
             {kind === 'daily' && (
               <>
-                <span className="h-4 w-px bg-white/10" aria-hidden="true" />
+                <span
+                  className="h-4 w-px"
+                  style={{ backgroundColor: themeSpec.modalBorder }}
+                  aria-hidden="true"
+                />
                 <button
                   type="button"
                   onClick={() => setShowGoalTitles((prev) => !prev)}
                   title={showGoalTitles ? 'Ocultar nombres de tareas' : 'Mostrar nombres de tareas'}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                  style={
                     showGoalTitles
-                      ? 'text-white/80 hover:bg-white/10'
-                      : 'bg-rose-500/20 text-rose-200'
-                  }`}
+                      ? { color: themeSpec.textSecondary }
+                      : { backgroundColor: themeSpec.primarySoft, color: themeSpec.primary }
+                  }
                 >
                   {showGoalTitles ? (
                     <>
@@ -769,7 +1276,11 @@ export default function ShareProgressModal({
 
             {kind === 'profile' && (
               <>
-                <span className="h-4 w-px bg-white/10" aria-hidden="true" />
+                <span
+                  className="h-4 w-px"
+                  style={{ backgroundColor: themeSpec.modalBorder }}
+                  aria-hidden="true"
+                />
                 <button
                   type="button"
                   onClick={() => {
@@ -783,11 +1294,12 @@ export default function ShareProgressModal({
                     const idx = options.indexOf(equippedAvatarFrame);
                     setAvatarFrameOverride(options[(idx + 1) % options.length]);
                   }}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  className="rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                  style={
                     equippedAvatarFrame !== 'none'
-                      ? 'bg-rose-500/20 text-rose-200'
-                      : 'text-white/65 hover:bg-white/10 hover:text-white'
-                  }`}
+                      ? { backgroundColor: themeSpec.primarySoft, color: themeSpec.primary }
+                      : { color: themeSpec.textSecondary }
+                  }
                 >
                   {equippedAvatarFrame === 'none' ? 'Sin marco' : 'Marco'}
                 </button>
@@ -805,11 +1317,12 @@ export default function ShareProgressModal({
                     const idx = options.indexOf(equippedCardFinish);
                     setCardFinishOverride(options[(idx + 1) % options.length]);
                   }}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  className="rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                  style={
                     equippedCardFinish !== 'matte'
-                      ? 'bg-amber-400/20 text-amber-200'
-                      : 'text-white/65 hover:bg-white/10 hover:text-white'
-                  }`}
+                      ? { backgroundColor: themeSpec.warningSoft, color: themeSpec.warning }
+                      : { color: themeSpec.textSecondary }
+                  }
                 >
                   {equippedCardFinish === 'matte'
                     ? 'Mate'
@@ -824,11 +1337,12 @@ export default function ShareProgressModal({
                   <button
                     type="button"
                     onClick={() => setShowPins((prev) => !prev)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    className="rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                    style={
                       showPins
-                        ? 'bg-emerald-400/20 text-emerald-200'
-                        : 'text-white/65 hover:bg-white/10 hover:text-white'
-                    }`}
+                        ? { backgroundColor: themeSpec.successSoft, color: themeSpec.success }
+                        : { color: themeSpec.textSecondary }
+                    }
                   >
                     {showPins ? `Pines (${availablePins.length})` : 'Sin pines'}
                   </button>
@@ -839,13 +1353,22 @@ export default function ShareProgressModal({
         </div>
 
         {/* Crisp Share / Download Footer */}
-        <div className="flex shrink-0 items-center gap-2 border-t border-white/10 bg-[#120b0e] px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:px-5">
+        <div
+          className="flex shrink-0 items-center gap-2 border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:px-5"
+          style={{
+            backgroundColor: themeSpec.modalBg,
+            borderColor: themeSpec.modalBorder,
+          }}
+        >
           <button
             type="button"
             onClick={handleShare}
             disabled={isExporting}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold text-white shadow-lg transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
-            style={{ backgroundColor: accentHex }}
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold shadow-lg transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
+            style={{
+              background: primaryGradient,
+              color: themeSpec.onPrimary,
+            }}
           >
             <Share2 className="h-4 w-4" aria-hidden="true" />
             <span>Compartir</span>
@@ -856,7 +1379,12 @@ export default function ShareProgressModal({
             onClick={handleDownload}
             disabled={isExporting}
             aria-label="Guardar imagen"
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-sm font-semibold text-white transition-all hover:bg-white/10 active:scale-[0.98] disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-sm font-semibold transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
+            style={{
+              backgroundColor: themeSpec.pillBg,
+              borderColor: themeSpec.pillBorder,
+              color: themeSpec.textPrimary,
+            }}
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             <span>Guardar</span>
@@ -867,11 +1395,16 @@ export default function ShareProgressModal({
               type="button"
               onClick={handleCopy}
               disabled={isExporting}
-              className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/5 px-3 py-2.5 text-sm font-semibold text-white/90 transition-all hover:bg-white/10 active:scale-[0.98] disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-sm font-semibold transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
+              style={{
+                backgroundColor: themeSpec.pillBg,
+                borderColor: themeSpec.pillBorder,
+                color: themeSpec.textPrimary,
+              }}
               aria-label="Copiar imagen al portapapeles"
             >
               {copied ? (
-                <Check className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                <Check className="h-4 w-4" style={{ color: themeSpec.success }} aria-hidden="true" />
               ) : (
                 <Copy className="h-4 w-4" aria-hidden="true" />
               )}
@@ -889,7 +1422,12 @@ export default function ShareProgressModal({
                     .catch(() => toast.error('No pudimos copiar el link.'));
                 }
               }}
-              className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/5 px-3 py-2.5 text-sm font-semibold text-white/90 transition-all hover:bg-white/10 active:scale-[0.98]"
+              className="inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-sm font-semibold transition-all hover:brightness-110 active:scale-[0.98]"
+              style={{
+                backgroundColor: themeSpec.pillBg,
+                borderColor: themeSpec.pillBorder,
+                color: themeSpec.textPrimary,
+              }}
               aria-label="Copiar link del perfil público"
             >
               <Copy className="h-4 w-4" aria-hidden="true" />

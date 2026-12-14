@@ -12,6 +12,8 @@ interface ThemePreviewState {
    *  ProfileThemeShell renders it; on other routes AppThemeSync takes over. */
   previewProfileTheme: ProfileThemeId | null;
   previewProfileThemeConfig: ProfileThemeConfig | null;
+  /** One-shot tab to reopen when returning to `/profile` from GlobalThemePreviewBar. */
+  pendingCustomizeTab: string | null;
   startPreview: (palette: ColorPalette) => void;
   clearPreview: () => void;
   setProfileThemePreview: (
@@ -19,13 +21,16 @@ interface ThemePreviewState {
     config?: ProfileThemeConfig | null,
   ) => void;
   clearProfileThemePreview: () => void;
+  requestOpenCustomizeTab: (tab: string) => void;
+  consumePendingCustomizeTab: () => string | null;
 }
 
 /** Ephemeral global-theme preview. Deliberately not persisted. */
-export const useThemePreviewStore = create<ThemePreviewState>((set) => ({
+export const useThemePreviewStore = create<ThemePreviewState>((set, get) => ({
   previewPalette: null,
   previewProfileTheme: null,
   previewProfileThemeConfig: null,
+  pendingCustomizeTab: null,
   startPreview: (palette) =>
     set({
       previewPalette: palette,
@@ -61,4 +66,12 @@ export const useThemePreviewStore = create<ThemePreviewState>((set) => ({
       previewProfileThemeConfig: null,
       previewPalette: state.previewProfileTheme ? null : state.previewPalette,
     })),
+  requestOpenCustomizeTab: (tab) => set({ pendingCustomizeTab: tab }),
+  consumePendingCustomizeTab: () => {
+    const tab = get().pendingCustomizeTab;
+    if (tab !== null) {
+      set({ pendingCustomizeTab: null });
+    }
+    return tab;
+  },
 }));

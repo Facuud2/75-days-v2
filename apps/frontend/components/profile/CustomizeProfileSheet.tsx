@@ -7,7 +7,6 @@ import {
   Coins,
   Crown,
   ChevronDown,
-  Eye,
   Frame,
   Image as ImageIcon,
   Layers,
@@ -46,7 +45,12 @@ import { getInitial } from '@/lib/utils/display';
 import { isTierAtLeast } from '@/lib/plans/entitlements';
 import { usePlan } from '@/hooks/usePlan';
 import { useResolvedAppearance } from '@/hooks/useResolvedAppearance';
-import { PROFILE_THEME_PALETTES, useThemeStore } from '@/store/useThemeStore';
+import {
+  EXCLUSIVE_PALETTES,
+  PROFILE_THEME_PALETTES,
+  resolveClassicFallbackPalette,
+  useThemeStore,
+} from '@/store/useThemeStore';
 import { useThemePreviewStore } from '@/store/useThemePreviewStore';
 import type { ProfileThemePreviewState } from './ProfileThemePreviewBar';
 import '@/styles/profile-themes-pack-a.css';
@@ -297,7 +301,12 @@ export default function CustomizeProfileSheet({
         return;
       }
       const themeId = item.id as Exclude<ProfileThemeId, 'none'>;
-      setProfileThemePreview(themeId, getDefaultCustomForTheme(themeId));
+      const config = getDefaultCustomForTheme(themeId);
+      if (onStartThemePreview) {
+        onStartThemePreview({ themeId, config });
+      } else {
+        setProfileThemePreview(themeId, config);
+      }
     }
   };
 
@@ -318,6 +327,13 @@ export default function CustomizeProfileSheet({
       const adoptedPalette =
         paletteChoice === 'adopt' && item.category === 'profileTheme' && item.id !== 'none'
           ? PROFILE_THEME_PALETTE[item.id as Exclude<ProfileThemeId, 'none'>] ?? null
+          : null;
+      const classicFallback =
+        item.category === 'profileTheme' && item.id === 'none'
+          ? resolveClassicFallbackPalette(
+              useThemeStore.getState().colorPalette,
+              useThemeStore.getState().lastNonThemePalette,
+            )
           : null;
       const payload =
         item.category === 'avatarFrame'
@@ -342,7 +358,16 @@ export default function CustomizeProfileSheet({
                       // automáticamente el modo 'theme' para que pinte toda la app
                       // salvo que el usuario lo desactive luego en Ajustes/Paletas.
                       paletteMode: (item.id !== 'none' ? 'theme' : 'palette') as 'theme' | 'palette',
-                      ...(adoptedPalette ? { globalTheme: adoptedPalette } : {}),
+                      ...(item.id === 'none' && classicFallback
+                        ? {
+                            globalTheme:
+                              classicFallback in EXCLUSIVE_PALETTES
+                                ? classicFallback
+                                : null,
+                          }
+                        : adoptedPalette
+                          ? { globalTheme: adoptedPalette }
+                          : {}),
                     }
                   : { title: equipped.title === item.id ? null : item.id };
 
@@ -358,6 +383,9 @@ export default function CustomizeProfileSheet({
       if (item.category === 'profileTheme') {
         clearProfileThemePreview();
         setPaletteMode(item.id !== 'none' ? 'theme' : 'palette');
+        if (item.id === 'none' && classicFallback) {
+          setColorPalette(classicFallback);
+        }
       }
       if (adoptedPalette) {
         if (item.category !== 'profileTheme') {
@@ -837,32 +865,6 @@ export default function CustomizeProfileSheet({
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        {item.category === 'profileTheme' &&
-                        item.id !== 'none' &&
-                        onStartThemePreview ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const themeId = item.id as Exclude<ProfileThemeId, 'none'>;
-                              onStartThemePreview({
-                                themeId,
-                                config: getDefaultCustomForTheme(themeId),
-                              });
-                            }}
-                            title="Probar tema en tu perfil"
-                            className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors hover:opacity-90"
-                            style={{
-                              backgroundColor: 'var(--surface-inset)',
-                              borderColor: 'var(--border-subtle)',
-                              color: 'var(--text-secondary)',
-                            }}
-                          >
-                            <Eye size={12} aria-hidden="true" />
-                            Probar
-                          </button>
-                        ) : null}
-
                         {unlocked ? (
                           <button
                             type="button"

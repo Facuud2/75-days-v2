@@ -17,3 +17,8 @@ coverage/
 apps/frontend/lib/generated/
 services/exercise-api/.wrangler/
 services/exercise-api/data/raw-exercises.json
+
+# Vault local/drafts
+vault/.obsidian/
+vault/Inbox/
+vault/Drafts/

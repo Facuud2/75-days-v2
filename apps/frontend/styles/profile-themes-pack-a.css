@@ -347,11 +347,27 @@ html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-board-card {
       #fffaff 52%,
       #fdf2f8 100%
     );
-  border-color: rgba(8, 145, 178, calc(0.24 + 0.24 * var(--pt-glow, 0.72)));
+  border-color: rgba(8, 145, 178, calc(0.32 + 0.24 * var(--pt-glow, 0.72)));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    inset 0 -1px 0 rgba(219, 39, 119, calc(0.14 + 0.14 * var(--pt-glow, 0.72))),
-    0 18px 40px -20px rgba(162, 28, 175, calc(0.2 + 0.18 * var(--pt-glow, 0.72)));
+    inset 0 -1px 0 rgba(219, 39, 119, calc(0.18 + 0.16 * var(--pt-glow, 0.72))),
+    0 18px 40px -18px rgba(162, 28, 175, calc(0.28 + 0.22 * var(--pt-glow, 0.72)));
+}
+
+html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-hero-cover {
+  background-color: #fae8ff !important;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(192, 38, 211, 0.13) 0 1px,
+      transparent 1px 28px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(8, 145, 178, 0.12) 0 1px,
+      transparent 1px 28px
+    ),
+    linear-gradient(180deg, #ede9fe 0%, #fae8ff 48%, #fbcfe8 82%, #fed7aa 100%) !important;
 }
 
 html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-sheet,
@@ -373,14 +389,16 @@ html[data-appearance="light"] .ptheme-synthwave-grid .pv2-card > .rounded-t-\[28
 }
 
 html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-stat-strip {
-  border-color: var(--divider);
+  background-color: rgba(243, 232, 255, 0.88);
+  background-image: linear-gradient(90deg, rgba(192, 38, 211, 0.08) 0%, rgba(8, 145, 178, 0.08) 100%);
+  border-color: rgba(192, 38, 211, 0.3);
 }
 
 html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-status-pill,
 html[data-appearance="light"] .ptheme-synthwave-grid .pv2-chip {
-  background-color: #ecfdf5;
-  border-color: rgba(21, 128, 61, 0.35);
-  color: #14532d;
+  background-color: #f3e8ff;
+  border-color: rgba(162, 28, 175, 0.36);
+  color: #701a75;
 }
 
 html[data-appearance="light"] .ptheme-synthwave-grid .ptheme-avatar-wrap {
@@ -418,24 +436,37 @@ html[data-appearance="light"] .ptheme-obsidian-tribal .pv2-card,
 html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-board-card {
   background-color: var(--surface-card);
   background-image:
-    linear-gradient(to right, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
-    linear-gradient(to bottom, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
-    linear-gradient(to left, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
-    linear-gradient(to bottom, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
-    linear-gradient(to right, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
-    linear-gradient(to top, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
-    linear-gradient(to left, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
-    linear-gradient(to top, rgba(24, 24, 27, 0.36), rgba(24, 24, 27, 0.36)),
+    linear-gradient(to right, rgba(24, 24, 27, 0.56), rgba(24, 24, 27, 0.56)),
+    linear-gradient(to bottom, rgba(24, 24, 27, 0.56), rgba(24, 24, 27, 0.56)),
+    linear-gradient(to left, rgba(24, 24, 27, 0.56), rgba(24, 24, 27, 0.56)),
+    linear-gradient(to bottom, rgba(24, 24, 27, 0.56), rgba(24, 24, 27, 0.56)),
+    linear-gradient(to right, rgba(24, 24, 27, 0.56), rgba(24, 24, 27, 0.56)),
+    linear-gradient(to top, rgba(24, 24, 27, 0.56), rgba(24, 24, 27, 0.56)),
+    linear-gradient(to left, rgba(24, 24, 27, 0.56), rgba(24, 24, 27, 0.56)),
+    linear-gradient(to top, rgba(24, 24, 27, 0.56), rgba(24, 24, 27, 0.56)),
     linear-gradient(
       215deg,
       rgba(255, 255, 255, calc(0.75 * var(--pt-card-depth, 0.8))) 0%,
       #f4f4f5 40%,
       #eceae6 100%
     );
-  border-color: rgba(24, 24, 27, calc(0.12 + 0.08 * var(--pt-tone, 0.5)));
+  border-color: rgba(24, 24, 27, calc(0.22 + 0.1 * var(--pt-tone, 0.5)));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    0 18px 36px -20px rgba(24, 24, 27, 0.22);
+    0 18px 36px -18px rgba(190, 18, 60, 0.14),
+    0 12px 28px -18px rgba(24, 24, 27, 0.24);
+}
+
+html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-hero-cover {
+  background-color: #eceae6 !important;
+  background-image:
+    repeating-linear-gradient(
+      135deg,
+      rgba(24, 24, 27, 0.055) 0 1px,
+      transparent 1px 22px
+    ),
+    radial-gradient(ellipse 62% 58% at 50% 18%, rgba(190, 18, 60, 0.14), transparent 72%),
+    linear-gradient(160deg, #faf9f6 0%, #f1eee9 55%, #e7e3dc 100%) !important;
 }
 
 html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-sheet,
@@ -450,7 +481,8 @@ html[data-appearance="light"] .ptheme-obsidian-tribal .pv2-card > .rounded-t-\[2
 }
 
 html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-stat-strip {
-  border-color: var(--divider);
+  background-color: rgba(240, 237, 232, 0.94);
+  border-color: rgba(24, 24, 27, 0.2);
 }
 
 html[data-appearance="light"] .ptheme-obsidian-tribal .ptheme-status-pill,
@@ -505,18 +537,36 @@ html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-board-card {
     linear-gradient(to top, rgba(2, 132, 199, 0.82), rgba(2, 132, 199, 0.82)),
     radial-gradient(
       circle at 14% 16%,
-      rgba(225, 29, 72, calc(0.12 * var(--pt-card-depth, 0.76) * (0.65 + 0.55 * var(--pt-tone, 0.52)))),
+      rgba(225, 29, 72, calc(0.18 * var(--pt-card-depth, 0.76) * (0.65 + 0.55 * var(--pt-tone, 0.52)))),
       transparent 56%
     ),
     radial-gradient(
       circle at 86% 84%,
-      rgba(2, 132, 199, calc(0.1 * var(--pt-card-depth, 0.76))),
+      rgba(2, 132, 199, calc(0.16 * var(--pt-card-depth, 0.76))),
       transparent 62%
     );
-  border-color: rgba(15, 23, 42, 0.14);
+  border-color: rgba(2, 132, 199, 0.28);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
     0 18px 36px -20px rgba(2, 132, 199, calc(0.16 + 0.14 * var(--pt-glow, 0.75)));
+}
+
+html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-hero-cover {
+  background-color: #eef5fc !important;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(2, 132, 199, 0.075) 0 1px,
+      transparent 1px 32px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(2, 132, 199, 0.065) 0 1px,
+      transparent 1px 32px
+    ),
+    radial-gradient(circle at 22% 30%, rgba(2, 132, 199, 0.18), transparent 58%),
+    radial-gradient(circle at 80% 70%, rgba(225, 29, 72, 0.16), transparent 60%),
+    linear-gradient(175deg, #f0f9ff 0%, #f5f3ff 54%, #fff1f2 100%) !important;
 }
 
 html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-sheet,
@@ -537,7 +587,8 @@ html[data-appearance="light"] .ptheme-neotokyo-kitsune .pv2-card > .rounded-t-\[
 }
 
 html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-stat-strip {
-  border-color: var(--divider);
+  background-color: rgba(240, 249, 255, 0.92);
+  border-color: rgba(2, 132, 199, 0.26);
 }
 
 html[data-appearance="light"] .ptheme-neotokyo-kitsune .ptheme-status-pill,

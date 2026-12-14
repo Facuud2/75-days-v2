@@ -5,6 +5,10 @@ import {
   buildProfileSharePayload,
   buildWeeklySharePayload,
 } from '@/lib/utils/shareCardData';
+import {
+  resolveEffectiveSharePaletteId,
+  resolveShareThemeSpec,
+} from '@/lib/utils/shareCardTheme';
 import type { DailyLog, Goal } from '@/store/useChallengeStore';
 
 describe('shareCardData', () => {
@@ -615,5 +619,116 @@ describe('shareCardData', () => {
     expect(profileWithXp.totalXp).toBe(4850);
     expect(profileWithXp.xpProgressPercent).toBe(74);
     expect(profileWithXp.rankTitle).toBe('Titán');
+  });
+
+  it('resuelve resolveShareThemeSpec para vice-sunset (dark y light) vs pink-neon stock con contraste válido', () => {
+    const viceDark = resolveShareThemeSpec('vice-sunset', 'dark');
+    const viceLight = resolveShareThemeSpec('vice-sunset', 'light');
+    const stockDark = resolveShareThemeSpec('pink-neon', 'dark');
+    const stockLight = resolveShareThemeSpec('pink-neon', 'light');
+
+    expect(viceDark.id).toBe('vice-sunset');
+    expect(viceDark.mode).toBe('dark');
+    expect(viceDark.bgBase).toBe('#14091E');
+    expect(viceDark.bgGradientTop).toBe('#1F0E2E');
+    expect(viceDark.primary).toBe('#EC4899');
+    expect(viceDark.secondary).toBe('#FB923C');
+    expect(viceDark.accent).toBe('#67E8F9');
+    expect(viceDark.bgBase).not.toBe(stockDark.bgBase);
+    expect(viceDark.accent).not.toBe(stockDark.accent);
+
+    expect(viceLight.id).toBe('vice-sunset');
+    expect(viceLight.mode).toBe('light');
+    expect(viceLight.bgBase).toBe('#FAF0FC');
+    expect(viceLight.bgGradientTop).toBe('#FFFBFE');
+    expect(viceLight.primary).toBe('#BE185D');
+    expect(viceLight.secondary).toBe('#EA580C');
+    expect(viceLight.accent).toBe('#0E7490');
+    expect(viceLight.bgBase).not.toBe(stockLight.bgBase);
+    expect(viceLight.textPrimary).not.toBe('#ffffff');
+    expect(viceLight.textPrimary).toBe('#2a0f2e');
+    expect(viceLight.cardBg).toBe('#FFFBFE');
+
+    expect(
+      resolveEffectiveSharePaletteId({
+        colorPalette: 'pink-neon',
+        paletteMode: 'theme',
+        profileTheme: 'vice-sunset',
+      })
+    ).toBe('vice-sunset');
+  });
+
+  it('soporta selectedWeekNumber en buildWeeklySharePayload (semanas pasadas reales y clamp sin futuro)', () => {
+    const logs: Record<string, DailyLog> = {
+      '2026-11-01': { date: '2026-11-01', goals: [], status: 'success' },
+      '2026-11-02': { date: '2026-11-02', goals: [], status: 'success' },
+      '2026-11-03': { date: '2026-11-03', goals: [], status: 'fail' },
+      '2026-11-04': { date: '2026-11-04', goals: [], status: 'success' },
+      '2026-11-05': { date: '2026-11-05', goals: [], status: 'success' },
+      '2026-11-06': { date: '2026-11-06', goals: [], status: 'success' },
+      '2026-11-07': { date: '2026-11-07', goals: [], status: 'success' },
+    };
+
+    const pastWeek = buildWeeklySharePayload({
+      referenceDate: '2026-11-18',
+      currentDay: 18, // currentWeekNumber = 3
+      selectedWeekNumber: 1,
+      startDate: '2026-11-01',
+      difficulty: 'Hard',
+      streak: 5,
+      logs,
+    });
+
+    expect(pastWeek.weekNumber).toBe(1);
+    expect(pastWeek.maxWeekNumber).toBe(3);
+    expect(pastWeek.isCurrentWeek).toBe(false);
+    expect(pastWeek.elapsedDaysCount).toBe(7);
+    expect(pastWeek.completedDaysCount).toBe(6);
+    expect(pastWeek.days.every((d) => d.status !== 'future' && d.status !== 'current')).toBe(true);
+    expect(pastWeek.weekDateKeys).toHaveLength(7);
+
+    const clampedFuture = buildWeeklySharePayload({
+      referenceDate: '2026-11-18',
+      currentDay: 18, // currentWeekNumber = 3
+      selectedWeekNumber: 10,
+      startDate: '2026-11-01',
+      difficulty: 'Hard',
+      streak: 5,
+      logs,
+    });
+
+    expect(clampedFuture.weekNumber).toBe(3);
+    expect(clampedFuture.maxWeekNumber).toBe(3);
+    expect(clampedFuture.isCurrentWeek).toBe(true);
+  });
+
+  it('asigna outcome y statusBadgeLabel para retos completed y failed en buildChallengeSharePayload', () => {
+    const completed = buildChallengeSharePayload({
+      currentDay: 75,
+      difficulty: 'Hard',
+      streak: 75,
+      startDate: '2026-09-01',
+      logs: {},
+      challengeOutcome: 'completed',
+      challengeLabel: 'Completado · Duro · 75/75',
+    });
+
+    expect(completed.outcome).toBe('completed');
+    expect(completed.statusBadgeLabel).toBe('RETO COMPLETADO');
+    expect(completed.challengeLabel).toBe('Completado · Duro · 75/75');
+
+    const failed = buildChallengeSharePayload({
+      currentDay: 18,
+      difficulty: 'Custom',
+      streak: 0,
+      startDate: '2026-10-01',
+      logs: {},
+      challengeOutcome: 'failed',
+      challengeLabel: 'Fallido · Personalizado · Día 18/75',
+    });
+
+    expect(failed.outcome).toBe('failed');
+    expect(failed.statusBadgeLabel).toBe('RETO NO COMPLETADO');
+    expect(failed.challengeLabel).toBe('Fallido · Personalizado · Día 18/75');
   });
 });

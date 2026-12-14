@@ -1,7 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getEffectivePalette, PROFILE_THEME_PALETTES } from '@/store/useThemeStore';
+import {
+  getEffectivePalette,
+  isProfileThemePalette,
+  PROFILE_THEME_PALETTES,
+  resolveClassicFallbackPalette,
+  useThemeStore,
+} from '@/store/useThemeStore';
 import { useThemePreviewStore } from '@/store/useThemePreviewStore';
 import {
   getProfileThemePaletteConfig,
@@ -85,6 +91,15 @@ describe('useThemePreviewStore', () => {
     expect(state.previewProfileTheme).toBeNull();
     expect(state.previewProfileThemeConfig).toBeNull();
   });
+
+  it('preserves pendingCustomizeTab across clearPreview and consumes it once', () => {
+    useThemePreviewStore.getState().requestOpenCustomizeTab('profileTheme');
+    useThemePreviewStore.getState().clearPreview();
+
+    expect(useThemePreviewStore.getState().pendingCustomizeTab).toBe('profileTheme');
+    expect(useThemePreviewStore.getState().consumePendingCustomizeTab()).toBe('profileTheme');
+    expect(useThemePreviewStore.getState().consumePendingCustomizeTab()).toBeNull();
+  });
 });
 
 describe('globals.css profile-theme palette rules', () => {
@@ -115,5 +130,59 @@ describe('globals.css profile-theme palette rules', () => {
       expect(lightMatch![1]).toMatch(/--accent-fill:\s*#[0-9a-fA-F]{6};/);
       expect(lightMatch![1]).not.toContain('color-mix(');
     }
+  });
+});
+
+describe('isProfileThemePalette & resolveClassicFallbackPalette', () => {
+  it('identifies profile theme palettes vs base and exclusive palettes', () => {
+    expect(isProfileThemePalette('vice-sunset')).toBe(true);
+    expect(isProfileThemePalette('chromatic-glitch')).toBe(true);
+    expect(isProfileThemePalette('pink-neon')).toBe(false);
+    expect(isProfileThemePalette('fitness')).toBe(false);
+    expect(isProfileThemePalette('aurora')).toBe(false);
+  });
+
+  it('keeps fitness or purchased exclusive palette when reverting from a theme', () => {
+    expect(resolveClassicFallbackPalette('vice-sunset', 'fitness')).toBe('fitness');
+    expect(resolveClassicFallbackPalette('synthwave-grid', 'aurora')).toBe('aurora');
+    expect(resolveClassicFallbackPalette('obsidian-tribal', 'bamboo-green')).toBe('bamboo-green');
+  });
+
+  it('falls back to pink-neon when only a theme palette was active', () => {
+    expect(resolveClassicFallbackPalette('vice-sunset', null)).toBe('pink-neon');
+    expect(resolveClassicFallbackPalette('vice-sunset', undefined)).toBe('pink-neon');
+  });
+
+  it('never returns another theme palette when lastNonThemePalette is a theme palette', () => {
+    expect(resolveClassicFallbackPalette('vice-sunset', 'synthwave-grid')).toBe('pink-neon');
+    expect(resolveClassicFallbackPalette('fitness', 'synthwave-grid')).toBe('fitness');
+  });
+});
+
+describe('useThemeStore lastNonThemePalette tracking', () => {
+  beforeEach(() => {
+    useThemeStore.getState().resetTheme();
+  });
+
+  it('tracks the last non-theme palette when switching to a profile theme palette', () => {
+    useThemeStore.getState().setColorPalette('fitness');
+    expect(useThemeStore.getState().lastNonThemePalette).toBe('fitness');
+
+    useThemeStore.getState().setColorPalette('vice-sunset');
+    expect(useThemeStore.getState().colorPalette).toBe('vice-sunset');
+    expect(useThemeStore.getState().lastNonThemePalette).toBe('fitness');
+
+    useThemeStore.getState().setColorPalette('aurora');
+    expect(useThemeStore.getState().colorPalette).toBe('aurora');
+    expect(useThemeStore.getState().lastNonThemePalette).toBe('aurora');
+  });
+
+  it('resets lastNonThemePalette to pink-neon on resetTheme', () => {
+    useThemeStore.getState().setColorPalette('cyber-pulse');
+    expect(useThemeStore.getState().lastNonThemePalette).toBe('cyber-pulse');
+
+    useThemeStore.getState().resetTheme();
+    expect(useThemeStore.getState().colorPalette).toBe('pink-neon');
+    expect(useThemeStore.getState().lastNonThemePalette).toBe('pink-neon');
   });
 });
